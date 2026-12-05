@@ -2,6 +2,8 @@
 
 **Sửa image storage ngày 21/10/2026:** service `minio` dùng PGSTY Silo (fork cộng đồng tương thích MinIO) vì image Quay cũ không còn tải công khai. Xem [cách sửa lỗi 401](docs/minio_image_fix.md).
 
+**Plan / Roadmap toàn dự án: [docs/PLAN.md](docs/PLAN.md)** (trạng thái từng hạng mục rubric và thứ tự làm tiếp).
+
 **Bắt đầu tại [BAT_DAU_O_DAY.md](BAT_DAU_O_DAY.md).** File `generate_data.py` chạy ba bước: sinh bảng → kiểm tra → lập lịch sự kiện. Bản 1.1 thêm nguồn `customer_changes` cho SCD2 và profile `ml_history.json` cho lịch sử dài.
 
 **Đã có dữ liệu trên storage?** Chạy [pipeline DP1: nguồn → Bronze](docs/pipeline_01_bronze.md).
@@ -13,8 +15,9 @@ Overlay `compose.spark.yaml` bổ sung master, worker, driver và History Server
 Mã nguồn cho phần **Implement Data Generator** trong rubric `EDAI K11 - DE(1).xlsx`,
 sheet `edai-1 (50%)`, các dòng 5–10. Toàn bộ bản ghi do Python sinh; không tải
 Kaggle, không cào web, không cần dữ liệu đầu vào. Đây là phần nguồn dữ liệu của
-đồ án, kèm DP1 và job Spark tạo Silver. Flink, Gold, Airflow, catalog lakehouse,
-DataHub, Feast và các nền tảng AI được triển khai ở những giai đoạn tiếp theo.
+đồ án, kèm DP1, Spark Silver/Gold, feature table, Airflow, Flink, Spark Streaming,
+lakehouse và warehouse (phần lớn còn phải chạy thật để lấy bằng chứng). DataHub,
+novel ideas, Feast và các nền tảng ML/LLM nằm trong [plan](docs/PLAN.md).
 
 ## Mục lục
 
@@ -27,6 +30,7 @@ DataHub, Feast và các nền tảng AI được triển khai ở những giai �
 6. [Đọc code theo thứ tự](#đọc-code-theo-thứ-tự)
 7. [Kiểm thử và phạm vi xác minh](#kiểm-thử-và-phạm-vi-xác-minh)
 8. [Tài liệu chi tiết](#tài-liệu-chi-tiết)
+9. [Plan / Roadmap](docs/PLAN.md)
 
 ## Domain và luồng triển khai
 
@@ -41,11 +45,10 @@ flowchart TD
     G -->|"2. Clickstream và callback JSON"| K["Kafka"]
     M -->|"3. Bronze cho pipeline batch"| S["Spark — Silver"]
     S -->|"Bảng Silver và báo cáo"| M
-    K -->|"4. Nguồn cho pipeline streaming"| F["Flink — giai đoạn sau"]
+    K -->|"4. Nguồn cho pipeline streaming"| F["Flink"]
 ```
 
-Compose gốc có Generator, MinIO và Kafka; Spark được bổ sung bằng overlay riêng.
-Flink ở bước sau. File Parquet ban đầu được ghi ra `output/`, sau đó `upload`
+Compose gốc có Generator, MinIO và Kafka; Spark và Flink được bổ sung bằng overlay riêng. File Parquet ban đầu được ghi ra `output/`, sau đó `upload`
 đưa chúng lên nguồn MinIO, DP1 tạo Bronze và Spark xử lý Silver.
 
 ## Sơ đồ triển khai toàn hệ thống
@@ -193,7 +196,7 @@ Trong bucket `source-department` sẽ có:
 
 Chạy [DP1 nguồn → Bronze](docs/pipeline_01_bronze.md) để ingest vùng này bằng Python/S3.
 Spark Silver đã có trong [overlay và hướng dẫn DP2a](docs/pipeline_02_silver.md).
-Gold và Airflow điều phối ở giai đoạn sau.
+Gold, feature table và Airflow xem [pipeline_03_gold.md](docs/pipeline_03_gold.md) và [pipeline_04_airflow.md](docs/pipeline_04_airflow.md).
 Các bản sao trên MinIO **không được cộng thêm** vào dung lượng generator.
 Chạy lại lệnh upload sẽ bỏ qua các file đã được xác nhận bằng kích thước và metadata.
 
@@ -289,6 +292,8 @@ Kafka/MinIO đang hoạt động hoặc dữ liệu đã đạt 100GB.
 
 ## Tài liệu chi tiết
 
+- [Plan / Roadmap toàn dự án](docs/PLAN.md)
+- [Rubric gốc (trích từ workbook)](docs/rubric_raw.txt)
 - [Domain, bảng và grain](docs/domain.md)
 - [Data contracts, lỗi và thời gian streaming](docs/data_contracts.md)
 - [Đối chiếu rubric và bằng chứng nộp bài](docs/rubric_mapping.md)

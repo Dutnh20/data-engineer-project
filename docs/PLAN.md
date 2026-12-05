@@ -1,0 +1,128 @@
+# Plan / Roadmap dự án EDAI (cả 3 sheet rubric)
+
+Cập nhật: 05/12/2026. Rubric gốc: [rubric_raw.txt](rubric_raw.txt).
+
+## Bối cảnh
+
+Repo `data-engineer-project` là đồ án EDAI K11 – DE, domain thương mại điện tử (điện tử/thời trang/gia dụng, dữ liệu tự sinh bằng Python).
+Sau 2 commit ("first commit", "Cập nhật chức năng lai"), code đã phủ gần hết sheet **edai-1 (mini-coursework)**, nhưng:
+- Hầu hết phần tích hợp **chưa chạy thật** (không có Docker khi soạn): chưa có 100GB, ảnh Spark UI/Flink UI/Airflow, số đo image, EXPLAIN ANALYZE.
+- **Chưa có**: DataHub (12đ), Novel ideas (20đ), ảnh ERD từng zone.
+- Sheet **final coursework** và **edai-2** chưa bắt đầu.
+
+Mục tiêu của file này: một roadmap duy nhất cho cả dự án; biết rõ cái gì đã xong, cái gì còn thiếu, làm theo thứ tự nào, và bằng chứng nào cần nộp.
+
+Ký hiệu trạng thái: ✅ có code + test · 🟡 có code, thiếu chạy thật/bằng chứng · ❌ chưa làm.
+
+---
+
+## Giai đoạn 1: Hoàn tất edai-1 (100đ)
+
+### 1.1 Bảng trạng thái
+
+| Hạng mục rubric | Điểm | Code hiện có | TT | Việc còn lại |
+|---|---|---|---|---|
+| Docker + multistage | 5 | `Dockerfile`, `Dockerfile.baseline`, `infra/*/Dockerfile`, [`docs/docker_optimization.md`](docker_optimization.md) | 🟡 | Build cả 2 image, ghi `evidence/image_sizes.csv`, dán số vào doc, thêm cả image Spark/Airflow nếu có tối ưu |
+| Generator: skew, schema evo, dup 2%, lưu MinIO | 8 | `edai_generator/*`, `configs/full_100gb.json`, `storage.py` | 🟡 | Chạy **100GB thật**, validate, upload MinIO; chạy `scripts/make_data_characteristics.py` → cập nhật [`docs/data_characteristics.md`](data_characteristics.md) bằng số thật; ảnh MinIO |
+| Generator: late arrival, dup 1,5% | 4 | `streaming.py` | 🟡 | `produce` vào Kafka thật, lưu `delivery_report.json`, ảnh consumer/Kafka UI |
+| Spark baseline + skew | 5 | `spark_jobs/bench_offline.py`, [`docs/spark_optimization.md`](spark_optimization.md) | 🟡 | Chạy trên 100GB (hoặc ≥ đủ lớn để thấy khác biệt), ảnh Spark UI (stage/task skew, AQE, salting), bảng thời gian baseline vs tối ưu |
+| Spark schema evo + dup | 6 | `silver_transforms.py`, `scripts/demo_schema_evolution.py`, [`docs/spark_offline_problems.md`](spark_offline_problems.md) | ✅/🟡 | Ảnh output thật + ảnh Spark UI |
+| Spark tích hợp pipeline | 2 | `airflow/dags/*` | 🟡 | Ảnh Graph View xanh |
+| Flink baseline, late, dedup, window | 10 | `flink_jobs/01..02c*.sql`, `scripts/summarize_flink.py`, [`docs/pipeline_07_flink.md`](pipeline_07_flink.md) | 🟡 | Chạy `compose.flink.yaml`, điền bảng số baseline/tối ưu, ảnh Flink UI (Watermarks, Checkpoints, operator graph); xử lý rủi ro `ROW_NUMBER` mất time attribute như doc đã ghi |
+| Lakehouse (compaction/partition) | 3 | `spark_jobs/lakehouse_compact.py`, [`docs/data_storage.md`](data_storage.md) | 🟡 | Số file/kích thước/thời gian query trước-sau trên dữ liệu lớn |
+| Warehouse indexing | 3 | `warehouse_sql/*.sql`, `export_warehouse.py`, `compose.warehouse.yaml` | 🟡 | Nạp PostgreSQL thật, `EXPLAIN ANALYZE` trước/sau index, dán vào doc |
+| DP1/DP2/DP3 ingest + validate | 12 | `edai_dp1/2/3*.py`, `edai_common.py`, `spark_jobs/validate_zone.py` | 🟡 | Chạy 3 DAG, ảnh Connections/Variables, log `validate_*`, file `output/validation/*.json` |
+| **DataHub lineage + validation (DP1/2/3)** | 12 | — | ❌ | Xem 1.2 |
+| Schema design (ERD từng zone, SCD2, feat_, naming) | 10 | [`docs/schema_design.md`](schema_design.md), `gold_transforms.py`, `feat_customer_orders.py` | 🟡 | Ảnh ERD Bronze/Silver/Gold (DBeaver từ PostgreSQL hoặc DataHub), ảnh bảng `dim_customer` SCD2 và `feat_customer_orders_90d` |
+| **Novel ideas ×2** | 20 | — | ❌ | Xem 1.3 |
+| README/docstring/diagram | (bắt buộc) | README có diagram | 🟡 | Đánh số mũi tên, bỏ nét đứt ở luồng chính, thêm DataHub; rà docstring đầu file |
+
+### 1.2 DataHub (mới)
+
+- Thêm `compose.datahub.yaml` (DataHub quickstart: GMS, frontend, Kafka/ES/MySQL riêng hoặc dùng lại Kafka hiện có) + `docs/data_governance.md`.
+- Lineage pipeline ↔ bảng: dùng plugin `acryl-datahub-airflow-plugin` trong `infra/airflow/Dockerfile`; khai báo `inlets/outlets` cho task trong `edai_common.py` (`spark_task`, `validate_task`) để DataHub hiển thị DAG → bảng `raw_*` / `stg_*` / `dim_*`, `fact_*`, `agg_*` / `feat_*`.
+- Dataset metadata: ingest recipe S3/MinIO (`datahub/recipes/s3_*.yml`) + PostgreSQL warehouse.
+- Data validation: đẩy kết quả `validate_zone.py` (JSON `ok: true/false`) thành **Assertions** qua DataHub Python emitter (module mới `spark_jobs/datahub_emit.py`, gọi ở cuối task validate).
+- Bằng chứng: ảnh bảng trên DataHub, ảnh lineage DP1/DP2/DP3, tab Validation/Assertions.
+
+### 1.3 Novel ideas (đề xuất, mỗi ý 10đ)
+
+1. **Apache Iceberg cho Silver/Gold** (REST catalog hoặc Nessie trên MinIO): `MERGE INTO` cho SCD2, time travel, `rewrite_data_files` thay compaction thủ công. Proof: so sánh số file/thời gian, query `VERSION AS OF`.
+2. **OpenLineage tự động + Great Expectations/Soda**: Spark OpenLineage listener gửi lineage cấp cột lên DataHub, kiểm tra chất lượng bằng GX suite thay cho check tay. Proof: ảnh lineage cấp cột, data docs GX.
+
+(Có thể thay bằng Airbyte ingest hoặc Delta Lake z-order nếu muốn.)
+
+### 1.4 Thứ tự chạy edai-1 (trên máy Windows có Docker)
+
+1. Build image → đo kích thước.
+2. Smoke end-to-end: generator → MinIO → DP1 → DP2 → DP3 qua Airflow → validate → warehouse.
+3. Kafka produce → Flink baseline/tối ưu → DP4 Spark Streaming.
+4. Sinh 100GB → benchmark Spark/lakehouse trên dữ liệu lớn → ảnh Spark UI.
+5. Dựng DataHub, gắn lineage + assertions, chạy lại 3 DAG.
+6. Novel ideas.
+7. Chèn ảnh có chú thích vào từng doc (`docs/images/<chủ đề>/`), cập nhật `validation_status.md`, `rubric_mapping.md`.
+
+---
+
+## Giai đoạn 2: Final coursework (100đ)
+
+Hạ tầng chung: Kubernetes (GKE qua Terraform; dev local bằng kind/minikube), Helm, Jenkins, NGINX Ingress.
+Bài toán ML đề xuất: **dự đoán khách mua lại trong 30 ngày** (`customer_id`, `label`), dùng `feat_customer_orders_90d` + feature streaming từ clickstream.
+
+| Workstream | Hạng mục rubric (điểm) | Thư mục đề xuất |
+|---|---|---|
+| Generator mở rộng | Data drift qua config (4), bảng label `customer_id,label` (2) | `edai_generator/drift.py`, `configs/drift_*.json` |
+| Feature store | Feast offline (MinIO/Parquet) + online (Redis); Airflow materialize incremental (2); job stream → offline (1) & online (1); TTL từng feature view (2) | `feature_repo/`, `airflow/dags/edai_materialize.py`, `stream_jobs/` |
+| ML | Notebook load qua Feast + join label, split, train, eval, save `.joblib` (2) | `ml/notebooks/` |
+| ML pipeline | Kubeflow Pipelines cùng số bước notebook (2), distributed training XGBoost/Ray (2) | `ml/pipelines/` |
+| Versioning | MLflow model registry (2), data versioning incremental bằng DVC/lakeFS (2) | `ml/`, `infra/mlflow/` |
+| Web API kéo dữ liệu | FastAPI + pydantic + healthcheck (2), async (2), Helm + rolling update + `--atomic` (2) | `services/feature_api/`, `helm/feature-api/` |
+| Drift detection API | Tương tự (6) | `services/drift_api/`, `helm/drift-api/` |
+| Autoscale | KEDA cho 2 API (4) | `helm/*/keda.yaml` |
+| Testing | Coverage > 90% (2), EP/BVA parametrize (2), mutmut > 80% chỉ trên code thay đổi (2), hypothesis + crosshair (2), Locust HTML (2) | `services/*/tests/`, `loadtest/` |
+| CI/CD (Jenkins) | Materialize, training, DP1–3 (10); API kéo model tag production (2); KServe (1); drift API + Knative Eventing (1); 2 stream job (2) | `jenkins/*.Jenkinsfile` |
+| Gateway | NGINX Ingress cho Grafana, Kibana, Jaeger, Feature API (8); basic auth + rate limit (2); domain + HTTPS cert-manager (1) | `helm/ingress/` |
+| IaC | Terraform GKE theo thư mục từng service (2); Ansible roles (2) | `infra/terraform/`, `infra/ansible/roles/` |
+| Observability | API metrics (2); Prometheus+Grafana (2); logs ELK (2); traces Jaeger/OTel (2); Airflow drift pipeline → PushGateway (1); trigger retrain gọi Kubeflow API (1) | `infra/observability/`, `airflow/dags/edai_drift.py` |
+| A/B testing | KServe traffic split 2 version (1) + dashboard (1) | `helm/kserve/` |
+| Security | Vault (1), service mesh Istio/Linkerd mTLS + AuthorizationPolicy (1) | `infra/vault/`, `infra/mesh/` |
+| Repo design | Design pattern (2), 5 key class low-level ML design (1) | `docs/ml_low_level_design.md` |
+| Novel ×2 | 4 | |
+
+Thứ tự: IaC + k8s cơ bản → Feast + label + drift generator → notebook → KFP + MLflow → Feature API + test → KServe → CI/CD → gateway/observability → autoscale, A/B, security.
+
+---
+
+## Giai đoạn 3: edai-2 (100đ)
+
+Dùng lại k8s, Feast, KFP, MLflow, KServe, Jenkins, NGINX từ giai đoạn 2.
+
+| Workstream | Hạng mục rubric |
+|---|---|
+| LLM platform | Deploy inference platform theo hướng dẫn khóa học (vLLM/KServe), custom model, agentgateway + policy, benchmark và tối ưu |
+| Global model config + agent registry | Config dùng chung cho agent qua agentgateway; deploy registry + ảnh UI |
+| RAG pipeline | Airflow: text (mô tả sản phẩm/chính sách đổi trả tự sinh) → chunk → embedding → Feast; lineage DataHub + governance như edai-1 |
+| Feature store | Materialize offline → online, stream job vào offline & online (dùng lại giai đoạn 2) |
+| Training + KServe | KFP ≥ 4 bước, MLflow tag `latest`/`production`, KServe model-inside-image |
+| MCP tool + Agent | FastAPI/pydantic/async MCP tool kéo user feature + chunk, Helm rolling + auto fallback; Agent multi-replica + autoscale, sandbox, publish registry |
+| Agent thứ 2 | Online feature + tool gọi KServe + tool RAG (8đ) |
+| MCP Gateway / A2A Gateway | agentgateway làm entrypoint + security/policy |
+| Coordinator Agent | Multi-replica, autoscale, publish registry, ảnh KAgent UI |
+| Warm-up / Agent fleet | Setup Substrate, chứng minh nhiều agent với ít worker |
+| Testing | Coverage, EP/BVA, mutmut, hypothesis, Locust (dùng lại khung giai đoạn 2) |
+| CI/CD | RAG pipeline, MCP server + agent (system prompt từ Langfuse), coordinator, stream jobs |
+| Gateway | NGINX cho Grafana/Kibana/Jaeger/agent test UI/registry UI, basic auth, HTTPS |
+| IaC + Observability | Terraform + Ansible, API telemetry |
+
+Thư mục đề xuất: `llm/`, `rag/`, `agents/`, `mcp_servers/`, `helm/agents/`.
+
+---
+
+## Quy ước chung (áp dụng mọi giai đoạn)
+
+- Mỗi phần lớn một file trong `docs/` (ví dụ `data_governance.md`, `feature_store.md`, `IaC.md`, `security.md`, `observability.md`); README chỉ tóm tắt và link.
+- Ảnh đặt trong `docs/images/<chủ đề>/`, luôn có chú thích "ảnh này chứng minh điều gì".
+- Diagram tổng thể: mỗi khối là deployable unit, mũi tên theo chiều dữ liệu, đánh số theo từng flow, hạn chế nét đứt.
+- Docstring đầu file + mỗi hàm/class.
+- Không đưa số đo chưa chạy thật vào doc; `docs/validation_status.md` luôn tách "đã chạy" và "chưa chạy".
+- Secret nằm trong Airflow Connections, Jenkins credentials hoặc Vault, không nằm trong code.
