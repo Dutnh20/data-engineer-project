@@ -29,6 +29,8 @@ bảng dưới mô tả cách tạo bằng chứng để giảng viên kiểm tr
 
 ## Phần nào chưa được hoàn thành chỉ bằng gói này?
 
+Trạng thái mới nhất và thứ tự làm tiếp: xem [PLAN.md](PLAN.md).
+
 Các tiêu chí Spark/Flink optimization, Bronze/Silver/Gold, warehouse modeling,
 Airflow pipelines, DataHub, SCD2, feature store, ML/LLM platforms và ý tưởng mới
 vẫn cần triển khai riêng. Validator dùng SQL để kiểm tra source không thay thế
