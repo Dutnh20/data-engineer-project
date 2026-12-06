@@ -15,7 +15,7 @@ CREATE TABLE clicks (
   WATERMARK FOR ts AS ts - INTERVAL '15' MINUTE
 ) WITH (
   'connector' = 'kafka', 'topic' = 'edai.clickstream', 'properties.bootstrap.servers' = 'kafka:9092',
-  'properties.group.id' = 'flink-optimized', 'scan.startup.mode' = 'earliest-offset',
+  'properties.group.id' = 'flink-optimized-count-distinct', 'scan.startup.mode' = 'earliest-offset',
   'scan.bounded.mode' = 'latest-offset', 'properties.max.poll.records' = '50', 'format' = 'json', 'json.ignore-parse-errors' = 'true');
 
 CREATE TABLE callbacks (
@@ -25,18 +25,18 @@ CREATE TABLE callbacks (
   WATERMARK FOR ts AS ts - INTERVAL '15' MINUTE
 ) WITH (
   'connector' = 'kafka', 'topic' = 'edai.payment_callbacks', 'properties.bootstrap.servers' = 'kafka:9092',
-  'properties.group.id' = 'flink-optimized', 'scan.startup.mode' = 'earliest-offset',
+  'properties.group.id' = 'flink-optimized-count-distinct', 'scan.startup.mode' = 'earliest-offset',
   'scan.bounded.mode' = 'latest-offset', 'properties.max.poll.records' = '50', 'format' = 'json', 'json.ignore-parse-errors' = 'true');
 
 -- Phương án dự phòng C: COUNT(DISTINCT event_id) trong cửa sổ TVF, không cần ROW_NUMBER. Chỉ đếm đúng; total_amount để NULL
 -- vì SUM(DISTINCT) trên số tiền không loại trùng đúng cách.
 CREATE TABLE click_windows_out (
   window_start TIMESTAMP(3), window_end TIMESTAMP(3), device_type STRING, event_type STRING, cnt BIGINT
-) WITH ('connector' = 'filesystem', 'path' = 'file:///data/flink_out/optimized/click_windows', 'format' = 'csv');
+) WITH ('connector' = 'filesystem', 'path' = 'file:///data/flink_out/optimized_count_distinct/click_windows', 'format' = 'csv');
 
 CREATE TABLE callback_windows_out (
   window_start TIMESTAMP(3), window_end TIMESTAMP(3), result_code STRING, cnt BIGINT, total_amount BIGINT
-) WITH ('connector' = 'filesystem', 'path' = 'file:///data/flink_out/optimized/callback_windows', 'format' = 'csv');
+) WITH ('connector' = 'filesystem', 'path' = 'file:///data/flink_out/optimized_count_distinct/callback_windows', 'format' = 'csv');
 
 EXECUTE STATEMENT SET
 BEGIN

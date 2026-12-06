@@ -42,7 +42,7 @@ storage hiện có. Code DP1 không cần tạo lại generator data.
 Mở đúng thư mục chứa `compose.yaml` trong PowerShell:
 
 ```powershell
-cd D:\edai-lab\synthetic_generator
+cd D:\edai-synthetic-generator
 Test-Path .\compose.yaml
 Test-Path .\pipelines\dp1_source_to_bronze.py
 docker compose build generator

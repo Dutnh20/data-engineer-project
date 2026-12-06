@@ -12,7 +12,7 @@ Một thư mục `payments` chứa cả hai loại file.
 nên mọi lý do thanh toán thất bại ở file v2 bị mất. Tái hiện bằng:
 
 ```powershell
-$c = "docker compose -f compose.yaml -f compose.spark.yaml -f compose.sparkfix.yaml"
+$c = "docker compose -f compose.yaml -f compose.spark.yaml"
 Invoke-Expression "$c run --rm --no-deps -v ${PWD}/scripts:/opt/app/scripts:ro --entrypoint /opt/spark/bin/spark-submit spark-job /opt/app/scripts/demo_schema_evolution.py --payments-dir /data/<run>/source/offline/payments"
 ```
 

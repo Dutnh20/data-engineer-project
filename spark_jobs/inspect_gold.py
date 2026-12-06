@@ -6,10 +6,11 @@ import os
 
 from pyspark.sql import functions as F
 from spark_jobs.dp3_silver_to_gold import make_spark
-from spark_jobs.snapshot_store import S3Store, required_read, validate_version
+from spark_jobs.snapshot_store import S3Store, read_published, validate_version
 
 
 def main():
+    """CLI: in số dòng và mẫu các bảng Gold đã công bố (chỉ đọc)."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gold-version", required=True)
     parser.add_argument("--gold-bucket", default="gold")
@@ -21,15 +22,10 @@ def main():
     validate_version(args.gold_version)
     store = S3Store(args.endpoint, args.gold_bucket)
 
-    # Đọc Gold SUCCESS marker
-    marker_data = required_read(store, f"{args.gold_version}/_SUCCESS.json")
-    marker = json.loads(marker_data)
+    # Đọc marker + report đã kiểm chứng (checksum, passed, file chưa bị sửa)
+    marker, report = read_published(store, args.gold_version)
     print(f"Gold run_id: {marker['run_id']}")
     print(f"Completed at: {marker['completed_at']}")
-
-    # Đọc Gold report
-    report_data = required_read(store, marker["report_key"])
-    report = json.loads(report_data)
     table_rows = {name: info["rows"] for name, info in report["tables"].items()}
     print("\nRow counts:")
     print(json.dumps(table_rows, indent=2, ensure_ascii=False))
@@ -76,7 +72,7 @@ def main():
             F.sum(F.col("total_amount").cast("decimal(38,0)")).alias("total_revenue_vnd"),
         ).first()
         print(f"Tổng đơn completed: {completed['completed_orders']}")
-        print(f"Tổng doanh thu: {completed['total_revenue_vnd']:,} VND")
+        print(f"Tổng doanh thu: {int(completed['total_revenue_vnd'] or 0):,} VND")
 
     finally:
         spark.stop()

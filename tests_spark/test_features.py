@@ -1,7 +1,7 @@
 """Kiểm thử logic feature offline (point-in-time, cửa sổ 90 ngày) bằng Spark local, không cần MinIO."""
 import sys
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pyspark.sql import SparkSession  # noqa: E402
 
 from spark_jobs.feat_customer_orders import (build_feat_customer_orders, default_as_of,  # noqa: E402
-                                              feature_names, quality_checks)
+                                              feature_names, parse_as_of, quality_checks)
 
 
 class FeatureTests(unittest.TestCase):
@@ -69,6 +69,14 @@ class FeatureTests(unittest.TestCase):
 
     def test_default_as_of(self):
         self.assertEqual(default_as_of(datetime(2026, 6, 5, 13, 0)), datetime(2026, 6, 6))
+        # main() truyền ngày tính trong Spark (session UTC), không phải datetime của driver.
+        self.assertEqual(default_as_of(date(2026, 6, 5)), datetime(2026, 6, 6))
+
+    def test_parse_as_of_normalizes_to_utc(self):
+        """--as-of có múi giờ được đổi về UTC; không có múi giờ thì hiểu là UTC."""
+        self.assertEqual(parse_as_of("2026-06-01T00:00:00Z"), datetime(2026, 6, 1))
+        self.assertEqual(parse_as_of("2026-06-01T07:00:00+07:00"), datetime(2026, 6, 1))
+        self.assertEqual(parse_as_of("2026-06-01"), datetime(2026, 6, 1))
 
 
 if __name__ == "__main__":

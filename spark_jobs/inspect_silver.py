@@ -9,6 +9,7 @@ from spark_jobs.snapshot_store import S3Store, published_report, required_read, 
 
 
 def main():
+    """CLI: in số dòng và mẫu Silver đã công bố (chỉ đọc)."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--silver-version", required=True)
     parser.add_argument("--silver-bucket", default="silver")

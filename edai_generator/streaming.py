@@ -165,22 +165,84 @@ def plan_stream(root, n_orders=2000, first_order=1, topic_prefix="edai"):
             staging.unlink()
 
 
-def ensure_topics(bootstrap, topics, partitions=3):
-    """Create missing single-broker lab topics and wait for broker acknowledgement."""
+def topic_message_counts(bootstrap, topics):
+    """Messages currently retained per topic (high minus low watermark, summed over partitions)."""
+    from confluent_kafka import Consumer, TopicPartition
+    consumer = Consumer({"bootstrap.servers": bootstrap, "group.id": "edai-offsets-" + uuid.uuid4().hex,
+                         "enable.auto.commit": False})
+    try:
+        metadata = consumer.list_topics(timeout=20).topics
+        counts = {}
+        for topic in topics:
+            if topic not in metadata or metadata[topic].error is not None:
+                counts[topic] = 0
+                continue
+            total = 0
+            for partition in metadata[topic].partitions:
+                low, high = consumer.get_watermark_offsets(TopicPartition(topic, partition), timeout=20)
+                total += max(0, high - low)
+            counts[topic] = total
+        return counts
+    finally:
+        consumer.close()
+
+
+def delete_topics(bootstrap, topics, timeout=60):
+    """Delete generator-owned lab topics and wait until the broker no longer lists them."""
+    from confluent_kafka.admin import AdminClient
+    admin = AdminClient({"bootstrap.servers": bootstrap})
+    existing = [topic for topic in topics if topic in admin.list_topics(timeout=20).topics]
+    if not existing:
+        return []
+    for topic, future in admin.delete_topics(existing, operation_timeout=30).items():
+        future.result(timeout=30)
+    deadline = time.monotonic() + timeout
+    while any(topic in admin.list_topics(timeout=20).topics for topic in existing):
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"Topics still listed after delete: {existing}")
+        time.sleep(0.5)
+    return existing
+
+
+def ensure_topics(bootstrap, topics, partitions=3, attempts=20):
+    """Create missing single-broker lab topics and wait for broker acknowledgement.
+
+    Retries while a just-deleted topic is still being removed (TOPIC_ALREADY_EXISTS is then transient).
+    """
     from confluent_kafka import KafkaError
     from confluent_kafka.admin import AdminClient, NewTopic
     admin = AdminClient({"bootstrap.servers": bootstrap})
-    existing = admin.list_topics(timeout=20).topics
-    new = [NewTopic(topic, num_partitions=partitions, replication_factor=1)
-           for topic in topics if topic not in existing]
-    if new:
-        for topic, future in admin.create_topics(new, request_timeout=20).items():
-            try:
-                future.result(timeout=30)
-            except Exception as exc:
-                error = exc.args[0] if exc.args else None
-                if not hasattr(error, "code") or error.code() != KafkaError.TOPIC_ALREADY_EXISTS:
-                    raise RuntimeError(f"Cannot create topic {topic}: {exc}") from exc
+    for _ in range(attempts):
+        existing = admin.list_topics(timeout=20).topics
+        missing = [topic for topic in topics if topic not in existing]
+        if not missing:
+            return
+        try:
+            _create_topics(admin, missing, partitions, NewTopic, KafkaError)
+            return
+        except _TopicPending:
+            time.sleep(1)
+    raise RuntimeError(f"Cannot create topics {topics}: broker still removing an old copy")
+
+
+class _TopicPending(Exception):
+    """A topic marked for deletion still blocks re-creation."""
+
+
+def _create_topics(admin, missing, partitions, NewTopic, KafkaError):
+    """Create topics; TOPIC_ALREADY_EXISTS for a topic not yet listed means a pending delete."""
+    new =[NewTopic(topic, num_partitions=partitions, replication_factor=1) for topic in missing]
+    for topic, future in admin.create_topics(new, request_timeout=20).items():
+        try:
+            future.result(timeout=30)
+        except Exception as exc:
+            error = exc.args[0] if exc.args else None
+            code = error.code() if hasattr(error, "code") else None
+            if code == KafkaError.TOPIC_ALREADY_EXISTS:
+                if topic in admin.list_topics(timeout=20).topics:
+                    continue  # created concurrently: fine
+                raise _TopicPending(topic) from exc
+            raise RuntimeError(f"Cannot create topic {topic}: {exc}") from exc
 
 
 def rebase_event(event, shift_ms):
@@ -194,8 +256,13 @@ def rebase_event(event, shift_ms):
     return shifted
 
 
-def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0, clock="historical"):
+def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0, clock="historical",
+                   fresh_topics=False, append=False):
     """Replay in planned arrival order, checking delivery callbacks and flush.
+
+    Topics must be empty unless fresh_topics (delete and recreate them first) or append is set:
+    a second historical replay repeats every event_ts and event_id, so downstream jobs would see
+    the whole replay as late duplicates and late/duplicate measurements become meaningless.
 
     speed=1 preserves source-time delay in wall time; speed=60 accelerates it.
     speed=0 sends immediately, still in the correct arrival order. Message
@@ -209,12 +276,21 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
         raise ValueError("speed must be nonnegative and max_rate positive")
     if clock not in ("historical", "wall") or (clock == "wall" and speed != 1):
         raise ValueError("clock must be historical or wall; wall clock requires --speed 1")
+    if fresh_topics and append:
+        raise ValueError("Choose either fresh_topics or append, not both")
     folder = root / "stream"
     plan = folder / "events.jsonl"
-    info = json.loads((folder / "plan_report.json").read_text())
+    info = json.loads((folder / "plan_report.json").read_text(encoding="utf-8"))
     if info["config_fingerprint"] != cfg.fingerprint() or sha256_file(plan) != info["plan_sha256"]:
         raise ValueError("Stream plan changed or belongs to another configuration")
-    ensure_topics(bootstrap, list(info["original_events_by_topic"]))
+    topics = list(info["original_events_by_topic"])
+    deleted = delete_topics(bootstrap, topics) if fresh_topics else []
+    before = topic_message_counts(bootstrap, topics)
+    if any(before.values()) and not append:
+        raise ValueError(
+            f"Kafka topics already hold messages {before}; replaying again duplicates every event. "
+            "Use --fresh-topics to delete and recreate them, or --append to add a second replay deliberately.")
+    ensure_topics(bootstrap, topics)
     producer = Producer({"bootstrap.servers": bootstrap, "enable.idempotence": True,
                          "acks": "all", "compression.type": "lz4", "linger.ms": 10,
                          "delivery.timeout.ms": 30000})
@@ -270,11 +346,14 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
     except BaseException as exc:
         dump_json(folder / "delivery_report.json", {
             "passed": False, "enqueued": sent, "acknowledged_by_topic": dict(delivered),
+            "messages_in_topics_before": before, "deleted_topics": deleted,
             "error": str(exc), "note": "Retrying a partial replay can add business duplicates; deduplicate event_id downstream.",
         })
         raise
     report = {"passed": True, "bootstrap": bootstrap, "enqueued": sent,
               "acknowledged_by_topic": dict(delivered), "speed": speed, "clock": clock,
+              "messages_in_topics_before": before, "deleted_topics": deleted,
+              "messages_in_topics_after": topic_message_counts(bootstrap, topics),
               "replay_time_shift_ms": started_wall_ms - first_ms if clock == "wall" else 0,
               "elapsed_seconds": time.monotonic() - started,
               "plan_sha256": info["plan_sha256"],
@@ -287,7 +366,7 @@ def consume_sample(root, bootstrap="localhost:19093", limit=100, timeout=30):
     """Read a bounded real Kafka sample with a new group, without auto commits."""
     from confluent_kafka import Consumer
     root, _, _ = load_completed_run(root)
-    info = json.loads((root / "stream" / "plan_report.json").read_text())
+    info = json.loads((root / "stream" / "plan_report.json").read_text(encoding="utf-8"))
     if limit <= 0 or timeout <= 0:
         raise ValueError("limit and timeout must be positive")
     consumer = Consumer({"bootstrap.servers": bootstrap, "group.id": "edai-check-" + uuid.uuid4().hex,

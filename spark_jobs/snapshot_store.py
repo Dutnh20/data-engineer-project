@@ -14,20 +14,25 @@ NOT_FOUND = {"404", "NoSuchKey", "NoSuchBucket", "NotFound"}
 
 
 def digest(data):
+    """SHA256 dạng hex của một chuỗi byte."""
     return hashlib.sha256(data).hexdigest()
 
 
 def encode_json(value):
+    """JSON ổn định (sort key, UTF-8) dùng cho control file và checksum."""
     return (json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
 
 
 def validate_version(value):
+    """Version/run_id chỉ gồm chữ, số, '_' và '-' (an toàn khi ghép vào key/path)."""
     if not re.fullmatch(r"[A-Za-z0-9_-]+", value):
         raise ValueError("Dataset version must contain only letters, digits, '_' and '-'")
 
 
 class S3Store:
+    """Truy cập control file (marker, report) trong một bucket MinIO/S3 qua boto3."""
     def __init__(self, endpoint, bucket):
+        """Tạo S3 client path-style cho endpoint và bucket."""
         self.bucket = bucket
         self.client = boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1", config=Config(
             s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=60,
@@ -35,6 +40,7 @@ class S3Store:
             request_checksum_calculation="when_required", response_checksum_validation="when_required"))
 
     def ensure(self):
+        """Tạo bucket nếu chưa có."""
         try:
             self.client.head_bucket(Bucket=self.bucket)
         except ClientError as exc:
@@ -43,6 +49,7 @@ class S3Store:
             self.client.create_bucket(Bucket=self.bucket)
 
     def read(self, key):
+        """Đọc control file (tối đa 64 MiB); None nếu không tồn tại."""
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=key)
         except ClientError as exc:
@@ -58,6 +65,7 @@ class S3Store:
         return data
 
     def write(self, key, data, if_absent=False):
+        """Ghi object; if_absent=True dùng If-None-Match, trả False nếu đã tồn tại."""
         kwargs = {"IfNoneMatch": "*"} if if_absent else {}
         try:
             self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType="application/json", **kwargs)
@@ -68,6 +76,7 @@ class S3Store:
             raise
 
     def head(self, key):
+        """Kích thước, ETag và metadata của object; None nếu không tồn tại."""
         try:
             value = self.client.head_object(Bucket=self.bucket, Key=key)
         except ClientError as exc:
@@ -77,16 +86,19 @@ class S3Store:
         return {"key": key, "bytes": value["ContentLength"], "etag": value["ETag"], "metadata": value.get("Metadata", {})}
 
     def listing(self, prefix):
+        """Danh sách object (key, bytes, etag) dưới prefix, sắp xếp theo key."""
         objects = []
         for page in self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix):
             objects.extend({"key": obj["Key"], "bytes": obj["Size"], "etag": obj["ETag"]} for obj in page.get("Contents", []))
         return sorted(objects, key=lambda obj: obj["key"])
 
     def uri(self, key):
+        """Đường dẫn s3a:// để Spark đọc/ghi."""
         return f"s3a://{self.bucket}/{key}"
 
 
 def required_read(store, key):
+    """Đọc control file bắt buộc; raise nếu pipeline trước chưa công bố."""
     data = store.read(key)
     if data is None:
         raise ValueError(f"Missing {store.bucket}/{key}; complete the previous pipeline first")
@@ -94,6 +106,7 @@ def required_read(store, key):
 
 
 def bronze_identity(marker):
+    """Các trường định danh snapshot nguồn trong marker Bronze."""
     return {key: marker[key] for key in ("source_fingerprint", "file_index_sha256",
                                        "source_manifest_sha256", "source_config_sha256")}
 
@@ -158,6 +171,7 @@ def inspect_bronze(store, version):
 
 
 def assert_bronze_unchanged(store, version, contract):
+    """Bronze marker và từng file phải giữ nguyên trong suốt lần chạy Silver."""
     current = json.loads(required_read(store, f"{version}/_SUCCESS.json"))
     if bronze_identity(current) != contract["identity"]:
         raise ValueError("Bronze publication changed during Silver processing")
@@ -167,13 +181,42 @@ def assert_bronze_unchanged(store, version, contract):
 
 
 def bind_version(store, version, identity):
+    """Gắn version với identity bằng _DATASET.json; từ chối nếu version thuộc input khác."""
     key = f"{version}/_DATASET.json"
     if not store.write(key, encode_json(identity), if_absent=True):
         if json.loads(required_read(store, key)) != identity:
             raise ValueError("Silver version belongs to different input/rules; choose a new --silver-version")
 
 
+def read_published(store, version):
+    """Đọc (marker, report) của một snapshot Silver/Gold đã công bố, có kiểm chứng.
+
+    Dùng cho job đọc dữ liệu đã công bố (feature, benchmark, lakehouse, export, inspect):
+    marker phải trỏ tới report trong run của nó, checksum report khớp, report passed,
+    và file trong tables/ còn nguyên như inventory lúc công bố.
+    """
+    validate_version(version)
+    marker = json.loads(required_read(store, f"{version}/_SUCCESS.json"))
+    run_id = marker.get("run_id", "")
+    validate_version(run_id)
+    run_prefix = f"{version}/_runs/{run_id}/"
+    report_key = marker.get("report_key", "")
+    if not report_key.startswith(run_prefix) or ".." in report_key.split("/"):
+        raise ValueError(f"Marker {store.bucket}/{version} trỏ ra ngoài run đã công bố")
+    data = required_read(store, report_key)
+    if digest(data) != marker.get("report_sha256"):
+        raise ValueError(f"Report checksum không khớp: {store.bucket}/{report_key}")
+    report = json.loads(data)
+    if report.get("passed") is not True or report.get("run_id") != run_id:
+        raise ValueError(f"Snapshot {store.bucket}/{version} chưa được công bố thành công")
+    inventory = report.get("output_inventory")
+    if not inventory or store.listing(f"{run_prefix}tables/") != inventory:
+        raise ValueError(f"File của {store.bucket}/{version} đã thay đổi sau khi công bố")
+    return marker, report
+
+
 def published_report(store, version, identity):
+    """Report của snapshot Silver đã công bố (đã kiểm checksum và file), hoặc None."""
     marker_data = store.read(f"{version}/_SUCCESS.json")
     if marker_data is None:
         return None

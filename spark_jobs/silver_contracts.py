@@ -19,11 +19,13 @@ TYPES = {"long": LongType, "string": StringType, "timestamp": TimestampType, "bo
 
 
 def fields(table):
+    """Danh sách (tên cột, kiểu, nullable) từ đặc tả SPECS."""
     return [(token.split(":")[0], token.split(":")[1].rstrip("?"), token.endswith("?"))
             for token in SPECS[table].split()]
 
 
 def schema_for(table):
+    """StructType Spark để đọc Bronze; mọi cột nullable để DQ tự kiểm tra NULL."""
     # Đọc nullable để kiểm tra NULL bằng DQ thay vì mặc định tin schema nguồn.
     return StructType([StructField(name, TYPES[dtype](), True) for name, dtype, _ in fields(table)])
 

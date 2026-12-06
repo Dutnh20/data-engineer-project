@@ -15,7 +15,12 @@ from spark_jobs.gold_transforms import transform_gold
 PIPELINE_VERSION = "1.0.0"
 
 
+SILVER_TABLES = ("stg_customers", "stg_products", "stg_orders",
+                 "stg_order_items", "stg_payments", "stg_customer_history")
+
+
 def now():
+    """Thời điểm hiện tại (UTC, ISO 8601) cho report."""
     return datetime.now(timezone.utc).isoformat()
 
 
@@ -27,44 +32,53 @@ def code_fingerprint():
 
 
 def read_silver_success(silver_store, silver_version):
-    """Đọc Silver _SUCCESS.json và report, trả về (marker, silver_paths).
+    """Đọc Silver _SUCCESS.json và report, trả về (marker, silver_paths, inventory).
 
-    silver_paths: dict tên bảng → đường dẫn Parquet (s3a:// hoặc file://).
+    Chỉ chấp nhận snapshot do DP2 công bố: marker trỏ đúng report trong run của nó,
+    checksum report khớp, report passed, và các file trong tables/ còn nguyên như lúc
+    công bố (key, kích thước, ETag). silver_paths: tên bảng → đường dẫn Parquet.
     """
     validate_version(silver_version)
-    marker_data = required_read(silver_store, f"{silver_version}/_SUCCESS.json")
-    marker = json.loads(marker_data)
-
-    report_key = marker.get("report_key")
-    if not report_key:
-        raise ValueError("Silver _SUCCESS.json thiếu trường report_key")
-
-    report_data = required_read(silver_store, report_key)
-    # Kiểm tra checksum nếu có
-    if "report_sha256" in marker and digest(report_data) != marker["report_sha256"]:
+    marker = json.loads(required_read(silver_store, f"{silver_version}/_SUCCESS.json"))
+    run_id = marker.get("run_id")
+    if not run_id:
+        raise ValueError("Silver _SUCCESS.json thiếu run_id")
+    validate_version(run_id)
+    run_prefix = f"{silver_version}/_runs/{run_id}"
+    if marker.get("report_key") != f"{run_prefix}/silver_report.json":
+        raise ValueError("Silver marker trỏ ra ngoài run đã công bố")
+    report_data = required_read(silver_store, marker["report_key"])
+    if digest(report_data) != marker.get("report_sha256"):
         raise ValueError("Silver report checksum không khớp")
 
     silver_report = json.loads(report_data)
-    if silver_report.get("passed") is not True:
+    if silver_report.get("passed") is not True or silver_report.get("run_id") != run_id:
         raise ValueError("Silver report chưa được công bố thành công (passed != true)")
 
-    # Lấy paths từ report tables
     tables_info = silver_report.get("tables", {})
-    required_tables = [
-        "stg_customers", "stg_products", "stg_orders",
-        "stg_order_items", "stg_payments", "stg_customer_history",
-    ]
+    tables_base = silver_store.uri(f"{run_prefix}/tables").rstrip("/") + "/"
     silver_paths = {}
-    for tbl in required_tables:
-        info = tables_info.get(tbl)
-        if not info:
-            raise ValueError(f"Silver report thiếu bảng: {tbl}")
-        path = info.get("path")
+    for tbl in SILVER_TABLES:
+        path = (tables_info.get(tbl) or {}).get("path")
         if not path:
-            raise ValueError(f"Silver report thiếu path cho bảng: {tbl}")
+            raise ValueError(f"Silver report thiếu bảng hoặc path: {tbl}")
+        if not path.startswith(tables_base):
+            raise ValueError(f"Silver path nằm ngoài snapshot đã công bố: {tbl}")
         silver_paths[tbl] = path
 
-    return marker, silver_paths
+    inventory = silver_report.get("output_inventory")
+    if not inventory or silver_store.listing(f"{run_prefix}/tables/") != inventory:
+        raise ValueError("File Silver đã thay đổi sau khi công bố; chạy lại DP2 với version mới")
+    return marker, silver_paths, inventory
+
+
+def assert_silver_unchanged(silver_store, silver_version, marker, inventory):
+    """Sau khi đọc xong, Silver phải giữ nguyên marker và file như lúc bắt đầu DP3."""
+    current = json.loads(required_read(silver_store, f"{silver_version}/_SUCCESS.json"))
+    if current != marker:
+        raise ValueError("Silver _SUCCESS.json thay đổi trong lúc chạy DP3")
+    if silver_store.listing(f"{silver_version}/_runs/{marker['run_id']}/tables/") != inventory:
+        raise ValueError("File Silver thay đổi trong lúc chạy DP3")
 
 
 def published_gold_report(gold_store, gold_version, identity):
@@ -86,6 +100,9 @@ def published_gold_report(gold_store, gold_version, identity):
     report = json.loads(report_data)
     if report.get("passed") is not True or report.get("run_id") != run_id:
         raise ValueError("Gold report không phải publication thành công")
+    actual = gold_store.listing(f"{gold_version}/_runs/{run_id}/tables/")
+    if not actual or actual != report.get("output_inventory"):
+        raise ValueError("File Gold đã công bố bị thay đổi; kiểm tra snapshot trước khi dùng tiếp")
     return report
 
 
@@ -123,7 +140,7 @@ def run_pipeline(silver_store, gold_store, *, silver_version, gold_version, out,
 
         # Đọc Silver SUCCESS và lấy table paths
         print(f"[DP3] Đọc Silver SUCCESS: {silver_version}", flush=True)
-        silver_marker, silver_paths = read_silver_success(silver_store, silver_version)
+        silver_marker, silver_paths, silver_inventory = read_silver_success(silver_store, silver_version)
 
         identity = {
             "silver_bucket": silver_store.bucket,
@@ -177,6 +194,7 @@ def run_pipeline(silver_store, gold_store, *, silver_version, gold_version, out,
         print(f"[DP3] Bắt đầu transform_gold → {tables_root}", flush=True)
         transform_gold(spark, silver_paths, tables_root, quarantine_root,
                        gold_version, run_id, report["started_at"], report)
+        assert_silver_unchanged(silver_store, silver_version, silver_marker, silver_inventory)
 
         inventory = gold_store.listing(f"{run_prefix}/tables/")
         if not inventory or not any(row["key"].endswith(".parquet") for row in inventory):
@@ -246,6 +264,7 @@ def make_spark(endpoint, shuffle_partitions):
 
 
 def main(argv=None):
+    """CLI DP3: chạy pipeline và in tóm tắt JSON; exit 1 nếu thất bại."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--silver-version", required=True)
     parser.add_argument("--gold-version", required=True)

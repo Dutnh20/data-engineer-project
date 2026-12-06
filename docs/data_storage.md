@@ -16,7 +16,7 @@ Với mỗi bố cục job in số file, kích thước trung bình, thời gian
 Job kiểm tra kết quả của ba bố cục **giống hệt nhau** (số dòng, tổng tiền); nếu khác thì thoát lỗi. Z-order không có trong Parquet thuần (cần Delta/Iceberg), nên không dùng.
 
 ```powershell
-$c = "docker compose -f compose.yaml -f compose.spark.yaml -f compose.sparkfix.yaml"
+$c = "docker compose -f compose.yaml -f compose.spark.yaml"
 docker compose up -d minio
 Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] --driver-memory 2g /opt/app/spark_jobs/lakehouse_compact.py --gold-version ml_gold_v1 --runs 3 --out /data/lakehouse/ml_gold_v1"
 Get-Content .\output\lakehouse\ml_gold_v1\lakehouse_report.json
@@ -38,7 +38,7 @@ Gold được xuất CSV rồi nạp vào PostgreSQL (`compose.warehouse.yaml`).
 **trước** và **sau** khi tạo index (`warehouse_sql/indexes.sql`).
 
 ```powershell
-$c = "docker compose -f compose.yaml -f compose.spark.yaml -f compose.sparkfix.yaml"
+$c = "docker compose -f compose.yaml -f compose.spark.yaml"
 Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] --driver-memory 2g /opt/app/spark_jobs/export_warehouse.py --gold-version ml_gold_v1 --out /data/warehouse_csv"
 docker compose -f compose.yaml -f compose.warehouse.yaml up -d --wait warehouse
 $w = "docker compose -f compose.yaml -f compose.warehouse.yaml exec -T warehouse psql -U edai -d edai_dw"
@@ -66,5 +66,17 @@ và thời gian ghi. Đo dung lượng bằng `SELECT pg_size_pretty(pg_total_re
 
 ## Phạm vi kiểm thử
 
-`lakehouse_compact.py` đã chạy thành công trên dữ liệu tổng hợp ở Spark local; `export_warehouse.py` mới được thử phần sinh DDL; các file SQL PostgreSQL chưa chạy được trong môi trường soạn tài liệu
-(không có PostgreSQL). Nếu `\copy` báo lỗi kiểu dữ liệu hoặc số cột, dán lỗi để chỉnh DDL sinh tự động.
+`lakehouse_compact.py` đã chạy thành công trên dữ liệu tổng hợp ở Spark local.
+Phần warehouse đã chạy thật (05/12/2026) với Gold `gold_v3` của bộ `smoke` trên PostgreSQL 16: `export_warehouse.py` xuất 5 bảng
+(dim_customer 2.150, dim_product 1.000, dim_date 31, fact_orders 12.000, fact_order_items 29.980 dòng), `schema.sql` và `load.sql` nạp
+đủ, `queries.sql` chạy trước/sau `indexes.sql`:
+
+| Truy vấn | Trước (Seq Scan) | Sau | Plan sau |
+|---|---|---|---|
+| Q1 | 6,0 ms | 2,6 ms | Index Scan `ix_fact_orders_order_id` |
+| Q2 | 1,9 ms | 0,19 ms | Index Only Scan `ix_fact_orders_status_ts` |
+| Q3 | 3,8 ms | 0,32 ms | Index Scan + Bitmap Index Scan |
+| Q4 | 16,7 ms | 4,2 ms | Index Only Scan `ix_fact_items_product_id` |
+
+Bộ smoke nhỏ nên số tuyệt đối chỉ để kiểm tra; số cho báo cáo nên đo trên `ml_history`. Q2 lấy khoảng thời gian bằng 2% độ dài dữ liệu
+(trước đây cố định "ngày 30–37" nên rỗng với bộ smoke chỉ dài 3 giờ 20 phút).

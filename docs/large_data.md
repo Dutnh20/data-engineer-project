@@ -60,8 +60,12 @@ và thêm dung lượng kiểm tra/xử lý; kiểm tra cả ổ chứa output v
 
 `min_free_gb` là ngưỡng dừng trước khi bắt đầu lô, không phải cơ chế bảo đảm lô
 tiếp theo luôn vừa phần trống. Nếu ổ đầy giữa lô, giải phóng chỗ rồi resume.
-Validator DuckDB full scan có thể dùng disk tạm trong `_validation_tmp/`; các phép
-DISTINCT, join, window trên quy mô lớn vẫn cần tài nguyên đáng kể.
+Validator DuckDB full scan có thể dùng disk tạm trong `_validation_tmp/` (tự xóa sau khi chạy); các phép
+DISTINCT, join, window trên quy mô lớn vẫn cần tài nguyên đáng kể. Với bộ 100GB nên tăng tài nguyên:
+`validate --out /data/full --memory-limit 4GB --threads 4` (hoặc cao hơn nếu máy cho phép).
+
+Sinh bộ 100GB chạy một luồng; ước tính khoảng 15–18 giờ (đo khoảng 140 byte Parquet mỗi đơn,
+cần khoảng 716 triệu đơn). Có thể chia làm nhiều đợt bằng `--resume`.
 
 ## Resume hoạt động thế nào?
 

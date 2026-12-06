@@ -16,18 +16,18 @@ Nguồn: `output/ml_history` (config `6edecded9bdb…`, generator 1.1.0). Tài l
 | `order_items` | 510,418 |
 | `payments` | 225,533 |
 
-Khoảng thời gian đơn hàng: 2024-12-31T19:00:00-05:00 → 2025-12-14T00:17:30-05:00 (347.2 ngày).
+Khoảng thời gian đơn hàng: 2025-01-01T00:00:00+00:00 → 2025-12-14T05:17:30+00:00 (347.2 ngày).
 
 ## Cột bị skew
 
 | Cột | Giá trị | Số dòng | Tỉ lệ |
 |---|---|---:|---:|
 | `orders.shipping_city` | Ho Chi Minh | 159,533 | 79.77% |
-| `orders.shipping_city` | Ha Noi | 19,678 | 9.84% |
 | `orders.shipping_city` | Da Nang | 20,789 | 10.39% |
-| `products.category` | home | 1,250 | 12.50% |
+| `orders.shipping_city` | Ha Noi | 19,678 | 9.84% |
 | `products.category` | electronics | 7,500 | 75.00% |
 | `products.category` | fashion | 1,250 | 12.50% |
+| `products.category` | home | 1,250 | 12.50% |
 
 Skew thành phố làm các phép group/join theo `shipping_city` lệch; skew `order_items.product_id` (một số sản phẩm rất hot) được thấy ở benchmark Spark (`docs/spark_optimization.md`).
 

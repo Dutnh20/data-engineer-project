@@ -379,10 +379,13 @@ class GoldTests(unittest.TestCase):
             history_df = spark.read.parquet(silver_paths["stg_customer_history"])
             dim_customer = build_dim_customer(history_df, "gold_test_orphan", "test_run", "2026-01-01T00:00:00Z")
 
-            # Tạo fact_orders với customer_sk không tồn tại (orphan)
+            # Tạo fact_orders bình thường, rồi thêm một đơn giả có customer_sk không tồn tại.
+            # Dùng đúng schema của fact_orders: cột toàn None không suy ra được kiểu.
+            from spark_jobs.gold_transforms import build_fact_orders
             orders_df = spark.read.parquet(silver_paths["stg_orders"])
-            # Thêm một đơn hàng giả với customer_sk không hợp lệ
-            bad_row = spark.createDataFrame([{
+            fact_orders = build_fact_orders(orders_df, history_df, "gold_test_orphan", "test_run",
+                                            "2026-01-01T00:00:00Z")
+            bad_values = {
                 "order_sk": "bad_order_sk_does_not_exist",
                 "order_id": 999999999,
                 "customer_sk": "INVALID_CUSTOMER_SK_XXXXXXXXXXXXXX",
@@ -397,12 +400,9 @@ class GoldTests(unittest.TestCase):
                 "_gold_version": "gold_test_orphan",
                 "_pipeline_run_id": "test_run",
                 "_ingested_at": None,
-            }])
-
-            # Tạo fact_orders bình thường rồi union với hàng xấu
-            from spark_jobs.gold_transforms import build_fact_orders
-            fact_orders = build_fact_orders(orders_df, history_df, "gold_test_orphan", "test_run",
-                                            "2026-01-01T00:00:00Z")
+            }
+            bad_row = spark.createDataFrame(
+                [tuple(bad_values[f.name] for f in fact_orders.schema.fields)], fact_orders.schema)
             fact_orders_bad = fact_orders.unionByName(bad_row, allowMissingColumns=True)
 
             # Gate phải phát hiện orphan
@@ -420,6 +420,53 @@ class GoldTests(unittest.TestCase):
 
         finally:
             spark.stop()
+
+    def test_dp3_rejects_changed_silver_files(self):
+        """DP3 không đọc Silver nếu file trong snapshot đã khác inventory lúc công bố."""
+        from spark_jobs.dp3_silver_to_gold import read_silver_success
+
+        silver = self.silver
+
+        class TamperedStore:
+            """Store Silver thật nhưng listing báo một file đã bị đổi ETag."""
+
+            bucket = silver.bucket
+            read = staticmethod(silver.read)
+            uri = staticmethod(silver.uri)
+
+            def listing(self, prefix):
+                """Trả về inventory thật với ETag file đầu bị thay đổi."""
+                rows = silver.listing(prefix)
+                return [dict(rows[0], etag="tampered")] + rows[1:]
+
+        marker, paths, inventory = read_silver_success(silver, "silver_test")
+        self.assertEqual(set(paths), {"stg_customers", "stg_products", "stg_orders",
+                                      "stg_order_items", "stg_payments", "stg_customer_history"})
+        self.assertTrue(inventory)
+        with self.assertRaisesRegex(ValueError, "thay đổi"):
+            read_silver_success(TamperedStore(), "silver_test")
+
+    def test_read_published_verifies_gold_snapshot(self):
+        """Job đọc Gold (feature, benchmark, export) chỉ nhận snapshot nguyên vẹn."""
+        from spark_jobs.snapshot_store import read_published
+
+        marker, report = read_published(self.gold, "gold_test")
+        self.assertEqual(marker["run_id"], report["run_id"])
+        self.assertIn("agg_customer_ltv", report["tables"])
+        gold = self.gold
+
+        class TamperedStore:
+            """Store Gold thật nhưng listing báo thêm một file lạ trong tables/."""
+
+            bucket = gold.bucket
+            read = staticmethod(gold.read)
+
+            def listing(self, prefix):
+                """Inventory thật cộng một object không có trong report."""
+                return gold.listing(prefix) + [{"key": prefix + "extra.parquet", "bytes": 1, "etag": "x"}]
+
+        with self.assertRaisesRegex(ValueError, "thay đổi"):
+            read_published(TamperedStore(), "gold_test")
 
     def test_all_quality_checks_passed(self):
         """Tất cả quality_checks trong gold_result phải passed=True."""
