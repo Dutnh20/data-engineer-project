@@ -52,6 +52,9 @@ class RunStore:
         if not prior:
             with self.db:
                 self.db.execute("INSERT INTO settings VALUES ('fingerprint', ?)", (cfg.fingerprint(),))
+        # Ghi lại nếu thiếu: tiến trình có thể dừng giữa lúc commit fingerprint và ghi file.
+        # Fingerprint đã khớp ở trên nên nội dung ghi lại giống hệt bản gốc.
+        if not (self.root / "config.json").is_file():
             dump_json(self.root / "config.json", cfg.to_dict())
         if resume:
             for path, size in self.db.execute("SELECT path, bytes FROM files"):
@@ -249,8 +252,12 @@ def generate(cfg, output, resume=False, stop_after_chunks=None):
             if committed_this_call % 10 == 0 or committed_this_call == 1:
                 print(json.dumps({"committed_order_id": last,
                                   "physical_gb": round(store.physical_bytes() / 1e9, 6)}), flush=True)
-    except BaseException:
-        store.write_report("interrupted")
+    except BaseException as original:
+        try:
+            store.write_report("interrupted")
+        except Exception as report_error:
+            # Giữ lỗi gốc; lỗi ghi báo cáo chỉ được đính kèm làm ghi chú.
+            original.add_note(f"Could not write interrupted manifest: {type(report_error).__name__}: {report_error}")
         raise
     finally:
         store.close()

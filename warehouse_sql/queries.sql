@@ -3,11 +3,15 @@
 \echo '--- Q1: tra cứu một đơn theo order_id'
 EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM fact_orders WHERE order_id = (SELECT order_id FROM fact_orders ORDER BY order_id OFFSET 5000 LIMIT 1);
 
-\echo '--- Q2: doanh thu theo thành phố của một khoảng ngày (đơn hoàn tất)'
+\echo '--- Q2: doanh thu theo thành phố của một khoảng thời gian (đơn hoàn tất)'
+-- Khoảng = 2% độ dài dữ liệu, bắt đầu ở mốc 40% (ml_history 347 ngày -> khoảng 7 ngày; smoke 3h20 -> khoảng 4 phút),
+-- để truy vấn luôn có dữ liệu trên mọi bộ. Hằng số được tính trước nên planner dùng được index (status, order_ts).
+SELECT MIN(order_ts) + (MAX(order_ts) - MIN(order_ts)) * 0.40 AS q2_from,
+       MIN(order_ts) + (MAX(order_ts) - MIN(order_ts)) * 0.42 AS q2_to
+FROM fact_orders \gset
 EXPLAIN (ANALYZE, BUFFERS) SELECT shipping_city, SUM(total_amount) AS revenue, COUNT(*) AS orders
 FROM fact_orders
-WHERE status = 'completed' AND order_ts >= (SELECT MIN(order_ts) FROM fact_orders) + INTERVAL '30 days'
-  AND order_ts < (SELECT MIN(order_ts) FROM fact_orders) + INTERVAL '37 days'
+WHERE status = 'completed' AND order_ts >= :'q2_from' AND order_ts < :'q2_to'
 GROUP BY shipping_city ORDER BY revenue DESC;
 
 \echo '--- Q3: đơn của một khách hàng (qua dim_customer)'

@@ -14,7 +14,11 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
-      EDAI_HOST_OUTPUT_DIR: ${HOST_OUTPUT_DIR:?Đặt HOST_OUTPUT_DIR, ví dụ D:/edai-synthetic-generator/output}
+      AIRFLOW__CORE__DAG_RUN_CONF_OVERRIDES_PARAMS: "true"
+      # Tài khoản UI: đặt trong .env, không ghi cứng trong code.
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?Đặt AIRFLOW_ADMIN_PASSWORD trong .env (xem .env.example)}
+      EDAI_HOST_OUTPUT_DIR: ${HOST_OUTPUT_DIR:?Đặt HOST_OUTPUT_DIR trong .env, ví dụ D:/edai-synthetic-generator/output}
       EDAI_DOCKER_NETWORK: edai-synthetic_default
       EDAI_GENERATOR_IMAGE: edai-synthetic-generator:1.1.0
       EDAI_SPARK_IMAGE: edai-spark-lab:3.5.6
@@ -23,21 +27,31 @@ services:
       # Variables mặc định (Admin > Variables); mỗi lần Trigger có thể ghi đè bằng config
       AIRFLOW_VAR_EDAI_SOURCE_PREFIX: synthetic/smoke
       AIRFLOW_VAR_EDAI_BRONZE_VERSION: smoke_v1
-      AIRFLOW_VAR_EDAI_SILVER_VERSION: smoke_v1
-      AIRFLOW_VAR_EDAI_GOLD_VERSION: gold_v2
-      AIRFLOW_VAR_EDAI_FEAT_VERSION: feat_v1
+      # Code DP2/DP3 đổi -> code_sha256 đổi -> phải dùng silver/gold/feat version mới (bản cũ: smoke_v1, gold_v2, feat_v1).
+      AIRFLOW_VAR_EDAI_SILVER_VERSION: smoke_v2
+      AIRFLOW_VAR_EDAI_GOLD_VERSION: gold_v3
+      AIRFLOW_VAR_EDAI_FEAT_VERSION: feat_v2
       AIRFLOW_VAR_EDAI_FEAT_WINDOW_DAYS: "90"
       AIRFLOW_VAR_EDAI_FEAT_SNAPSHOTS: "1"
-      AIRFLOW_VAR_EDAI_STREAM_VERSION: stream_v1
+      AIRFLOW_VAR_EDAI_STREAM_VERSION: stream_v2
       AIRFLOW_VAR_EDAI_TOPIC_PREFIX: edai
       AIRFLOW_VAR_EDAI_KAFKA_BOOTSTRAP: kafka:9092
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
-        airflow db migrate &&
-        airflow users create --username admin --password admin --firstname Lab --lastname Admin --role Admin --email admin@example.com || true
+        set -e
+        airflow db migrate
+        # DB nằm trong volume airflow_home: user đã có thì đặt lại mật khẩu theo .env, chưa có thì tạo.
+        airflow users reset-password --username "$$AIRFLOW_ADMIN_USER" --password "$$AIRFLOW_ADMIN_PASSWORD" ||
+          airflow users create --username "$$AIRFLOW_ADMIN_USER" --password "$$AIRFLOW_ADMIN_PASSWORD" --firstname Lab --lastname Admin --role Admin --email admin@example.com
         airflow scheduler &
         exec airflow webserver --port 8080
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
     ports:
       - "127.0.0.1:8085:8080"
     volumes:

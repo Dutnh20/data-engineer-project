@@ -14,26 +14,50 @@ from spark_jobs.snapshot_store import S3Store, digest, required_read, validate_v
 SILVER_TABLES = ["stg_customers", "stg_products", "stg_orders", "stg_order_items", "stg_payments",
                  "stg_customer_history"]
 GOLD_TABLES = ["dim_customer", "dim_product", "dim_date", "fact_orders", "fact_order_items",
-               "fact_payment_attempts"]
+               "fact_payment_attempts", "agg_daily_sales", "agg_customer_ltv"]
 
 
 def check(results, name, ok, detail=""):
+    """Ghi một kết quả kiểm tra (tên, ok, chi tiết) vào danh sách."""
     results.append({"check": name, "ok": bool(ok), "detail": str(detail)})
 
 
 def load(store, marker_key):
+    """Đọc marker và report; report phải nằm trong prefix của marker và đúng checksum."""
     marker = json.loads(required_read(store, marker_key))
-    report_bytes = required_read(store, marker["report_key"])
-    if "report_sha256" in marker and digest(report_bytes) != marker["report_sha256"]:
+    prefix = marker_key.rsplit("/", 1)[0] + "/"
+    report_key = marker.get("report_key", "")
+    if not report_key.startswith(prefix) or ".." in report_key.split("/"):
+        raise ValueError("Marker trỏ tới report nằm ngoài version")
+    report_bytes = required_read(store, report_key)
+    if digest(report_bytes) != marker.get("report_sha256"):
         raise ValueError("Report checksum không khớp marker")
     return marker, json.loads(report_bytes)
 
 
 def tables_rows(report):
+    """Số dòng của từng bảng trong report."""
     return {name: info.get("rows") for name, info in report.get("tables", {}).items()}
 
 
+def quality_checks_passed(results, report):
+    """Mọi quality check mà job Spark đã ghi vào report phải passed."""
+    checks = report.get("quality_checks", [])
+    failed = [c.get("check") for c in checks if not c.get("passed")]
+    check(results, "job có quality_checks", len(checks) > 0, len(checks))
+    check(results, "mọi quality check của job đều passed", not failed, failed)
+
+
+def inventory_unchanged(results, store, version, run_id, report):
+    """File trong tables/ của run đã công bố phải giống inventory trong report."""
+    expected = report.get("output_inventory") or []
+    actual = store.listing(f"{version}/_runs/{run_id}/tables/")
+    check(results, "file đã công bố không bị thay đổi (key, size, ETag)",
+          bool(expected) and actual == expected, f"{len(actual)} objects vs {len(expected)} trong report")
+
+
 def validate(zone, endpoint, version, bucket, window_days):
+    """Chạy các kiểm tra của một zone, trả về danh sách kết quả (không raise)."""
     results = []
     store = S3Store(endpoint, bucket)
     marker_key = f"_features/{version}/_SUCCESS.json" if zone == "feat" else f"{version}/_SUCCESS.json"
@@ -55,9 +79,13 @@ def validate(zone, endpoint, version, bucket, window_days):
         wanted = SILVER_TABLES if zone == "silver" else GOLD_TABLES
         for table in wanted:
             check(results, f"{table} tồn tại và rows > 0", (rows.get(table) or 0) > 0, rows.get(table))
+        quality_checks_passed(results, report)
+        inventory_unchanged(results, store, version, marker.get("run_id"), report)
         if zone == "gold":
-            check(results, "dim_customer >= số khách (SCD2 giữ mọi phiên bản)",
-                  (rows.get("dim_customer") or 0) >= 1, rows.get("dim_customer"))
+            # SCD2 giữ mọi phiên bản: số dòng dim_customer >= số khách có phiên bản hiện tại.
+            check(results, "dim_customer (SCD2) >= số khách trong agg_customer_ltv",
+                  (rows.get("dim_customer") or 0) >= (rows.get("agg_customer_ltv") or 0),
+                  f"{rows.get('dim_customer')} vs {rows.get('agg_customer_ltv')}")
     elif zone == "feat":
         table = f"feat_customer_orders_{window_days}d"
         check(results, f"{table} có trong marker", table in marker.get("tables", {}))
@@ -70,6 +98,7 @@ def validate(zone, endpoint, version, bucket, window_days):
 
 
 def main():
+    """CLI: in JSON kết quả, ghi file nếu có --out; exit 1 khi có kiểm tra thất bại."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zone", required=True, choices=["bronze", "silver", "gold", "feat"])
     parser.add_argument("--version", required=True)

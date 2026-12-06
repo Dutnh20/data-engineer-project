@@ -201,6 +201,33 @@ class GeneratorTests(unittest.TestCase):
             self.assertEqual(sha256_file(file), sha256_file(root / file.relative_to(self.root)))
         self.assertTrue(validate_run(root)["passed"])
 
+    def test_resume_restores_missing_config_json(self):
+        """A stop between the fingerprint commit and config.json must not break later commands."""
+        root = self.base / "missing_config"
+        generate(self.cfg, root, stop_after_chunks=1)
+        (root / "config.json").unlink()
+        generate(self.cfg, root, resume=True)
+        self.assertEqual(json.loads((root / "config.json").read_text(encoding="utf-8")), self.cfg.to_dict())
+        self.assertTrue(validate_run(root)["passed"])
+        self.assertFalse((root / "_validation_tmp").exists())
+
+    def test_interrupted_report_failure_keeps_original_error(self):
+        """If the interrupted manifest cannot be written, the original error still surfaces."""
+        root = self.base / "masked_error"
+        with patch("edai_generator.offline.make_order", side_effect=RuntimeError("original failure")), \
+             patch("edai_generator.offline.RunStore.write_report", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(RuntimeError, "original failure") as caught:
+                generate(self.cfg, root)
+        self.assertTrue(any("disk full" in note for note in caught.exception.__notes__))
+
+    def test_invalid_config_types_rejected(self):
+        """Non-integer seeds and non-numeric rates fail at validation, not deep in the model."""
+        for field, value in (("seed", 42.0), ("seed", "42"), ("late_min_seconds", 300.5),
+                             ("late_mobile_fraction", "0.15"), ("target_gb", float("inf"))):
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(ValueError):
+                    replace(self.cfg, **{field: value}).validate()
+
     def test_config_change_refused_on_resume(self):
         """Prevent mixing data from different seeds inside one source run."""
         with self.assertRaisesRegex(ValueError, "differs"):
@@ -303,7 +330,7 @@ class GeneratorTests(unittest.TestCase):
     def test_kafka_delivery_callbacks(self):
         """A delivery report counts acknowledgements and preserves intentional repeats."""
         producer = FakeProducer()
-        with patch("edai_generator.streaming.ensure_topics"), patch("confluent_kafka.Producer", return_value=producer):
+        with patch("edai_generator.streaming.ensure_topics"), patch("confluent_kafka.Producer", return_value=producer),                 patch("edai_generator.streaming.topic_message_counts", return_value={}):
             report = produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12)
         self.assertTrue(report["passed"])
         self.assertEqual(sum(report["acknowledged_by_topic"].values()), self.plan["delivery_count"])
@@ -313,10 +340,30 @@ class GeneratorTests(unittest.TestCase):
 
     def test_kafka_delivery_error_not_silent(self):
         """An asynchronous broker failure must fail the command and evidence report."""
-        with patch("edai_generator.streaming.ensure_topics"), patch("confluent_kafka.Producer", return_value=FakeProducer(fail=True)):
+        with patch("edai_generator.streaming.ensure_topics"),                 patch("confluent_kafka.Producer", return_value=FakeProducer(fail=True)),                 patch("edai_generator.streaming.topic_message_counts", return_value={}):
             with self.assertRaisesRegex(RuntimeError, "delivery failure"):
                 produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12)
         self.assertFalse(json.loads((self.root / "stream/delivery_report.json").read_text())["passed"])
+
+    def test_replay_into_non_empty_topics_refused(self):
+        """A second historical replay would duplicate every event; it needs --fresh-topics or --append."""
+        topics = list(self.plan["original_events_by_topic"])
+        full = {topics[0]: 10, topics[1]: 0}
+        producer = FakeProducer()
+        with patch("edai_generator.streaming.ensure_topics") as ensure,                 patch("confluent_kafka.Producer", return_value=producer),                 patch("edai_generator.streaming.delete_topics", return_value=topics) as delete,                 patch("edai_generator.streaming.topic_message_counts", return_value=full):
+            with self.assertRaisesRegex(ValueError, "already hold messages"):
+                produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12)
+            ensure.assert_not_called()
+            delete.assert_not_called()
+            self.assertEqual(producer.records, [])
+            report = produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12, append=True)
+            self.assertEqual(report["messages_in_topics_before"], full)
+            with self.assertRaisesRegex(ValueError, "not both"):
+                produce_stream(self.root, bootstrap="mock:9092", fresh_topics=True, append=True)
+        with patch("edai_generator.streaming.ensure_topics"), patch("confluent_kafka.Producer", return_value=FakeProducer()),                 patch("edai_generator.streaming.delete_topics", return_value=topics) as delete,                 patch("edai_generator.streaming.topic_message_counts", return_value={t: 0 for t in topics}):
+            report = produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12, fresh_topics=True)
+        delete.assert_called_once_with("mock:9092", topics)
+        self.assertEqual(report["deleted_topics"], topics)
 
     def test_upload_verification_idempotency_and_ready_marker(self):
         """An upload publishes its marker last and skips verified files on repeat."""

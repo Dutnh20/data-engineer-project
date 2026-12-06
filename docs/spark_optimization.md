@@ -5,8 +5,18 @@ Spark History Server (http://localhost:18081). Kết quả số liệu nằm ở
 
 ## Workload
 
-`fact_order_items` JOIN `fact_orders` JOIN `dim_product`, GROUP BY `product_id, category`, tính doanh thu và số dòng.
-`product_id` bị skew (một số sản phẩm rất hot) nên join và group theo khóa này làm một vài task nặng hơn hẳn phần còn lại.
+Khóa skew thật của dữ liệu là `shipping_city`: khoảng 80% đơn giao TP.HCM (xem `key_distribution` trong mỗi dòng kết quả).
+`product_id` **không** skew vì mỗi đơn chọn sản phẩm ngẫu nhiên đều; bản benchmark cũ join theo `product_id` nên chênh lệch
+task ở baseline chỉ đến từ 200 partition quá nhỏ, không phải từ skew. Kết quả cũ trong `bench_results.jsonl` cần chạy lại.
+
+Truy vấn "tỷ trọng doanh thu của từng danh mục trong thành phố":
+
+1. `fact_order_items` JOIN `fact_orders` theo `order_id` (phân bố đều) để lấy `shipping_city`.
+2. `city_totals` = tổng doanh thu theo `shipping_city` (3 dòng).
+3. JOIN với `city_totals` theo `shipping_city`: **join skew**, khoảng 80% dòng dồn vào một partition.
+4. JOIN `dim_product` theo `product_id` để lấy `category`, rồi GROUP BY `shipping_city, category`.
+
+Chỉ các job của lần đo (job group `bench-<mode>`) được tính vào số liệu stage; bước tìm khóa nóng và checksum được tách riêng.
 
 ## Các mức (mỗi mức thêm một thay đổi so với mức trước, trừ salting)
 
@@ -15,8 +25,8 @@ Spark History Server (http://localhost:18081). Kết quả số liệu nằm ở
 | `baseline` | AQE tắt, không broadcast, 200 shuffle partition | Điểm xuất phát: nhiều partition nhỏ, partition của khóa hot rất lớn |
 | `aqe` | AQE bật | Gộp partition nhỏ; giảm overhead lập lịch |
 | `aqe_skew` | AQE + skew join (ngưỡng hạ xuống để thấy tác dụng ở quy mô lab) | Tách partition lệch thành nhiều task |
-| `broadcast` | AQE + broadcast `dim_product` | Bỏ shuffle phía bảng lớn khi join theo `product_id` |
-| `salting` | Cấu hình baseline + muối khóa hot | Chia đều khóa hot thủ công, không phụ thuộc AQE |
+| `broadcast` | AQE + broadcast `city_totals` và `dim_product` | Bỏ shuffle phía bảng lớn ở join skew theo `shipping_city` |
+| `salting` | Cấu hình baseline + muối `shipping_city` nóng (mặc định 1 khóa, 16 nhóm) | Chia đều khóa nóng thủ công, không phụ thuộc AQE |
 
 Mọi mode phải cho **cùng checksum** (`revenue_checksum`, `lines_checksum`, `result_rows`); nếu khác nhau là bản tối ưu sai.
 
@@ -27,7 +37,7 @@ Cần Gold của bộ lớn. Dựng bộ `ml_history` qua Airflow bằng cách T
 (sau khi `generator offline/validate/upload` bộ `ml_history`, xem `docs/large_data.md`), rồi:
 
 ```powershell
-$c = "docker compose -f compose.yaml -f compose.spark.yaml -f compose.sparkfix.yaml"
+$c = "docker compose -f compose.yaml -f compose.spark.yaml"
 docker compose up -d minio
 foreach ($m in "baseline","aqe","aqe_skew","broadcast","salting") {
   Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] --driver-memory 2g /opt/app/spark_jobs/bench_offline.py --mode $m --gold-version ml_gold_v1 --runs 2 --out /data/bench/ml_gold_v1"

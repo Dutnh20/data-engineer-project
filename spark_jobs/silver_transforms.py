@@ -6,17 +6,20 @@ from .silver_contracts import ATTRIBUTES, KEYS, SPECS, fields, normalize, schema
 
 
 class QualityError(ValueError):
+    """Raise khi dữ liệu vi phạm quy tắc chất lượng ở Silver."""
     pass
 
 
 class QualityGate:
     """Nếu có lỗi, lưu toàn bộ hàng lỗi rồi chặn công bố snapshot."""
     def __init__(self, quarantine_root, report):
+        """Gắn gate với prefix quarantine và report của lần chạy."""
         self.root = quarantine_root.rstrip("/")
         self.report = report
         report.setdefault("quality_checks", [])
 
     def reject(self, check, bad):
+        """Đếm hàng lỗi; nếu > 0 thì ghi quarantine và raise QualityError."""
         count = bad.count()
         entry = {"check": check, "bad_rows": count, "passed": count == 0}
         self.report["quality_checks"].append(entry)
@@ -29,12 +32,14 @@ class QualityGate:
             raise QualityError(f"{check}: {count} invalid rows; quarantine: {path}")
 
     def require(self, check, condition, detail):
+        """Ghi kết quả điều kiện boolean; raise QualityError nếu sai."""
         self.report["quality_checks"].append({"check": check, "passed": bool(condition), "detail": detail})
         if not condition:
             raise QualityError(f"{check}: {detail}")
 
 
 def duplicate_keys(df, key):
+    """Các hàng có khóa xuất hiện nhiều hơn một lần."""
     bad = df.groupBy(key).count().filter(F.col("count") > 1).select(key)
     return df.join(bad, key, "left_semi")
 
@@ -67,6 +72,7 @@ def build_customer_history(changes, silver_version):
 
 
 def read_bronze(spark, table, paths, silver_version, run_id, ingested_at):
+    """Đọc Parquet Bronze theo schema Silver và thêm cột lineage (_source_file, run_id...)."""
     # Schema payments chứa failure_reason. Parquet v1 thiếu cột sẽ được đọc NULL.
     return (spark.read.schema(schema_for(table)).parquet(*paths)
             .withColumn("_source_file", F.input_file_name())
@@ -76,6 +82,7 @@ def read_bronze(spark, table, paths, silver_version, run_id, ingested_at):
 
 
 def monetary_sum(df, column):
+    """Tổng tiền chính xác bằng decimal(38,0), trả về int."""
     value = df.agg(F.sum(F.col(column).cast("decimal(38,0)")).alias("amount")).first()["amount"]
     return int(value or 0)
 

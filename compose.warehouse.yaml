@@ -1,11 +1,12 @@
 # Overlay: docker compose -f compose.yaml -f compose.warehouse.yaml up -d warehouse
-# PostgreSQL làm data warehouse để thử indexing. Cổng host 5433, tài khoản lab cục bộ.
+# PostgreSQL làm data warehouse để thử indexing. Cổng host 5433, mật khẩu lấy từ WAREHOUSE_PASSWORD trong .env.
+# Mật khẩu chỉ áp dụng lúc tạo volume lần đầu; đổi sau đó phải ALTER USER hoặc xóa volume warehouse_data.
 services:
   warehouse:
     image: postgres:16
     environment:
       POSTGRES_USER: edai
-      POSTGRES_PASSWORD: local_demo_change_this_2026
+      POSTGRES_PASSWORD: ${WAREHOUSE_PASSWORD:-local_demo_change_this_2026}
       POSTGRES_DB: edai_dw
     ports:
       - "127.0.0.1:5433:5432"

@@ -134,14 +134,14 @@ Tỷ lệ thực tế có sai số làm tròn nhỏ do số bản sao phải là
 
 ## Chạy lần đầu trên Windows bằng Docker
 
-Giải nén để `D:\edai-lab\synthetic_generator` chứa trực tiếp `compose.yaml`.
+Giải nén để `D:\edai-synthetic-generator` chứa trực tiếp `compose.yaml`.
 Mở thư mục này bằng VS Code và bật Docker Desktop ở chế độ Linux containers.
 Các lệnh dưới đây chạy trong **PowerShell**. Không cần cài Python/pip trên Windows.
 
 ### 1. Kiểm tra đúng thư mục và build image
 
 ```powershell
-cd D:\edai-lab\synthetic_generator
+cd D:\edai-synthetic-generator
 docker version
 docker compose version
 docker compose config --services
@@ -205,13 +205,14 @@ Chạy lại lệnh upload sẽ bỏ qua các file đã được xác nhận b�
 ```powershell
 docker compose up -d --wait kafka
 docker compose run --rm generator plan-stream --out /data/smoke --orders 2000
-docker compose run --rm generator produce --out /data/smoke --speed 60
+docker compose run --rm generator produce --out /data/smoke --speed 60 --fresh-topics
 docker compose run --rm generator consume --out /data/smoke --limit 100 --timeout 30
 ```
 
 - `plan-stream` tạo dữ liệu và lịch đến bằng Python. Chưa gửi Kafka ở bước này.
 - `produce` tạo hai topic `edai.clickstream`, `edai.payment_callbacks` nếu chưa có,
-  rồi gửi và kiểm tra ACK của broker.
+  rồi gửi và kiểm tra ACK của broker. Topic đã có message thì lệnh dừng (replay lần hai làm mọi event
+  thành bản trùng đến muộn); `--fresh-topics` xóa và tạo lại topic, `--append` cố ý ghi thêm.
 - `--speed 60` tăng tốc 60 lần: giữ thời gian sự kiện lịch sử để nối với dữ liệu
   offline, vẫn gửi theo thứ tự đến đã bị đảo bởi độ trễ.
 - `consume` ghi mẫu nhận được vào `output\smoke\evidence\kafka_sample.jsonl`.

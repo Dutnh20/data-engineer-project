@@ -2,7 +2,14 @@
 
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
+from functools import lru_cache
 import random
+
+
+@lru_cache(maxsize=8)
+def start_utc(start_ts):
+    """Parse the configured start time once; it was re-parsed for every order and item."""
+    return datetime.fromisoformat(start_ts).astimezone(timezone.utc)
 
 
 def mix64(value):
@@ -35,7 +42,7 @@ def customer(customer_id, cfg):
     """Create a customer by ID without keeping the dimension in RAM."""
     value = mix64(customer_id + cfg.seed)
     city = "Ho Chi Minh" if value % 100 < 80 else ("Ha Noi" if value % 100 < 90 else "Da Nang")
-    start = datetime.fromisoformat(cfg.start_ts).astimezone(timezone.utc)
+    start = start_utc(cfg.start_ts)
     return {
         "customer_id": customer_id,
         "customer_name": f"Khach hang mo phong {customer_id}",
@@ -64,7 +71,7 @@ def customer_changes(customer_id, cfg):
     previous = (customer_id - 1) * rate.numerator // rate.denominator
     if ordinal == previous:
         return rows
-    start = datetime.fromisoformat(cfg.start_ts).astimezone(timezone.utc)
+    start = start_utc(cfg.start_ts)
     # 25% và 60% khoảng lịch sử tối thiểu. Smoke cũng có thay đổi để thực hành.
     first_ts = start + timedelta(seconds=cfg.minimum_span_seconds * 0.25)
     new_segment = "standard" if original["segment"] == "loyal" else "loyal"
@@ -86,7 +93,7 @@ def product(product_id, cfg):
     bounds = {"electronics": (100, 2000), "fashion": (10, 150), "home": (20, 300)}
     low, high = bounds[category]
     price = (low + value % (high - low + 1)) * 10000
-    start = datetime.fromisoformat(cfg.start_ts).astimezone(timezone.utc)
+    start = start_utc(cfg.start_ts)
     return {
         "product_id": product_id,
         "product_name": f"{category} sample {product_id}",
@@ -110,7 +117,7 @@ def make_order(order_id, cfg):
     loyal_end = max(1, cfg.customers // 5)
     customer_id = rng.randint(1, loyal_end) if rng.random() < 0.6 else rng.randint(loyal_end + 1, cfg.customers)
     buyer = customer(customer_id, cfg)
-    start = datetime.fromisoformat(cfg.start_ts).astimezone(timezone.utc)
+    start = start_utc(cfg.start_ts)
     offset = ((order_id - 1) * cfg.order_interval_seconds) % (cfg.history_days * 86400)
     order_ts = start + timedelta(seconds=offset)
     coupon = "DEMO10" if rng.random() < 0.2 else None

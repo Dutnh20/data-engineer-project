@@ -17,7 +17,7 @@ Nếu đã giải nén bản trước, sửa dòng image trong service minio c�
 lưu file rồi chạy PowerShell tại thư mục chứa Compose:
 
 ```powershell
-cd D:\edai-lab\synthetic_generator
+cd D:\edai-synthetic-generator
 docker compose pull minio
 docker compose up -d minio
 docker compose ps minio

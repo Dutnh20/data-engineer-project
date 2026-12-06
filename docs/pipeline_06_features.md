@@ -29,14 +29,14 @@ feature đếm không âm; `completed <= total`.
 ## Chạy tay
 
 ```powershell
-$c = "docker compose -f compose.yaml -f compose.spark.yaml -f compose.sparkfix.yaml"
-Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] --driver-memory 1g /opt/app/spark_jobs/feat_customer_orders.py --gold-version gold_v2 --feat-version feat_v1 --out /data/features/feat_v1"
+$c = "docker compose -f compose.yaml -f compose.spark.yaml"
+Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] --driver-memory 1g /opt/app/spark_jobs/feat_customer_orders.py --gold-version gold_v3 --feat-version feat_v2 --out /data/features/feat_v2"
 ```
 
 Hoặc chạy qua DAG `edai_dp3_feature_table`. Validate thủ công:
 
 ```powershell
-Invoke-Expression "$c run --rm --no-deps --entrypoint python3 spark-job -m spark_jobs.validate_zone --zone feat --version feat_v1"
+Invoke-Expression "$c run --rm --no-deps --entrypoint python3 spark-job -m spark_jobs.validate_zone --zone feat --version feat_v2"
 ```
 
 Kiểm thử: `tests_spark/test_features.py` (cửa sổ 90 ngày, không rò rỉ tương lai, khách không có đơn, nhiều mốc).

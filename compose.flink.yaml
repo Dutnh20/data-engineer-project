@@ -1,5 +1,6 @@
 # Overlay: docker compose -f compose.yaml -f compose.flink.yaml up -d --wait kafka jobmanager taskmanager
 # Flink UI: http://localhost:8082. Kết quả job ghi vào ./output/flink_out (mount /data trong container).
+# Chạy job: docker compose -f compose.yaml -f compose.flink.yaml exec jobmanager ./bin/sql-client.sh -f /opt/flink/jobs/<file>.sql
 x-flink: &flink
   image: edai-flink-lab:1.20.1
   build:
@@ -20,9 +21,15 @@ services:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: jobmanager
         parallelism.default: 1
-        state.backend: hashmap
+        state.backend.type: hashmap
     ports:
       - "127.0.0.1:8082:8081"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8081/overview"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
   taskmanager:
     <<: *flink
     command: taskmanager
@@ -31,5 +38,9 @@ services:
         jobmanager.rpc.address: jobmanager
         taskmanager.numberOfTaskSlots: 2
         taskmanager.memory.process.size: 1536m
+    # Ghi đè depends_on của anchor nên phải liệt kê lại kafka.
     depends_on:
-      - jobmanager
+      kafka:
+        condition: service_healthy
+      jobmanager:
+        condition: service_healthy

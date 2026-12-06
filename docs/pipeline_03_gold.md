@@ -207,40 +207,35 @@ customer_sk = sha2(concat_ws(":", silver_version, customer_id, unix_micros(valid
 
 ### Bước 1: Chạy DP2 (nếu chưa có Silver)
 
+Chạy trên cluster Spark (master + worker). `run_job.sh` mặc định chạy DP2 khi tham số đầu không phải file `.py`.
+
 ```powershell
-docker compose -f compose.spark.yaml run --rm spark-submit `
-  spark-submit `
-  --master local[4] `
-  /app/spark_jobs/dp2_bronze_to_silver.py `
-  --bronze-version smoke_v1 `
-  --silver-version smoke_v1
+$c = "docker compose -f compose.yaml -f compose.spark.yaml"
+Invoke-Expression "$c build spark-job"
+Invoke-Expression "$c run --rm --name edai-silver-job --service-ports spark-job --bronze-version smoke_v1 --silver-version smoke_v2 --out /data/silver/smoke_v2"
 ```
 
 ### Bước 2: Chạy DP3 (Silver → Gold)
 
+Tham số đầu là file job, phần còn lại là tham số của DP3:
+
 ```powershell
-docker compose -f compose.spark.yaml run --rm spark-submit `
-  spark-submit `
-  --master local[4] `
-  /app/spark_jobs/dp3_silver_to_gold.py `
-  --silver-version smoke_v1 `
-  --gold-version gold_v1 `
-  --silver-bucket silver `
-  --gold-bucket gold `
-  --out /data/gold `
-  --shuffle-partitions 8
+Invoke-Expression "$c run --rm --name edai-silver-job --service-ports spark-job dp3_silver_to_gold.py --silver-version smoke_v2 --gold-version gold_v3 --out /data/gold/gold_v3 --shuffle-partitions 8"
 ```
+
+Không cần cluster thì chạy local mode trong cùng image:
+
+```powershell
+Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[4] /opt/app/spark_jobs/dp3_silver_to_gold.py --silver-version smoke_v2 --gold-version gold_v3 --out /data/gold/gold_v3"
+```
+
+DP3 chỉ đọc Silver đã công bố và từ chối chạy nếu file Silver bị sửa sau khi công bố.
+Mỗi lần đổi code DP2/DP3, `code_sha256` thay đổi nên phải dùng `--silver-version`/`--gold-version` mới.
 
 ### Bước 3: Inspect Gold
 
 ```powershell
-docker compose -f compose.spark.yaml run --rm spark-submit `
-  spark-submit `
-  --master local[2] `
-  /app/spark_jobs/inspect_gold.py `
-  --gold-version gold_v1 `
-  --gold-bucket gold `
-  --customer-id 5
+Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] /opt/app/spark_jobs/inspect_gold.py --gold-version gold_v1 --gold-bucket gold --customer-id 5"
 ```
 
 ### Bước 4: Chạy tests (local, không cần Docker)

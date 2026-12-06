@@ -4,10 +4,9 @@ Bao gồm các hàm build_dim_*, build_fact_*, build_agg_*,
 class GoldQualityGate và hàm orchestrator transform_gold().
 """
 
-import logging
+from datetime import timedelta
 
 from pyspark.sql import Window, functions as F
-from pyspark.sql.types import IntegerType
 
 from .gold_contracts import (
     DAY_NAME_VI,
@@ -21,8 +20,6 @@ from .gold_contracts import (
     sk_expr_payment,
     sk_expr_product,
 )
-
-logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -55,7 +52,7 @@ class GoldQualityGate:
             raise GoldQualityError(f"{check}: {count} invalid rows; quarantine: {path}")
 
     def require(self, check, condition, detail):
-        """Kiểm tra điều kiện boolean; không raise nhưng ghi kết quả vào report."""
+        """Ghi kết quả điều kiện boolean vào report; raise GoldQualityError nếu sai."""
         self.report["quality_checks"].append({"check": check, "passed": bool(condition), "detail": detail})
         if not condition:
             raise GoldQualityError(f"{check}: {detail}")
@@ -124,14 +121,13 @@ def build_dim_product(products_df, gold_version, run_id, ingested_at):
 # Dimension: dim_date
 # ---------------------------------------------------------------------------
 
-def build_dim_date(spark, min_date, max_date, gold_version):
+def build_dim_date(spark, min_date, max_date, gold_version=None):
     """Sinh bảng chiều thời gian từ min_date đến max_date + 30 ngày buffer.
 
     Sử dụng spark.range() + date arithmetic để tránh collect trên driver.
-    min_date, max_date: datetime.date
+    min_date, max_date: datetime.date. gold_version giữ lại để tương thích lời gọi cũ;
+    dim_date không phụ thuộc version vì date_sk là yyyyMMdd.
     """
-    from datetime import timedelta
-
     start = min_date
     end = max_date + timedelta(days=30)
     n_days = (end - start).days + 1
@@ -151,9 +147,7 @@ def build_dim_date(spark, min_date, max_date, gold_version):
         + " END"
     )
 
-    start_epoch = int(start.strftime("%Y%m%d"))
-
-    dim = (spark.range(n_days)
+    dim =(spark.range(n_days)
            .selectExpr(f"date_add(to_date('{start.isoformat()}'), cast(id as int)) as date_actual")
            .selectExpr(
                "cast(date_format(date_actual, 'yyyyMMdd') as int) as date_sk",
@@ -187,7 +181,6 @@ def build_fact_orders(orders_df, customer_history_df, gold_version, run_id, inge
                 "left",
             )
             .withColumn("order_sk", F.expr(sk_expr_order(gold_version)))
-            .withColumn("date_sk", F.col("o.order_ts").cast("date"))
             .withColumn("date_sk", F.expr("cast(date_format(cast(o.order_ts as date), 'yyyyMMdd') as int)"))
             .withColumn("has_coupon", F.col("o.coupon_code").isNotNull())
             .withColumn("is_completed", F.col("o.status") == "completed")
@@ -490,7 +483,7 @@ def transform_gold(spark, silver_paths, gold_tables_root, quarantine_root,
     # dim_date
     # ------------------------------------------------------------------
     print("[DP3] Xây dựng dim_date", flush=True)
-    from datetime import date, timedelta
+    from datetime import date
 
     date_bounds = orders_df.agg(
         F.min(F.col("order_ts").cast("date")).alias("min_d"),
@@ -514,6 +507,10 @@ def transform_gold(spark, silver_paths, gold_tables_root, quarantine_root,
 
     gate.reject("fact_orders_duplicate_sk",
                 fact_orders.groupBy("order_sk").count().filter("count > 1").select("order_sk"))
+    # Range join SCD2 không được làm mất hay nhân bản đơn hàng.
+    n_orders = orders_df.count()
+    gate.require("fact_orders_rows_match_silver", report["tables"]["fact_orders"]["rows"] == n_orders,
+                 {"silver": n_orders, "gold": report["tables"]["fact_orders"]["rows"]})
 
     # Kiểm tra FK: customer_sk phải có trong dim_customer
     orphan_customer = fact_orders.join(
@@ -545,6 +542,11 @@ def transform_gold(spark, silver_paths, gold_tables_root, quarantine_root,
         fact_orders.select("order_sk"), "order_sk", "left_anti"
     )
     gate.reject("fact_items_orphan_order_sk", orphan_order)
+    gate.reject("fact_items_orphan_product_sk",
+                fact_items.join(dim_product.select("product_sk"), "product_sk", "left_anti"))
+    n_items = items_df.count()
+    gate.require("fact_items_rows_match_silver", report["tables"]["fact_order_items"]["rows"] == n_items,
+                 {"silver": n_items, "gold": report["tables"]["fact_order_items"]["rows"]})
 
     # ------------------------------------------------------------------
     # fact_payment_attempts
@@ -559,6 +561,12 @@ def transform_gold(spark, silver_paths, gold_tables_root, quarantine_root,
 
     gate.reject("fact_payments_duplicate_sk",
                 fact_payments.groupBy("payment_sk").count().filter("count > 1").select("payment_sk"))
+    gate.reject("fact_payments_orphan_order_sk",
+                fact_payments.join(fact_orders.select("order_sk"), "order_sk", "left_anti"))
+    n_payments = payments_df.count()
+    gate.require("fact_payments_rows_match_silver",
+                 report["tables"]["fact_payment_attempts"]["rows"] == n_payments,
+                 {"silver": n_payments, "gold": report["tables"]["fact_payment_attempts"]["rows"]})
 
     # ------------------------------------------------------------------
     # agg_daily_sales
@@ -567,6 +575,11 @@ def transform_gold(spark, silver_paths, gold_tables_root, quarantine_root,
     agg_daily = build_agg_daily_sales(fact_orders, fact_items, dim_date, dim_product,
                                        gold_version, run_id, ingested_at)
     agg_daily = _write_and_read(spark, agg_daily, f"{root}/agg_daily_sales", "agg_daily_sales", report)
+    # Bảng tổng hợp phải khớp tổng line_amount của fact (không mất/nhân bản khi join).
+    items_total = int(fact_items.agg(F.sum(F.col("line_amount").cast("decimal(38,0)"))).first()[0] or 0)
+    agg_total = int(agg_daily.agg(F.sum(F.col("gross_revenue_vnd").cast("decimal(38,0)"))).first()[0] or 0)
+    gate.require("agg_daily_sales_revenue_matches_fact", items_total == agg_total,
+                 {"fact_order_items": items_total, "agg_daily_sales": agg_total})
 
     # ------------------------------------------------------------------
     # agg_customer_ltv
@@ -574,6 +587,11 @@ def transform_gold(spark, silver_paths, gold_tables_root, quarantine_root,
     print("[DP3] Xây dựng agg_customer_ltv", flush=True)
     agg_ltv = build_agg_customer_ltv(fact_orders, dim_customer, gold_version, run_id, ingested_at)
     agg_ltv = _write_and_read(spark, agg_ltv, f"{root}/agg_customer_ltv", "agg_customer_ltv", report)
+    gate.reject("agg_customer_ltv_duplicate_customer",
+                agg_ltv.groupBy("customer_id").count().filter("count > 1").select("customer_id"))
+    ltv_orders = int(agg_ltv.agg(F.sum("total_orders")).first()[0] or 0)
+    gate.require("agg_customer_ltv_orders_match_fact", ltv_orders == report["tables"]["fact_orders"]["rows"],
+                 {"fact_orders": report["tables"]["fact_orders"]["rows"], "agg_customer_ltv": ltv_orders})
 
     print("[DP3] Hoàn thành transform_gold", flush=True)
     return report

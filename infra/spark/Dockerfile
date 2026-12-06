@@ -17,6 +17,6 @@ COPY --chown=spark:root tests_spark /opt/app/tests_spark
 COPY --chown=spark:root infra/spark/run_job.sh /opt/app/run_job.sh
 RUN sed -i 's/\r$//' /opt/app/run_job.sh && chmod 755 /opt/app/run_job.sh
 
-ENV PYTHONPATH=/opt/app PYSPARK_PYTHON=python3 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONPATH=/opt/app PYSPARK_PYTHON=python3 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TZ=UTC
 WORKDIR /opt/app
 USER spark

@@ -3,6 +3,7 @@
 from fractions import Fraction
 import json
 from pathlib import Path
+import shutil
 
 import duckdb
 import pyarrow.parquet as pq
@@ -17,14 +18,18 @@ def sql_string(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def validate_run(root, checksums=False, memory_limit="512MB"):
+def validate_run(root, checksums=False, memory_limit="512MB", threads=2):
     """Check physical files, FK ranges, arithmetic, duplicates and schema versions.
 
     DuckDB can spill to disk; the full validation of 100GB still takes time and
-    additional temporary disk space. This command never repairs the dirty data.
+    additional temporary disk space. For the 100GB profile use e.g.
+    memory_limit="4GB" or more and more threads. The spill directory is removed
+    afterwards. This command never repairs the dirty data.
     """
+    if type(threads) is not int or threads < 1:
+        raise ValueError("threads must be a positive integer")
     root, cfg, manifest = load_completed_run(root)
-    inventory = [json.loads(line) for line in (root / "file_index.jsonl").read_text().splitlines()]
+    inventory = [json.loads(line) for line in (root / "file_index.jsonl").read_text(encoding="utf-8").splitlines()]
     failures = []
     observed_paths = {str(path.relative_to(root)).replace("\\", "/")
                       for path in (root / "source" / "offline").rglob("*.parquet")}
@@ -75,7 +80,7 @@ def validate_run(root, checksums=False, memory_limit="512MB"):
     cardinality = {}
     try:
         db.execute(f"SET memory_limit={sql_string(memory_limit)}")
-        db.execute("SET threads=2")
+        db.execute(f"SET threads={threads}")
         db.execute("SET preserve_insertion_order=false")
         db.execute(f"SET temp_directory={sql_string(temporary.as_posix())}")
         for table in ("customers", "customer_changes", "products", "orders", "order_items", "payments"):
@@ -187,3 +192,5 @@ def validate_run(root, checksums=False, memory_limit="512MB"):
         return report
     finally:
         db.close()
+        # Chỉ xóa thư mục spill do validator tạo, không đụng tới dữ liệu nguồn.
+        shutil.rmtree(temporary, ignore_errors=True)

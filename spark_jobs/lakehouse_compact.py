@@ -11,6 +11,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -21,6 +22,7 @@ from pyspark.sql import functions as F
 
 
 def make_spark(endpoint):
+    """SparkSession (AQE bật, UTC); cấu hình S3A khi có endpoint."""
     b = SparkSession.builder.appName("EDAI-LAKEHOUSE-COMPACT").config("spark.sql.session.timeZone", "UTC") \
         .config("spark.sql.adaptive.enabled", "true")
     if endpoint:
@@ -39,7 +41,9 @@ def file_stats(path):
     if path.startswith("s3a://"):
         import boto3
         bucket, _, prefix = path[len("s3a://"):].partition("/")
-        client = boto3.client("s3", endpoint_url=os.environ["S3_ENDPOINT_URL"], region_name="us-east-1")
+        from botocore.config import Config
+        client = boto3.client("s3", endpoint_url=os.environ["S3_ENDPOINT_URL"], region_name="us-east-1",
+                              config=Config(s3={"addressing_style": "path"}))
         count = total = 0
         for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix + "/"):
             for obj in page.get("Contents", []):
@@ -77,6 +81,7 @@ def time_query(spark, path, month_filter, runs):
 
 
 def main():
+    """CLI: dựng ba bố cục, đo file/thời gian truy vấn, ghi lakehouse_report.json."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gold-version")
     parser.add_argument("--gold-bucket", default="gold")
@@ -91,6 +96,10 @@ def main():
     args = parser.parse_args()
     if not args.source_dir and not args.gold_version:
         parser.error("cần --gold-version hoặc --source-dir")
+    if args.small_files < 1 or args.target_file_mb < 1 or args.runs < 1:
+        parser.error("--small-files, --target-file-mb, --runs phải >= 1")
+    if args.month and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", args.month):
+        parser.error("--month phải có dạng YYYY-MM")
 
     spark = make_spark(None if args.source_dir else args.endpoint)
     spark.sparkContext.setLogLevel("WARN")
@@ -99,10 +108,9 @@ def main():
             source, root = args.source_dir, args.work_root or "/tmp/lakehouse_work"
         else:
             sys.path.insert(0, "/opt/app")
-            from spark_jobs.snapshot_store import S3Store, required_read
-            store = S3Store(args.endpoint, args.gold_bucket)
-            marker = json.loads(required_read(store, f"{args.gold_version}/_SUCCESS.json"))
-            tables = json.loads(required_read(store, marker["report_key"]))["tables"]
+            from spark_jobs.snapshot_store import S3Store, read_published
+            _, gold_report = read_published(S3Store(args.endpoint, args.gold_bucket), args.gold_version)
+            tables = gold_report["tables"]
             source = tables["fact_orders"]["path"]
             root = args.work_root or f"s3a://{args.gold_bucket}/_lakehouse/{args.gold_version}"
         df = spark.read.parquet(source).select("order_id", "customer_sk", "order_ts", "status", "shipping_city", "total_amount")

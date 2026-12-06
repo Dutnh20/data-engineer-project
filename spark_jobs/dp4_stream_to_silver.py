@@ -37,19 +37,25 @@ TOPICS = {"clickstream": CLICK_SCHEMA, "payment_callbacks": CALLBACK_SCHEMA}
 
 
 def make_spark(endpoint):
-    return (SparkSession.builder.appName("EDAI-DP4-Kafka-to-Silver")
+    """SparkSession cho Structured Streaming: state store HDFS, S3A tới MinIO, event log nếu có."""
+    builder = (SparkSession.builder.appName("EDAI-DP4-Kafka-to-Silver")
             .config("spark.sql.shuffle.partitions", "4")
             .config("spark.sql.streaming.stateStore.providerClass",
                     "org.apache.spark.sql.execution.streaming.state.HDFSBackedStateStoreProvider")
             .config("spark.hadoop.fs.s3a.endpoint", endpoint)
             .config("spark.hadoop.fs.s3a.path.style.access", "true")
             .config("spark.hadoop.fs.s3a.connection.ssl.enabled", str(endpoint.startswith("https://")).lower())
+            .config("spark.sql.session.timeZone", "UTC")
             .config("spark.hadoop.fs.s3a.aws.credentials.provider",
-                    "com.amazonaws.auth.EnvironmentVariableCredentialsProvider")
-            .getOrCreate())
+                    "com.amazonaws.auth.EnvironmentVariableCredentialsProvider"))
+    eventlog = os.getenv("SPARK_EVENTLOG_DIR")
+    if eventlog:
+        builder = builder.config("spark.eventLog.enabled", "true").config("spark.eventLog.dir", eventlog)
+    return builder.getOrCreate()
 
 
 def kafka_reader(spark, fmt, bootstrap, topic, **extra):
+    """Nguồn Kafka (stream hoặc batch) đọc từ offset sớm nhất của topic."""
     reader = (spark.readStream if fmt == "stream" else spark.read).format("kafka") \
         .option("kafka.bootstrap.servers", bootstrap).option("subscribe", topic) \
         .option("startingOffsets", "earliest").option("failOnDataLoss", "false")
@@ -59,6 +65,7 @@ def kafka_reader(spark, fmt, bootstrap, topic, **extra):
 
 
 def parse(raw, schema):
+    """Parse JSON theo schema; bỏ dòng hỏng hoặc thiếu event_id/event_ts, ép event_ts sang timestamp."""
     parsed = raw.select(
         F.col("value").cast("string").alias("json"), F.col("partition").alias("kafka_partition"),
         F.col("offset").alias("kafka_offset"), F.col("timestamp").alias("kafka_ts"),
@@ -73,6 +80,7 @@ def parse(raw, schema):
 
 
 def start_query(spark, name, args, endpoint_bucket):
+    """Khởi động query AvailableNow: watermark + loại trùng event_id, ghi Parquet có checkpoint."""
     topic = f"{args.topic_prefix}.{name}"
     base = f"s3a://{endpoint_bucket}/_streaming/{args.stream_version}"
     extra = {"maxOffsetsPerTrigger": args.max_offsets_per_trigger}
@@ -128,8 +136,9 @@ def reconcile(spark, name, args, bucket):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--stream-version", default="stream_v1")
+    """CLI: chạy hai query streaming, đối soát với Kafka và ghi stream_report.json."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stream-version", default="stream_v2")
     parser.add_argument("--topic-prefix", default="edai")
     parser.add_argument("--bootstrap", default=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092"))
     parser.add_argument("--bucket", default="silver")
@@ -138,7 +147,11 @@ def main():
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9_-]+", args.stream_version):
-        raise ValueError("--stream-version chỉ gồm chữ, số, '_' và '-'")
+        parser.error("--stream-version chỉ gồm chữ, số, '_' và '-'")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", args.topic_prefix):
+        parser.error("--topic-prefix chỉ gồm chữ, số, '.', '_' và '-'")
+    if args.max_offsets_per_trigger < 1:
+        parser.error("--max-offsets-per-trigger phải >= 1")
 
     spark = make_spark(os.getenv("S3_ENDPOINT_URL", "http://minio:9000"))
     spark.sparkContext.setLogLevel("WARN")

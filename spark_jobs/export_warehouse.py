@@ -32,6 +32,7 @@ def create_table_sql(name, schema):
 
 
 def main():
+    """CLI: xuất Gold đã công bố ra CSV + schema.sql cho PostgreSQL."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gold-version", required=True)
     parser.add_argument("--gold-bucket", default="gold")
@@ -40,10 +41,9 @@ def main():
     args = parser.parse_args()
     sys.path.insert(0, "/opt/app")
     from spark_jobs.dp3_silver_to_gold import make_spark
-    from spark_jobs.snapshot_store import S3Store, required_read
-    store = S3Store(args.endpoint, args.gold_bucket)
-    marker = json.loads(required_read(store, f"{args.gold_version}/_SUCCESS.json"))
-    tables = json.loads(required_read(store, marker["report_key"]))["tables"]
+    from spark_jobs.snapshot_store import S3Store, read_published
+    _, gold_report = read_published(S3Store(args.endpoint, args.gold_bucket), args.gold_version)
+    tables = gold_report["tables"]
     spark = make_spark(args.endpoint, 8)
     spark.sparkContext.setLogLevel("WARN")
     out = Path(args.out)
@@ -56,14 +56,23 @@ def main():
             shutil.rmtree(tmp, ignore_errors=True)
             df.coalesce(1).write.option("header", "true").option("timestampFormat", "yyyy-MM-dd HH:mm:ss") \
                 .option("nullValue", "").csv(str(tmp))
-            part = next(tmp.glob("part-*.csv"))
+            parts = sorted(tmp.glob("part-*.csv"))
+            if len(parts) != 1:
+                raise RuntimeError(f"{name}: cần đúng 1 file CSV, có {len(parts)} (driver và executor phải chung /data)")
+            part = parts[0]
             (out / name).mkdir(exist_ok=True)
             shutil.move(str(part), str(out / name / f"{name}.csv"))
             shutil.rmtree(tmp, ignore_errors=True)
             ddl.append(create_table_sql(name, df.schema))
             counts[name] = tables[name].get("rows")
+            # Header + số dòng dữ liệu phải bằng số dòng Gold đã công bố.
+            with (out / name / f"{name}.csv").open("rb") as fh:
+                written = sum(1 for _ in fh) - 1
+            if written != counts[name]:
+                raise RuntimeError(f"{name}: CSV có {written} dòng, Gold công bố {counts[name]} dòng")
         (out / "schema.sql").write_text("\n".join(ddl), encoding="utf-8")
-        (out / "export_report.json").write_text(json.dumps({"gold_version": args.gold_version, "rows": counts}, indent=2))
+        (out / "export_report.json").write_text(
+            json.dumps({"gold_version": args.gold_version, "rows": counts}, indent=2), encoding="utf-8")
         print(json.dumps({"passed": True, "gold_version": args.gold_version, "rows": counts, "out": str(out)}, indent=2))
     finally:
         spark.stop()

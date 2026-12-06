@@ -24,7 +24,9 @@ def build_parser():
     validate = subs.add_parser("validate", help="Independently validate complete Parquet source")
     validate.add_argument("--out", type=Path, required=True)
     validate.add_argument("--checksums", action="store_true")
-    validate.add_argument("--memory-limit", default="512MB")
+    validate.add_argument("--memory-limit", default="512MB",
+                          help="DuckDB memory limit; use 4GB or more for the 100GB profile")
+    validate.add_argument("--threads", type=int, default=2, help="DuckDB worker threads")
 
     plan = subs.add_parser("plan-stream", help="Generate a deterministic source arrival schedule")
     plan.add_argument("--out", type=Path, required=True)
@@ -38,6 +40,11 @@ def build_parser():
     produce.add_argument("--speed", type=float, default=60)
     produce.add_argument("--max-rate", type=float, default=500)
     produce.add_argument("--clock", choices=["historical", "wall"], default="historical")
+    reuse = produce.add_mutually_exclusive_group()
+    reuse.add_argument("--fresh-topics", action="store_true",
+                       help="Delete and recreate the target topics first (one clean replay)")
+    reuse.add_argument("--append", action="store_true",
+                       help="Allow replaying into topics that already hold messages")
 
     consume = subs.add_parser("consume", help="Read a bounded Kafka sample")
     consume.add_argument("--out", type=Path, required=True)
@@ -75,13 +82,14 @@ def main():
             return 0
         if args.command == "validate":
             from .validate import validate_run
-            result = validate_run(args.out, args.checksums, args.memory_limit)
+            result = validate_run(args.out, args.checksums, args.memory_limit, args.threads)
         elif args.command == "plan-stream":
             from .streaming import plan_stream
             result = plan_stream(args.out, args.orders, args.first_order, args.topic_prefix)
         elif args.command == "produce":
             from .streaming import produce_stream
-            result = produce_stream(args.out, args.bootstrap, args.speed, args.max_rate, args.clock)
+            result = produce_stream(args.out, args.bootstrap, args.speed, args.max_rate, args.clock,
+                                    args.fresh_topics, args.append)
         elif args.command == "consume":
             from .streaming import consume_sample
             result = consume_sample(args.out, args.bootstrap, args.limit, args.timeout)
