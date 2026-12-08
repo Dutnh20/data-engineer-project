@@ -16,8 +16,8 @@ Mã nguồn cho phần **Implement Data Generator** trong rubric `EDAI K11 - DE(
 sheet `edai-1 (50%)`, các dòng 5–10. Toàn bộ bản ghi do Python sinh; không tải
 Kaggle, không cào web, không cần dữ liệu đầu vào. Đây là phần nguồn dữ liệu của
 đồ án, kèm DP1, Spark Silver/Gold, feature table, Airflow, Flink, Spark Streaming,
-lakehouse và warehouse (phần lớn còn phải chạy thật để lấy bằng chứng). DataHub,
-novel ideas, Feast và các nền tảng ML/LLM nằm trong [plan](docs/PLAN.md).
+lakehouse, warehouse và DataHub (catalog, lineage, assertions); các phần này đã chạy thật trên bộ smoke.
+Novel ideas, Feast và các nền tảng ML/LLM nằm trong [plan](docs/PLAN.md).
 
 ## Mục lục
 
@@ -284,8 +284,11 @@ checkpoint và giới hạn của bộ mô phỏng.
 ## Kiểm thử và phạm vi xác minh
 
 ```powershell
-docker compose run --rm --entrypoint python generator -m unittest discover -s tests -v
+docker compose run --rm --no-deps -u 0 --entrypoint sh -v "${PWD}:/src:ro" generator -c "pip install -q pytest; cp -r /src/edai_generator /src/pipelines /src/spark_jobs /src/tests /src/configs /tmp/ && cd /tmp && python -m pytest -q tests"
 ```
+
+Lệnh chép code hiện tại vào container vì một số test (`test_validate_zone`, `test_datahub_emit`) cần `spark_jobs`,
+thư mục không có trong image generator.
 
 Xem [docs/validation_status.md](docs/validation_status.md) để biết những gì đã chạy
 thật trong môi trường bàn giao. Chạy unit test thành công không tự chứng minh
@@ -310,6 +313,7 @@ Kafka/MinIO đang hoạt động hoặc dữ liệu đã đạt 100GB.
 - [Streaming: Spark Structured Streaming](docs/pipeline_05_stream.md)
 - [Feature table `feat_`](docs/pipeline_06_features.md)
 - [Flink: late arrival, khử trùng, window](docs/pipeline_07_flink.md)
+- [Data governance: DataHub lineage và assertions](docs/data_governance.md)
 - [Tối ưu lưu trữ: lakehouse và warehouse](docs/data_storage.md)
 - [Tài liệu kỹ thuật tham khảo](docs/sources.md)
 

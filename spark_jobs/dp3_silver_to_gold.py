@@ -25,10 +25,15 @@ def now():
 
 
 def code_fingerprint():
-    """SHA256 của source code các file liên quan đến DP3."""
+    """SHA256 của source code các file liên quan đến DP3.
+
+    Xuống dòng được chuẩn hóa về LF: cùng một code checkout trên Windows (CRLF) hay Linux (LF)
+    cho cùng fingerprint, nên snapshot dùng lại được giữa các máy.
+    """
     root = Path(__file__).parent
     names = ("gold_contracts.py", "gold_transforms.py", "snapshot_store.py", "dp3_silver_to_gold.py")
-    return digest(b"\n".join(name.encode() + b"\n" + (root / name).read_bytes() for name in names))
+    return digest(b"\n".join(name.encode() + b"\n" + (root / name).read_bytes().replace(b"\r\n", b"\n")
+                            for name in names))
 
 
 def read_silver_success(silver_store, silver_version):

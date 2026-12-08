@@ -30,9 +30,9 @@ VERSION = r"^[A-Za-z0-9_-]+$"
 DEFAULTS = {
     "source_prefix": "synthetic/smoke",
     "bronze_version": "smoke_v1",
-    "silver_version": "smoke_v2",
-    "gold_version": "gold_v3",
-    "feat_version": "feat_v2",
+    "silver_version": "smoke_v3",
+    "gold_version": "gold_v4",
+    "feat_version": "feat_v3",
     "feat_window_days": "90",
     "feat_snapshots": "1",
     "stream_version": "stream_v2",  # topic Kafka được tạo lại (--fresh-topics) -> checkpoint mới
@@ -97,12 +97,20 @@ def spark_task(DockerOperator, task_id, script_args, timeout_hours=4, extra_env=
         environment={**S3_ENV, **(extra_env or {})}, execution_timeout=timedelta(hours=timeout_hours), **COMMON)
 
 
+# DataHub: Variable `edai_datahub_gms` (ví dụ http://datahub-gms:8080). Để trống thì validate không gửi gì lên DataHub.
+DATAHUB_ENV = {
+    "DATAHUB_GMS_URL": "{{ var.value.get('edai_datahub_gms', '') }}",
+    "EDAI_AIRFLOW_RUN_ID": "{{ run_id }}",
+    "EDAI_AIRFLOW_BASE_URL": "{{ var.value.get('edai_airflow_base_url', 'http://localhost:8085') }}",
+}
+
+
 def validate_task(DockerOperator, task_id, zone, version_template, extra=""):
-    """Task validate: kiểm tra marker/report/file đã công bố của zone (không cần Spark)."""
+    """Task validate: kiểm tra marker/report/file đã công bố của zone, rồi đẩy metadata + assertions lên DataHub."""
     return DockerOperator(
         task_id=task_id, image=SPARK_IMAGE, entrypoint=["python3", "-m", "spark_jobs.validate_zone"],
         command=f"--zone {zone} --version {version_template} --out /data/validation {extra}".strip(),
-        environment=S3_ENV, execution_timeout=timedelta(minutes=10), **COMMON)
+        environment={**S3_ENV, **DATAHUB_ENV}, execution_timeout=timedelta(minutes=10), **COMMON)
 
 
 def trigger_next(task_id, dag_id, names):

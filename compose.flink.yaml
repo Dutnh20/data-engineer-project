@@ -22,6 +22,8 @@ services:
         jobmanager.rpc.address: jobmanager
         parallelism.default: 1
         state.backend.type: hashmap
+        # Mặc định của image là 1600m; jobmanager chỉ điều phối nên 1024m đủ, để dành RAM cho Kafka/DataHub.
+        jobmanager.memory.process.size: 1024m
     ports:
       - "127.0.0.1:8082:8081"
     healthcheck:

@@ -25,7 +25,8 @@ của image đã build (Airflow chỉ điều phối). Mọi kết nối và bi�
   không lọt vào dòng lệnh của container.
 - Giá trị khởi tạo được đặt trong `compose.airflow.yaml` (`AIRFLOW_CONN_EDAI_MINIO`, `AIRFLOW_VAR_EDAI_*`).
 - Code DP2/DP3 nằm trong identity của snapshot (`code_sha256`), nên sau khi sửa code phải dùng version mới.
-  Mặc định hiện tại: `smoke_v1` (Bronze), `smoke_v2` (Silver), `gold_v3`, `feat_v2`.
+  Mặc định hiện tại: `smoke_v1` (Bronze), `smoke_v3` (Silver), `gold_v4`, `feat_v3`
+  (nâng ngày 06/12/2026 khi fingerprint code chuyển sang chuẩn hóa xuống dòng).
 
 ## Chuẩn bị và bật Airflow
 
@@ -54,7 +55,7 @@ Muốn chạy riêng một DAG (ví dụ chỉ dựng lại Gold), Trigger DAG �
 DAG kế tiếp. Từ Git Bash:
 
 ```bash
-docker exec edai-synthetic-airflow-1 airflow dags trigger edai_dp1_ingest_bronze -c '{"gold_version": "gold_v3"}'
+docker exec edai-synthetic-airflow-1 airflow dags trigger edai_dp1_ingest_bronze -c '{"gold_version": "gold_v4"}'
 ```
 
 Chạy lại cùng tham số là idempotent (`already_published`). Nếu đổi quy tắc/code của một zone, dùng version mới cho zone đó.

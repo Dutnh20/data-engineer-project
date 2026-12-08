@@ -2,6 +2,8 @@
 
 Không cần Spark (chỉ boto3), chạy nhanh làm task `validate` trong Airflow.
 Zone: bronze | silver | gold | feat. Thoát mã 1 nếu có kiểm tra thất bại; luôn in JSON kết quả.
+Có biến DATAHUB_GMS_URL thì sau khi kiểm tra sẽ đẩy dataset, lineage và assertions lên DataHub (spark_jobs/datahub_emit.py),
+kể cả khi kiểm tra thất bại; lỗi khi gửi DataHub làm task thất bại (mã 2) vì DataHub đã được cấu hình.
 """
 import argparse
 import json
@@ -56,8 +58,11 @@ def inventory_unchanged(results, store, version, run_id, report):
           bool(expected) and actual == expected, f"{len(actual)} objects vs {len(expected)} trong report")
 
 
-def validate(zone, endpoint, version, bucket, window_days):
-    """Chạy các kiểm tra của một zone, trả về danh sách kết quả (không raise)."""
+def validate(zone, endpoint, version, bucket, window_days, context=None):
+    """Chạy các kiểm tra của một zone, trả về danh sách kết quả (không raise).
+
+    context (dict, tùy chọn) nhận store, marker và report đã đọc để bước sau (DataHub) dùng lại.
+    """
     results = []
     store = S3Store(endpoint, bucket)
     marker_key = f"_features/{version}/_SUCCESS.json" if zone == "feat" else f"{version}/_SUCCESS.json"
@@ -66,6 +71,8 @@ def validate(zone, endpoint, version, bucket, window_days):
     except Exception as exc:
         check(results, "marker + report đọc được, checksum khớp", False, f"{type(exc).__name__}: {exc}")
         return results
+    if context is not None:
+        context.update(store=store, marker=marker, report=report)
     check(results, "marker + report đọc được, checksum khớp", True, marker.get("run_id"))
     check(results, "report.passed == true", report.get("passed") is True)
     check(results, "run_id marker == run_id report", marker.get("run_id") == report.get("run_id"),
@@ -109,15 +116,31 @@ def main():
     args = parser.parse_args()
     validate_version(args.version)
     bucket = args.bucket or ("gold" if args.zone == "feat" else args.zone)
-    results = validate(args.zone, args.endpoint, args.version, bucket, args.window_days)
+    context = {}
+    results = validate(args.zone, args.endpoint, args.version, bucket, args.window_days, context)
     passed = all(r["ok"] for r in results)
     summary = {"zone": args.zone, "version": args.version, "bucket": bucket, "passed": passed, "checks": results}
+    gms = os.getenv("DATAHUB_GMS_URL", "").strip()
+    datahub_failed = False
+    if gms and "report" in context:
+        try:
+            from spark_jobs.datahub_emit import emit_zone
+            sent = emit_zone(args.zone, args.version, context["report"], results, context["store"], args.endpoint,
+                             args.window_days, gms, os.getenv("DATAHUB_GMS_TOKEN"))
+            summary["datahub"] = {"gms": gms, "emitted_aspects": sent}
+        except Exception as exc:  # DataHub đã được cấu hình mà gửi lỗi: báo rõ, không im lặng
+            datahub_failed = True
+            summary["datahub"] = {"gms": gms, "error": f"{type(exc).__name__}: {exc}"}
+    elif gms:
+        summary["datahub"] = {"gms": gms, "skipped": "không đọc được report nên không có gì để gửi"}
     text = json.dumps(summary, indent=2, ensure_ascii=False)
     print(text)
     if args.out:
         Path(args.out).mkdir(parents=True, exist_ok=True)
         (Path(args.out) / f"validation_{args.zone}_{args.version}.json").write_text(text, encoding="utf-8")
-    return 0 if passed else 1
+    if not passed:
+        return 1
+    return 2 if datahub_failed else 0
 
 
 if __name__ == "__main__":
