@@ -6,6 +6,7 @@
 generator ──► MinIO (source-department) ──► DP1 Bronze ──► DP2 Silver/Gold ──► DP3 feature table      (Airflow điều phối)
     └──────► Kafka ──► Flink (baseline vs tối ưu)  và  DP4 Spark Streaming ──► Silver
 Gold ──► PostgreSQL warehouse (indexing)
+Task validate ──► DataHub (catalog, lineage, assertions)
 ```
 
 Mọi thứ chạy trong Docker, nên không cần cài Python, Spark hay Java trên Windows. Các lệnh dưới đây chạy trong
@@ -35,6 +36,30 @@ Trong `.env` cần kiểm tra:
 
 Thiếu `.env` hoặc thiếu biến thì lệnh compose của Airflow báo `required variable ... is missing a value`.
 `.env` chứa mật khẩu nên không commit (đã có trong `.gitignore`). Compose tự đọc `.env` mỗi lần chạy.
+
+### RAM: không để các stack chạy chồng lên nhau
+
+Máy ảo Docker trên Windows mặc định dùng tối đa một nửa RAM của máy (khoảng 8 GB với máy 16 GB). Mỗi bước bật thêm
+container và **container không tự tắt khi sang bước sau**. Nếu cứ thế làm tiếp từ bước 4 đến bước 9, tổng RAM vượt 8 GB:
+máy ảo treo, `docker ps` báo lỗi 500, lệnh đang chạy (Flink, test Spark...) đứng im.
+
+| Stack | RAM (đo với bộ smoke) | Cần ở bước |
+|---|---|---|
+| MinIO + Kafka | ~0,8 GB | 2 → 9 (luôn bật) |
+| Airflow | ~1–1,5 GB, cộng ~1,3 GB cho mỗi task Spark đang chạy | 4, 5, 8 |
+| Flink | ~2,5 GB, cộng ~0,5 GB mỗi lần `sql-client` | 6 |
+| Warehouse PostgreSQL | ~0,1–0,3 GB | 7 |
+| DataHub | ~3,7–4 GB | 8 |
+| Test Spark / job Spark chạy tay | ~1,3 GB | 7, kiểm thử |
+
+Vì vậy, **đầu mỗi bước 6, 7, 8 và phần kiểm thử, chạy lệnh dừng mọi container EDAI trừ MinIO và Kafka** (dữ liệu giữ nguyên):
+
+```powershell
+docker ps --format "{{.Names}}" | Where-Object { $_ -like "edai-*" -and $_ -notmatch "^edai-synthetic-(minio|kafka)-" } | ForEach-Object { docker stop $_ }
+```
+
+Airflow, DataHub và warehouse có `restart: unless-stopped`: đang chạy lúc Docker Desktop tắt thì sẽ tự bật lại khi Docker
+khởi động, còn đã `docker stop` thì không. Xem đang chạy gì và tốn bao nhiêu RAM: `docker stats --no-stream`.
 
 ## Bước 1. Build các image
 
@@ -68,8 +93,9 @@ docker compose run --rm generator upload --out /data/smoke
   Kết quả đúng khi màn hình có `"hoan_thanh": true` và `"kiem_tra_du_lieu": true` (`"da_du_100gb": false` là bình thường với bộ nhỏ).
 - Lệnh `upload` đưa dữ liệu vào `source-department/synthetic/smoke`, rồi ghi `_READY.json` cuối cùng.
 - Dữ liệu nằm ở `output\smoke` trên Windows. Bảng chi tiết các file ở [Phụ lục A](#phụ-lục-a-dữ-liệu-được-sinh).
-- Nếu `output\smoke` đã có dữ liệu, lệnh đầu báo `Output is not empty`: thêm `--resume` (bộ đã sinh xong thì chỉ kiểm tra lại),
-  hoặc đổi `--out` sang thư mục mới. Chạy lại `upload` là an toàn: file đã có được bỏ qua.
+- Chạy lại cả hai lệnh là an toàn. Nếu `output\smoke` đã có dữ liệu do generator sinh, lệnh đầu tự tiếp tục với cùng cấu hình
+  (bộ đã sinh xong thì chỉ kiểm tra lại, dữ liệu không đổi vì seed cố định); `upload` bỏ qua file đã có.
+  Muốn sinh bộ khác (đổi config) thì dùng `--out` mới: dùng lại thư mục cũ sẽ báo `Configuration/version differs from checkpoint`.
 
 ## Bước 4. Chạy DP1 → DP2 → DP3 bằng Airflow
 
@@ -88,7 +114,7 @@ Chỉ cần trigger DAG này, hai DAG sau tự chạy:
 | `edai_dp3_feature_table` | Gold → `feat_customer_orders_90d` (point-in-time), validate | — |
 
 Cả chuỗi mất khoảng 3 phút với bộ smoke. Theo dõi ở **Browse → DAG Runs**; kết quả validate nằm ở `output\validation\validation_*.json`.
-Version mặc định: Bronze `smoke_v1`, Silver `smoke_v2`, Gold `gold_v3`, feature `feat_v2`. Muốn dùng version khác, điền vào form
+Version mặc định: Bronze `smoke_v1`, Silver `smoke_v3`, Gold `gold_v4`, feature `feat_v3`. Muốn dùng version khác, điền vào form
 Trigger (ví dụ `gold_version` = `gold_v4`). Hoặc trigger bằng lệnh:
 
 ```powershell
@@ -124,7 +150,11 @@ Xem [docs/pipeline_05_stream.md](docs/pipeline_05_stream.md).
 
 ## Bước 6. Flink: so sánh baseline và bản tối ưu
 
+Bước này chỉ cần Kafka. Flink chiếm khoảng 2,5–3 GB, nên dòng đầu dừng Airflow và các stack khác
+(xem [RAM](#ram-không-để-các-stack-chạy-chồng-lên-nhau)); bỏ qua dòng này thì máy ảo Docker dễ treo ở lần nộp job thứ hai.
+
 ```powershell
+docker ps --format "{{.Names}}" | Where-Object { $_ -like "edai-*" -and $_ -notmatch "^edai-synthetic-(minio|kafka)-" } | ForEach-Object { docker stop $_ }
 docker compose -f compose.yaml -f compose.flink.yaml up -d --wait jobmanager taskmanager
 Remove-Item -Recurse -Force .\output\flink_out -ErrorAction SilentlyContinue
 docker compose -f compose.yaml -f compose.flink.yaml exec jobmanager ./bin/sql-client.sh -f /opt/flink/jobs/01_baseline.sql
@@ -144,8 +174,9 @@ còn bản tối ưu đếm đúng. Xem bảng số đã đo trong [docs/pipelin
 ## Bước 7. Warehouse PostgreSQL và indexing
 
 ```powershell
+docker ps --format "{{.Names}}" | Where-Object { $_ -like "edai-*" -and $_ -notmatch "^edai-synthetic-(minio|kafka)-" } | ForEach-Object { docker stop $_ }   # dừng Flink...
 $c = "docker compose -f compose.yaml -f compose.spark.yaml"
-Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] --driver-memory 1g /opt/app/spark_jobs/export_warehouse.py --gold-version gold_v3 --out /data/warehouse_csv"
+Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] --driver-memory 1g /opt/app/spark_jobs/export_warehouse.py --gold-version gold_v4 --out /data/warehouse_csv"
 docker compose -f compose.yaml -f compose.warehouse.yaml up -d --wait warehouse
 $w = "docker compose -f compose.yaml -f compose.warehouse.yaml exec -T warehouse psql -v ON_ERROR_STOP=1 -U edai -d edai_dw"
 Invoke-Expression "$w -f /csv/schema.sql"
@@ -159,7 +190,22 @@ Chạy lại cả khối là an toàn: `schema.sql` xóa rồi tạo lại bản
 So hai file `warehouse_*.txt`: plan đổi từ `Seq Scan` sang `Index Scan` / `Index Only Scan`, thời gian giảm.
 Xem [docs/data_storage.md](docs/data_storage.md).
 
-## Bước 8 (tùy chọn). Bộ dữ liệu lớn và tối ưu Spark
+## Bước 8. DataHub: catalog, lineage và assertions
+
+```powershell
+docker ps --format "{{.Names}}" | Where-Object { $_ -like "edai-*" -and $_ -notmatch "^edai-synthetic-(minio|kafka)-" } | ForEach-Object { docker stop $_ }   # dừng Flink, warehouse...
+docker compose -f compose.datahub.yaml up -d --wait          # cần khoảng 4 GB RAM; lần đầu tải khoảng 3 GB image
+# trong .env: EDAI_DATAHUB_GMS=http://datahub-gms:8080, rồi tạo lại Airflow để nhận Variable
+docker compose -f compose.yaml -f compose.airflow.yaml up -d --wait airflow
+docker exec edai-synthetic-airflow-1 airflow dags trigger edai_dp1_ingest_bronze
+```
+
+Mỗi task `validate_*` gửi schema, lineage và assertions của zone lên DataHub. Mở http://localhost:9002
+(`datahub` / `datahub`). DataHub + Airflow + một task Spark là khoảng 7 GB, vừa sát mức 8 GB: đừng bật thêm Flink,
+warehouse hay chạy test trong lúc này. Xong bước này, dừng lại bằng lệnh ở dòng đầu khối trên.
+Chi tiết, bằng chứng cần chụp và cách gửi thủ công: [docs/data_governance.md](docs/data_governance.md).
+
+## Bước 9 (tùy chọn). Bộ dữ liệu lớn và tối ưu Spark
 
 | Việc | Lệnh / tài liệu |
 |---|---|
@@ -170,8 +216,12 @@ Xem [docs/data_storage.md](docs/data_storage.md).
 
 ## Kiểm thử
 
+Test Spark tự chạy Spark local (~1,3 GB) và không cần stack nào khác; test DAG cần container Airflow đang chạy.
+Trước khi chạy, dừng Flink và DataHub bằng lệnh ở mục [RAM](#ram-không-để-các-stack-chạy-chồng-lên-nhau), rồi bật lại
+Airflow nếu cần chạy test DAG: `docker compose -f compose.yaml -f compose.airflow.yaml up -d --wait airflow`.
+
 ```powershell
-# Generator (40 test)
+# Generator (49 test)
 docker compose run --rm --no-deps -u 0 --entrypoint sh -v "${PWD}:/src:ro" generator -c "pip install -q pytest; cp -r /src/edai_generator /src/pipelines /src/spark_jobs /src/tests /src/configs /tmp/ && cd /tmp && python -m pytest -q tests"
 # DAG Airflow (9 test)
 docker cp tests_airflow/test_dags.py edai-synthetic-airflow-1:/tmp/test_dags.py
@@ -190,7 +240,7 @@ Không chép cả thư mục project vào container: `output/` có thể rất l
 | Bước | Chạy lại thế nào |
 |---|---|
 | 1 Build | Chỉ cần khi đã sửa code (`edai_generator/`, `pipelines/`, `spark_jobs/`, `infra/`) |
-| 3 Sinh dữ liệu | Thêm `--resume`, hoặc dùng `--out` mới; `upload` chạy lại an toàn |
+| 3 Sinh dữ liệu | Chạy lại đúng lệnh (tự tiếp tục/kiểm tra lại); đổi config thì dùng `--out` mới. `upload` chạy lại an toàn |
 | 4 Airflow | Trigger lại với cùng version: job báo `already_published`, dùng lại snapshot cũ (vẫn xanh). Đã sửa code DP2/DP3 thì dùng version mới |
 | 5 Kafka + DP4 | `produce --fresh-topics`, rồi DP4 với `stream_version` **mới** |
 | 6 Flink | Xóa `output\flink_out` rồi nộp lại job; cần Kafka có đúng một lần replay (bước 5) |
@@ -199,8 +249,8 @@ Không chép cả thư mục project vào container: `output/` có thể rất l
 ## Dừng, chạy lại, dọn dẹp
 
 ```powershell
-docker compose -f compose.yaml -f compose.spark.yaml -f compose.airflow.yaml -f compose.flink.yaml -f compose.warehouse.yaml --profile "*" stop   # dừng, giữ dữ liệu
-docker compose up -d --wait minio kafka                                                                       # chạy lại
+docker ps --format "{{.Names}}" | Where-Object { $_ -like "edai-*" } | ForEach-Object { docker stop $_ }   # dừng tất cả (kể cả DataHub), giữ dữ liệu
+docker compose up -d --wait minio kafka                                                                   # chạy lại
 ```
 
 - Không dùng `docker compose down -v`: lệnh này xóa volume MinIO, Kafka và PostgreSQL.
@@ -212,8 +262,10 @@ docker compose up -d --wait minio kafka                                         
 | Lỗi | Cách xử lý |
 |---|---|
 | `required variable ... is missing a value` | Chưa có `.env` hoặc thiếu biến (so với `.env.example`) |
+| Lệnh đứng im (Flink `sql-client`, test Spark, task Airflow), `docker ps` báo lỗi 500, `docker info` không trả lời | Máy ảo Docker hết RAM vì nhiều stack chạy cùng lúc (xem [RAM](#ram-không-để-các-stack-chạy-chồng-lên-nhau)). Restart Docker Desktop (Troubleshoot → Restart, hoặc tắt hẳn rồi chạy `wsl --shutdown`). Stack nào đang chạy lúc treo sẽ tự bật lại, nên chạy ngay lệnh dừng ở mục RAM, rồi chạy lại lệnh đang dở. Muốn chạy nhiều stack cùng lúc thì tăng RAM cho Docker: tạo `%USERPROFILE%\.wslconfig` có `[wsl2]` và `memory=10GB`, rồi `wsl --shutdown` |
 | Không đăng nhập được Airflow | Mật khẩu theo `AIRFLOW_ADMIN_PASSWORD` trong `.env`; sửa xong chạy lại `up -d --wait airflow` của bước 4 |
-| `Output is not empty` ở bước 3 | Thêm `--resume` hoặc dùng `--out` mới |
+| `Output is not empty` ở bước 3 | Thư mục `--out` có file nhưng không phải do generator tạo (không có `journal.sqlite`): dùng `--out` mới |
+| `Configuration/version differs from checkpoint` | Thư mục đã sinh bằng config khác: dùng `--out` mới |
 | `Kafka topics already hold messages` | Thêm `--fresh-topics` (hoặc `--append` nếu cố ý ghi thêm) |
 | DP4 báo mất event sau khi tạo lại topic | Trigger DP4 với `stream_version` mới |
 | `identity ... differs` hoặc version đã tồn tại | Code hoặc input đã đổi: dùng version mới |

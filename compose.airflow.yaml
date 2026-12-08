@@ -27,15 +27,17 @@ services:
       # Variables mặc định (Admin > Variables); mỗi lần Trigger có thể ghi đè bằng config
       AIRFLOW_VAR_EDAI_SOURCE_PREFIX: synthetic/smoke
       AIRFLOW_VAR_EDAI_BRONZE_VERSION: smoke_v1
-      # Code DP2/DP3 đổi -> code_sha256 đổi -> phải dùng silver/gold/feat version mới (bản cũ: smoke_v1, gold_v2, feat_v1).
-      AIRFLOW_VAR_EDAI_SILVER_VERSION: smoke_v2
-      AIRFLOW_VAR_EDAI_GOLD_VERSION: gold_v3
-      AIRFLOW_VAR_EDAI_FEAT_VERSION: feat_v2
+      # Code DP2/DP3 đổi -> code_sha256 đổi -> phải dùng silver/gold/feat version mới (đã dùng: smoke_v1/v2, gold_v2/v3, feat_v1/v2).
+      AIRFLOW_VAR_EDAI_SILVER_VERSION: smoke_v3
+      AIRFLOW_VAR_EDAI_GOLD_VERSION: gold_v4
+      AIRFLOW_VAR_EDAI_FEAT_VERSION: feat_v3
       AIRFLOW_VAR_EDAI_FEAT_WINDOW_DAYS: "90"
       AIRFLOW_VAR_EDAI_FEAT_SNAPSHOTS: "1"
       AIRFLOW_VAR_EDAI_STREAM_VERSION: stream_v2
       AIRFLOW_VAR_EDAI_TOPIC_PREFIX: edai
       AIRFLOW_VAR_EDAI_KAFKA_BOOTSTRAP: kafka:9092
+      # DataHub (compose.datahub.yaml): đặt EDAI_DATAHUB_GMS=http://datahub-gms:8080 trong .env để bật; trống = tắt.
+      AIRFLOW_VAR_EDAI_DATAHUB_GMS: ${EDAI_DATAHUB_GMS:-}
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |

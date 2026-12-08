@@ -212,7 +212,7 @@ Chạy trên cluster Spark (master + worker). `run_job.sh` mặc định chạy 
 ```powershell
 $c = "docker compose -f compose.yaml -f compose.spark.yaml"
 Invoke-Expression "$c build spark-job"
-Invoke-Expression "$c run --rm --name edai-silver-job --service-ports spark-job --bronze-version smoke_v1 --silver-version smoke_v2 --out /data/silver/smoke_v2"
+Invoke-Expression "$c run --rm --name edai-silver-job --service-ports spark-job --bronze-version smoke_v1 --silver-version smoke_v3 --out /data/silver/smoke_v3"
 ```
 
 ### Bước 2: Chạy DP3 (Silver → Gold)
@@ -220,13 +220,13 @@ Invoke-Expression "$c run --rm --name edai-silver-job --service-ports spark-job 
 Tham số đầu là file job, phần còn lại là tham số của DP3:
 
 ```powershell
-Invoke-Expression "$c run --rm --name edai-silver-job --service-ports spark-job dp3_silver_to_gold.py --silver-version smoke_v2 --gold-version gold_v3 --out /data/gold/gold_v3 --shuffle-partitions 8"
+Invoke-Expression "$c run --rm --name edai-silver-job --service-ports spark-job dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v4 --out /data/gold/gold_v4 --shuffle-partitions 8"
 ```
 
 Không cần cluster thì chạy local mode trong cùng image:
 
 ```powershell
-Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[4] /opt/app/spark_jobs/dp3_silver_to_gold.py --silver-version smoke_v2 --gold-version gold_v3 --out /data/gold/gold_v3"
+Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[4] /opt/app/spark_jobs/dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v4 --out /data/gold/gold_v4"
 ```
 
 DP3 chỉ đọc Silver đã công bố và từ chối chạy nếu file Silver bị sửa sau khi công bố.

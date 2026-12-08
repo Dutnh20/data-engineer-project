@@ -138,7 +138,7 @@ docker compose -f compose.yaml -f compose.spark.yaml logs --tail 80 spark-master
 Dán nguyên dòng dưới vào PowerShell:
 
 ```powershell
-docker compose -f compose.yaml -f compose.spark.yaml run --rm --name edai-silver-job --service-ports spark-job --bronze-version smoke_v1 --silver-version smoke_v2 --out /data/silver/smoke_v2
+docker compose -f compose.yaml -f compose.spark.yaml run --rm --name edai-silver-job --service-ports spark-job --bronze-version smoke_v1 --silver-version smoke_v3 --out /data/silver/smoke_v3
 ```
 
 | Tham số | Ý nghĩa |
@@ -146,8 +146,8 @@ docker compose -f compose.yaml -f compose.spark.yaml run --rm --name edai-silver
 | `--name edai-silver-job` | Tên mạng để executor gọi lại driver; phải khớp cấu hình |
 | `--service-ports` | Mở cổng 4041 để xem UI ứng dụng đang chạy |
 | `--bronze-version smoke_v1` | Đọc snapshot trong bucket `bronze` |
-| `--silver-version smoke_v2` | Tạo snapshot cùng tên trong bucket `silver` |
-| `--out /data/silver/smoke_v2` | Báo cáo nằm ở `output\silver\smoke_v2` trên Windows |
+| `--silver-version smoke_v3` | Tạo snapshot cùng tên trong bucket `silver` |
+| `--out /data/silver/smoke_v3` | Báo cáo nằm ở `output\silver\smoke_v3` trên Windows |
 
 Pipeline tự tạo bucket `silver` nếu chưa có. Nó chạy qua các giai đoạn:
 
@@ -166,7 +166,7 @@ Trong log sẽ có `[DP2] Processing ...`, sau cùng là JSON tóm tắt:
   "passed": true,
   "status": "published",
   "bronze_version": "smoke_v1",
-  "silver_version": "smoke_v2",
+  "silver_version": "smoke_v3",
   "table_rows": {
     "stg_customers": 2000,
     "stg_products": 1000,
@@ -184,19 +184,19 @@ báo cáo thực tế của dataset khác.
 
 ## 8. Kiểm tra dữ liệu và báo cáo
 
-Trong UI storage, vào `silver` → `smoke_v2`. Ở cấp này có `_DATASET.json`,
+Trong UI storage, vào `silver` → `smoke_v3`. Ở cấp này có `_DATASET.json`,
 `_SUCCESS.json` và `_runs/`. Mở `_SUCCESS.json` để biết run ID được công bố.
 
 Bảy bảng nằm dưới:
 
 ```text
-silver/smoke_v2/_runs/<run_id>/tables/
+silver/smoke_v3/_runs/<run_id>/tables/
 ```
 
 Báo cáo `silver_report.json` nằm cùng cấp với `tables/`. Mỗi bảng Spark cũng
 có thể có file `_SUCCESS` không đuôi. File đó chỉ xác nhận một lần ghi bảng.
 Marker bạn cần kiểm tra cho **toàn bộ pipeline** là
-`silver/smoke_v2/_SUCCESS.json`.
+`silver/smoke_v3/_SUCCESS.json`.
 
 Trong báo cáo, đọc:
 
@@ -224,14 +224,14 @@ Khi làm Gold, phải định nghĩa rõ trạng thái/điều kiện ghi nhận
 Mở báo cáo mới nhất trên Windows:
 
 ```powershell
-$silverReport = Get-ChildItem .\output\silver\smoke_v2 -Filter silver_report.json -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$silverReport = Get-ChildItem .\output\silver\smoke_v3 -Filter silver_report.json -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Get-Content $silverReport.FullName
 ```
 
 Đọc mẫu Parquet và lịch sử khách 20 bằng Spark trong một container tạm:
 
 ```powershell
-docker compose -f compose.yaml -f compose.spark.yaml run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master "local[2]" /opt/app/spark_jobs/inspect_silver.py --silver-version smoke_v2 --customer-id 20
+docker compose -f compose.yaml -f compose.spark.yaml run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master "local[2]" /opt/app/spark_jobs/inspect_silver.py --silver-version smoke_v3 --customer-id 20
 ```
 
 Storage phải đang chạy. Lệnh xem mẫu dùng Spark local trong container để đọc
@@ -309,7 +309,7 @@ Không âm thầm loại lỗi rồi báo thành công. Dòng retry hợp lệ l
 xử lý riêng, không được tính là quarantine.
 
 Nếu đổi bộ nguồn hoặc sửa logic pipeline, chọn version mới, ví dụ
-`--silver-version smoke_v2`. Một version gắn với fingerprint của nguồn và code.
+`--silver-version smoke_v3`. Một version gắn với fingerprint của nguồn và code.
 Mỗi version chỉ chạy một writer. Giữ Bronze bất biến sau khi DP1 công bố.
 
 ## 11. Đọc code theo thứ tự

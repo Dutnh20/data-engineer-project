@@ -32,7 +32,7 @@ Ký hiệu trạng thái: ✅ có code + test · 🟡 có code, thiếu chạy t
 | Lakehouse (compaction/partition) | 3 | `spark_jobs/lakehouse_compact.py`, [`docs/data_storage.md`](data_storage.md) | 🟡 | Số file/kích thước/thời gian query trước-sau trên dữ liệu lớn |
 | Warehouse indexing | 3 | `warehouse_sql/*.sql`, `export_warehouse.py`, `compose.warehouse.yaml` | 🟡 | Nạp PostgreSQL thật, `EXPLAIN ANALYZE` trước/sau index, dán vào doc |
 | DP1/DP2/DP3 ingest + validate | 12 | `edai_dp1/2/3*.py`, `edai_common.py`, `spark_jobs/validate_zone.py` | 🟡 | Chạy 3 DAG, ảnh Connections/Variables, log `validate_*`, file `output/validation/*.json` |
-| **DataHub lineage + validation (DP1/2/3)** | 12 | — | ❌ | Xem 1.2 |
+| **DataHub lineage + validation (DP1/2/3)** | 12 | `compose.datahub.yaml`, `spark_jobs/datahub_emit.py`, [`docs/data_governance.md`](data_governance.md) | 🟡 | Đã chạy thật (28 dataset, 8 DataJob, 228 assertion); còn chụp ảnh UI theo doc |
 | Schema design (ERD từng zone, SCD2, feat_, naming) | 10 | [`docs/schema_design.md`](schema_design.md), `gold_transforms.py`, `feat_customer_orders.py` | 🟡 | Ảnh ERD Bronze/Silver/Gold (DBeaver từ PostgreSQL hoặc DataHub), ảnh bảng `dim_customer` SCD2 và `feat_customer_orders_90d` |
 | **Novel ideas ×2** | 20 | — | ❌ | Xem 1.3 |
 | README/docstring/diagram | (bắt buộc) | README có diagram | 🟡 | Đánh số mũi tên, bỏ nét đứt ở luồng chính, thêm DataHub; rà docstring đầu file |

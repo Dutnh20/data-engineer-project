@@ -113,11 +113,11 @@ def test_command_render_priority():
 def test_spark_commands_use_same_versions():
     dp2 = bag().get_dag("edai_dp2_bronze_to_gold")
     gold = render(dp2.get_task("ingest_gold").command)
-    assert "dp3_silver_to_gold.py --silver-version smoke_v2 --gold-version gold_v3 --out /data/gold/gold_v3" in gold
-    assert render(dp2.get_task("validate_gold").command) == "--zone gold --version gold_v3 --out /data/validation"
+    assert "dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v4 --out /data/gold/gold_v4" in gold
+    assert render(dp2.get_task("validate_gold").command) == "--zone gold --version gold_v4 --out /data/validation"
     dp3 = bag().get_dag("edai_dp3_feature_table")
     feat = render(dp3.get_task("build_features").command, {"gold_version": "g9"})
-    assert "--gold-version g9 --feat-version feat_v2 --window-days 90 --snapshots 1" in feat
+    assert "--gold-version g9 --feat-version feat_v3 --window-days 90 --snapshots 1" in feat
     assert render(dp3.get_task("validate_features").command).endswith("--window-days 90")
 
 
@@ -125,7 +125,7 @@ def test_trigger_conf_carries_versions():
     trigger = bag().get_dag("edai_dp1_ingest_bronze").get_task("trigger_dp2")
     conf = {k: render(v, {"gold_version": "g7", "run_next": "false"}, {"edai_feat_version": "f_var"})
             for k, v in trigger.conf.items()}
-    assert conf == {"bronze_version": "smoke_v1", "silver_version": "smoke_v2", "gold_version": "g7",
+    assert conf == {"bronze_version": "smoke_v1", "silver_version": "smoke_v3", "gold_version": "g7",
                     "feat_version": "f_var", "feat_window_days": "90", "feat_snapshots": "1", "run_next": "false"}
     # DAG nhận phải chấp nhận đúng conf này.
     validate(bag().get_dag("edai_dp2_bronze_to_gold"), conf)

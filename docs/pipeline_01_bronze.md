@@ -248,7 +248,7 @@ Bạn dùng bước 4–6 để xác nhận thực tế trên storage đang ch�
 Chạy lại test trong image khi cần sửa code:
 
 ```powershell
-docker compose run --rm --entrypoint python generator -m unittest discover -s tests -v
+docker compose run --rm --no-deps -u 0 --entrypoint sh -v "${PWD}:/src:ro" generator -c "pip install -q pytest; cp -r /src/edai_generator /src/pipelines /src/spark_jobs /src/tests /src/configs /tmp/ && cd /tmp && python -m pytest -q tests"
 ```
 
 Tài liệu API tham chiếu:

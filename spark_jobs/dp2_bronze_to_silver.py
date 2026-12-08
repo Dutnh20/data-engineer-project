@@ -22,10 +22,15 @@ def now():
 
 
 def code_fingerprint():
-    """SHA256 của source code DP2; đổi code thì phải dùng silver_version mới."""
+    """SHA256 của source code DP2; đổi code thì phải dùng silver_version mới.
+
+    Xuống dòng được chuẩn hóa về LF: cùng một code checkout trên Windows (CRLF) hay Linux (LF)
+    cho cùng fingerprint, nên snapshot dùng lại được giữa các máy.
+    """
     root = Path(__file__).parent
     names = ("silver_contracts.py", "silver_transforms.py", "snapshot_store.py", "dp2_bronze_to_silver.py")
-    return digest(b"\n".join(name.encode() + b"\n" + (root / name).read_bytes() for name in names))
+    return digest(b"\n".join(name.encode() + b"\n" + (root / name).read_bytes().replace(b"\r\n", b"\n")
+                            for name in names))
 
 
 def run_pipeline(bronze, silver, *, bronze_version, silver_version, out, spark_factory):
