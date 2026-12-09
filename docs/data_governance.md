@@ -112,17 +112,41 @@ docker run --rm --network edai-synthetic_default -e AWS_ACCESS_KEY_ID=labadmin -
 
 Dừng DataHub (giữ dữ liệu): `docker compose -f compose.datahub.yaml stop`.
 
-## Bằng chứng cần chụp
+## Ảnh minh chứng (chụp ngày 09/12/2026, DataHub v1.9.1)
 
-1. Trang **Datasets**: lọc platform S3, thấy đủ 28 bảng, có tag theo zone.
-2. **Lineage** của `gold/feat_customer_orders_90d` (tab Lineage, mở rộng upstream): đi ngược qua Gold → Silver → Bronze →
-   `source-department`, có các DataJob `ingest_*` xen giữa.
-3. Trang **Pipelines**: 3 DAG; mở `edai_dp2_bronze_to_gold` để thấy 4 task với input/output.
-4. Tab **Quality** của `gold/fact_order_items`: danh sách assertions `validate:` và `job:` đều xanh, kèm lịch sử chạy.
-5. Tab **Schema** và **Stats** của `silver/stg_customer_history` (cột SCD2 `valid_from_ts`, `valid_to_ts`, `is_current`).
-6. Một assertion **FAILURE**: chạy validate với version không tồn tại, ví dụ `--zone gold --version gold_missing`. Validate
-   báo lỗi đọc marker và không gửi gì (không có report). Muốn có FAILURE thật, sửa tay một file Silver đã công bố rồi validate
-   lại: check `file đã công bố không bị thay đổi` chuyển sang đỏ trên DataHub.
+Metadata trong ảnh do các task validate gửi lên khi chạy chuỗi DP1 → DP2 → DP3 với `smoke_v1`/`smoke_v3`/`gold_v4`/`feat_v3`.
+
+![Datasets](images/datahub/01_datasets.png)
+*Ảnh 1: Tìm kiếm lọc Type = Datasets, Platform = AWS S3: đủ 28 bảng. Cây Navigate chia theo bucket: `gold` 9 (8 bảng Gold
+và 1 bảng feature), `silver` 7, `bronze` 6, `source-department` 6. Mỗi bảng có tag theo zone và dấu tick xanh (các assertion
+gần nhất đều đạt). Khung Summary hiện số dòng, số cột, mô tả snapshot và số bảng upstream/downstream.*
+
+![Lineage](images/datahub/02_lineage.png)
+*Ảnh 2: Lineage của `gold/feat_customer_orders_90d` mở ngược về nguồn: feature ← `fact_orders`, `dim_customer` (Gold) ←
+`stg_*` (Silver) ← Bronze ← `source-department`. Biểu tượng Airflow giữa hai tầng là task tạo ra bảng (`build_features`,
+`ingest_gold`, `ingest_silver`, `ingest_to_bronze`); biểu tượng bên phải cùng là `validate_features`, task đọc bảng feature.
+Chuỗi đi qua 4 task của 3 DAG khác nhau, nên lineage nối được giữa các DAG chứ không chỉ trong một DAG.*
+
+![Pipeline DP2](images/datahub/03_pipeline_dp2.png)
+*Ảnh 3: Pipeline `edai_dp2_bronze_to_gold` (DAG Airflow, có link "View in Airflow") gồm 4 task: `ingest_silver`,
+`validate_silver`, `ingest_gold`, `validate_gold`.*
+
+![Quality](images/datahub/04_quality.png)
+*Ảnh 4: Quality → Assertions của `gold/fact_order_items`: 16 assertion, đều xanh. Tiền tố `validate:` là kiểm tra của stage
+validate (file đã công bố không bị thay đổi, mọi quality check của job đều passed...); `job:` là quality check của job Spark
+(`fact_items_order_sk_not_null`, `fact_items_line_amount_positive`...).*
+
+![Schema SCD2](images/datahub/05_scd2_schema.png)
+*Ảnh 5: Columns của `silver/stg_customer_history` (14 cột, đọc từ footer Parquet): 3 cột SCD2 `valid_from_ts`, `valid_to_ts`
+(Time) và `is_current` (Boolean), cùng các cột kỹ thuật `_dataset_version`, `_source_file`, `_pipeline_run_id`.*
+
+![Schema feature](images/datahub/06_feat_schema.png)
+*Ảnh 6: Columns của `gold/feat_customer_orders_90d`: `event_timestamp` và `created` (Time) theo quy ước feature store, 5 cột
+`f_customer_*`. Summary: upstream là 1 task và 2 bảng (`fact_orders`, `dim_customer`).*
+
+Chưa chụp assertion **FAILURE**. Muốn có, sửa tay một file Silver đã công bố rồi validate lại: check `file đã công bố không
+bị thay đổi` chuyển sang đỏ trên DataHub. Validate một version không tồn tại (ví dụ `gold_missing`) chỉ báo lỗi đọc marker
+và không gửi gì, vì không có report.
 
 ## Lỗi thường gặp
 

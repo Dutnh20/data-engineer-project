@@ -179,14 +179,17 @@ $c = "docker compose -f compose.yaml -f compose.spark.yaml"
 Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] --driver-memory 1g /opt/app/spark_jobs/export_warehouse.py --gold-version gold_v4 --out /data/warehouse_csv"
 docker compose -f compose.yaml -f compose.warehouse.yaml up -d --wait warehouse
 $w = "docker compose -f compose.yaml -f compose.warehouse.yaml exec -T warehouse psql -v ON_ERROR_STOP=1 -U edai -d edai_dw"
+Invoke-Expression "$w -f /sql/reset.sql"
 Invoke-Expression "$w -f /csv/schema.sql"
 Invoke-Expression "$w -f /sql/load.sql"
 Invoke-Expression "$w -f /sql/queries.sql" | Tee-Object .\output\warehouse_before.txt
 Invoke-Expression "$w -f /sql/indexes.sql"
 Invoke-Expression "$w -f /sql/queries.sql" | Tee-Object .\output\warehouse_after.txt
+Invoke-Expression "$w -f /sql/constraints.sql"
 ```
 
-Chạy lại cả khối là an toàn: `schema.sql` xóa rồi tạo lại bảng (kèm index), nên lần đo "trước index" luôn đúng.
+Chạy lại cả khối là an toàn: `reset.sql` và `schema.sql` xóa rồi tạo lại bảng (kèm index), nên lần đo "trước index" luôn đúng.
+`constraints.sql` chạy sau cùng, thêm khóa chính và khóa ngoại để DBeaver vẽ được quan hệ dim–fact.
 So hai file `warehouse_*.txt`: plan đổi từ `Seq Scan` sang `Index Scan` / `Index Only Scan`, thời gian giảm.
 Xem [docs/data_storage.md](docs/data_storage.md).
 
@@ -203,6 +206,8 @@ docker exec edai-synthetic-airflow-1 airflow dags trigger edai_dp1_ingest_bronze
 Mỗi task `validate_*` gửi schema, lineage và assertions của zone lên DataHub. Mở http://localhost:9002
 (`datahub` / `datahub`). DataHub + Airflow + một task Spark là khoảng 7 GB, vừa sát mức 8 GB: đừng bật thêm Flink,
 warehouse hay chạy test trong lúc này. Xong bước này, dừng lại bằng lệnh ở dòng đầu khối trên.
+Khi DataHub tắt, để trống `EDAI_DATAHUB_GMS=` trong `.env` rồi tạo lại Airflow (hoặc xóa Variable `edai_datahub_gms`
+trên Admin → Variables). Nếu không, các task `validate_*` báo lỗi vì không gửi được lên DataHub, dù dữ liệu vẫn đạt.
 Chi tiết, bằng chứng cần chụp và cách gửi thủ công: [docs/data_governance.md](docs/data_governance.md).
 
 ## Bước 9 (tùy chọn). Bộ dữ liệu lớn và tối ưu Spark
