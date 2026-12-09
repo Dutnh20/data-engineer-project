@@ -1,6 +1,6 @@
 # Tối ưu lưu trữ: Lakehouse và Data Warehouse
 
-Hai thử nghiệm đo trước/sau trên cùng dữ liệu Gold. Mọi bảng số bên dưới để trống cho đến khi bạn chạy và điền số thật (không dùng số mẫu).
+Hai thử nghiệm đo trước/sau trên cùng dữ liệu Gold.
 
 ## A. Lakehouse: compaction và partition
 
@@ -23,15 +23,23 @@ Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submi
 Get-Content .\output\lakehouse\ml_gold_v1\lakehouse_report.json
 ```
 
-| Bố cục | Số file | TB/file | Quét toàn bảng (s) | Lọc 1 tháng (s) |
-|---|---:|---:|---:|---:|
-| small_files | | | | |
-| compacted | | | | |
-| partitioned | | | | |
+Kết quả chạy ngày 09/12/2026 trên `ml_gold_v1` (200.000 đơn, `local[2]`, `--runs 3` lấy lần nhanh nhất, lọc tháng `2025-01`):
 
-Thử trên dữ liệu tổng hợp 80.000 đơn (local, 100 file nhỏ ban đầu): 100 → 1 file (compacted) và 5 file (partitioned), quét toàn bảng nhanh hơn khoảng 2,5 lần
-sau compaction, truy vấn lọc tháng nhanh nhất ở bố cục partition; kết quả cả ba giống hệt nhau. Con số này chỉ chứng minh job hoạt động; hãy dùng số của bạn.
-Lưu ý: với dữ liệu nhỏ, lợi ích đến chủ yếu từ ít file hơn (ít overhead mở file và lập lịch task), và partition chỉ có ích khi truy vấn lọc theo cột partition.
+| Bố cục | Số file | Tổng dung lượng | TB/file | Quét toàn bảng (s) | Lọc 1 tháng (s) |
+|---|---:|---:|---:|---:|---:|
+| small_files | 200 | 17,5 MB | 87 KB | 1,321 | 1,718 |
+| compacted | 1 | 14,2 MB | 14,2 MB | **0,183** | 0,264 |
+| partitioned | 12 | 10,9 MB | 0,91 MB | 0,302 | **0,235** |
+
+Cả ba bố cục cho cùng 200.000 dòng, tổng 8.008.621.030.000; tháng 2025-01 có 17.856 dòng, tổng 714.938.249.000 (`results_identical_across_layouts: true`).
+Báo cáo đầy đủ: `output\lakehouse\ml_gold_v1\lakehouse_report.json`.
+
+- **Compaction** là thay đổi có tác dụng lớn nhất: 200 → 1 file, quét toàn bảng nhanh hơn 7,2 lần (1,321 → 0,183 s) và lọc tháng nhanh hơn 6,5 lần.
+  Ở quy mô này chi phí chủ yếu nằm ở việc mở 200 file và lập lịch 200 task, không phải ở đọc dữ liệu. File ít hơn cũng nén tốt hơn (17,5 → 14,2 MB).
+- **Partition theo tháng** chỉ giúp truy vấn có lọc theo `order_month`: 0,264 → 0,235 s (−11%) so với compacted, vì Spark chỉ đọc 1 trong 12 thư mục.
+  Đổi lại, quét toàn bảng chậm hơn compacted (0,302 so với 0,183 s) vì phải mở 12 file. Dung lượng nhỏ nhất (10,9 MB) vì cột partition không còn lưu
+  trong file và dữ liệu cùng tháng nằm cạnh nhau nên nén tốt hơn.
+- Với 14 MB dữ liệu, chênh lệch giữa compacted và partitioned rất nhỏ; partition pruning sẽ có ý nghĩa hơn ở bộ 100 GB, nơi mỗi tháng là nhiều GB.
 
 ## B. Data warehouse: indexing trên PostgreSQL
 
@@ -67,7 +75,7 @@ và thời gian ghi. Đo dung lượng bằng `SELECT pg_size_pretty(pg_total_re
 
 ## Phạm vi kiểm thử
 
-`lakehouse_compact.py` đã chạy thành công trên dữ liệu tổng hợp ở Spark local.
+`lakehouse_compact.py` đã chạy thật trên `ml_gold_v1` (09/12/2026, bảng ở mục A).
 Phần warehouse đã chạy thật (05/12/2026) với Gold `gold_v3` của bộ `smoke` trên PostgreSQL 16: `export_warehouse.py` xuất 5 bảng
 (dim_customer 2.150, dim_product 1.000, dim_date 31, fact_orders 12.000, fact_order_items 29.980 dòng), `schema.sql` và `load.sql` nạp
 đủ, `queries.sql` chạy trước/sau `indexes.sql`:
