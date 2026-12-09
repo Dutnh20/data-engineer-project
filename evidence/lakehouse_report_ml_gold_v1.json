@@ -1,0 +1,43 @@
+{
+  "source": "s3a://gold/ml_gold_v1/_runs/20261025T172001Z-49455a6b8cd3/tables/fact_orders",
+  "work_root": "s3a://gold/_lakehouse/ml_gold_v1/20261209T152719Z",
+  "month_filter": "2025-01",
+  "runs_per_query": 3,
+  "layouts": {
+    "small_files": {
+      "files": 200,
+      "total_bytes": 17468879,
+      "avg_file_bytes": 87344,
+      "full_scan_seconds": 1.321,
+      "month_filter_seconds": 1.718,
+      "full_rows": 200000,
+      "full_sum": "8008621030000",
+      "month_rows": 17856,
+      "month_sum": "714938249000"
+    },
+    "compacted": {
+      "files": 1,
+      "total_bytes": 14204262,
+      "avg_file_bytes": 14204262,
+      "full_scan_seconds": 0.183,
+      "month_filter_seconds": 0.264,
+      "full_rows": 200000,
+      "full_sum": "8008621030000",
+      "month_rows": 17856,
+      "month_sum": "714938249000"
+    },
+    "partitioned": {
+      "files": 12,
+      "total_bytes": 10929898,
+      "avg_file_bytes": 910824,
+      "full_scan_seconds": 0.302,
+      "month_filter_seconds": 0.235,
+      "full_rows": 200000,
+      "full_sum": "8008621030000",
+      "month_rows": 17856,
+      "month_sum": "714938249000"
+    }
+  },
+  "generated_at": "2026-12-09T15:27:53.693532+00:00",
+  "results_identical_across_layouts": true
+}

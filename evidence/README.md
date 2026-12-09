@@ -9,6 +9,8 @@
 - packaging_checks.json: kiểm tra cú pháp và cấu trúc gói.
 - iceberg_report.json, iceberg_snapshots.txt: novel idea 1 (Iceberg trên MinIO), chạy ngày 09/12/2026 với `ml_gold_v1`, 10/10 kiểm tra đạt.
 - dbt_build.txt: novel idea 2 (dbt trên warehouse PostgreSQL), chạy ngày 09/12/2026 với Gold `gold_v4`, PASS=30.
+- bench_results_ml_gold_v1.jsonl: benchmark Spark 5 mode (baseline, aqe, aqe_skew, broadcast, salting), chạy ngày 09/12/2026 với `ml_gold_v1`, cùng checksum.
+- lakehouse_report_ml_gold_v1.json: compaction/partition 3 bố cục, chạy ngày 09/12/2026 với `ml_gold_v1`, kết quả giống nhau.
 
 Các file run.txt dùng --resume để kiểm tra lại nguồn đã sinh trong lần chạy này.
 Các kiểm thử cũng xác nhận resume tái tạo đúng các file so với lần chạy liên tục.
