@@ -21,5 +21,21 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # Novel idea 2 (docs/novel_ideas.md): ... run --rm dbt build; tài liệu: ... run --rm --service-ports dbt docs serve --host 0.0.0.0 --port 8080
+  dbt:
+    image: ghcr.io/dbt-labs/dbt-postgres:1.9.0
+    profiles: ["dbt"]
+    depends_on:
+      warehouse:
+        condition: service_healthy
+    environment:
+      DBT_PROFILES_DIR: /usr/app/dbt
+      WAREHOUSE_PASSWORD: ${WAREHOUSE_PASSWORD:-local_demo_change_this_2026}
+    working_dir: /usr/app/dbt
+    volumes:
+      - ./dbt:/usr/app/dbt
+    ports:
+      - "127.0.0.1:8089:8080"
+
 volumes:
   warehouse_data:

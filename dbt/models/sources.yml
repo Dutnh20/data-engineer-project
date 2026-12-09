@@ -1,0 +1,60 @@
+version: 2
+
+sources:
+  - name: dw
+    description: Star schema nạp từ Gold (spark_jobs/export_warehouse.py + warehouse_sql/load.sql).
+    schema: public
+    tables:
+      - name: dim_customer
+        description: Dim khách hàng SCD2, mỗi phiên bản một dòng (valid_from_ts, valid_to_ts, is_current).
+        columns:
+          - name: customer_sk
+            data_tests: [unique, not_null]
+          - name: customer_id
+            data_tests: [not_null]
+          - name: segment
+            data_tests:
+              - accepted_values:
+                  values: ["loyal", "standard"]
+      - name: dim_product
+        columns:
+          - name: product_sk
+            data_tests: [unique, not_null]
+      - name: dim_date
+        columns:
+          - name: date_sk
+            data_tests: [unique, not_null]
+      - name: fact_orders
+        description: Một dòng mỗi đơn; customer_sk trỏ phiên bản khách có hiệu lực lúc đặt hàng.
+        columns:
+          - name: order_sk
+            data_tests: [unique, not_null]
+          - name: customer_sk
+            data_tests:
+              - not_null
+              - relationships:
+                  to: source('dw', 'dim_customer')
+                  field: customer_sk
+          - name: date_sk
+            data_tests:
+              - relationships:
+                  to: source('dw', 'dim_date')
+                  field: date_sk
+          - name: status
+            data_tests:
+              - accepted_values:
+                  values: ["completed", "cancelled", "pending"]
+      - name: fact_order_items
+        columns:
+          - name: order_item_sk
+            data_tests: [unique, not_null]
+          - name: order_sk
+            data_tests:
+              - relationships:
+                  to: source('dw', 'fact_orders')
+                  field: order_sk
+          - name: product_sk
+            data_tests:
+              - relationships:
+                  to: source('dw', 'dim_product')
+                  field: product_sk

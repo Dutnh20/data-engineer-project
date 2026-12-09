@@ -1,0 +1,224 @@
+{
+  "gold_version": "ml_gold_v1",
+  "gold_run_id": "20261025T172001Z-49455a6b8cd3",
+  "warehouse": "s3a://gold/_iceberg",
+  "run_id": "20261209T145445Z",
+  "fact_orders": {
+    "table": "lake.gold.fact_orders",
+    "partition_spec": "days(order_ts)",
+    "micro_batches": 10,
+    "day_filter": "2025-01-01",
+    "before_compaction": {
+      "files": 3480,
+      "total_bytes": 34034907,
+      "avg_file_bytes": 9780,
+      "full_scan_seconds": 9.157,
+      "day_filter_seconds": 0.235,
+      "full": {
+        "rows": 200000,
+        "sum": 8008621030000
+      },
+      "day": {
+        "rows": 576,
+        "sum": 23601925000
+      }
+    },
+    "rewrite_data_files": {
+      "rewritten_data_files_count": 3480,
+      "added_data_files_count": 348,
+      "rewritten_bytes_count": 34034907,
+      "failed_data_files_count": 0,
+      "removed_delete_files_count": 0
+    },
+    "after_compaction": {
+      "files": 348,
+      "total_bytes": 17846384,
+      "avg_file_bytes": 51282,
+      "full_scan_seconds": 0.894,
+      "day_filter_seconds": 0.104,
+      "full": {
+        "rows": 200000,
+        "sum": 8008621030000
+      },
+      "day": {
+        "rows": 576,
+        "sum": 23601925000
+      }
+    },
+    "time_travel": {
+      "snapshot_id": 545251770006766992,
+      "rows": 20000,
+      "expected_rows": 20000
+    },
+    "snapshots": [
+      {
+        "committed_at": "2026-12-09 14:55:04.772000",
+        "snapshot_id": 545251770006766992,
+        "operation": "append",
+        "added_records": "20000",
+        "deleted_records": null,
+        "total_records": "20000",
+        "total_data_files": "348"
+      },
+      {
+        "committed_at": "2026-12-09 14:55:09.674000",
+        "snapshot_id": 7691499547047615269,
+        "operation": "append",
+        "added_records": "20000",
+        "deleted_records": null,
+        "total_records": "40000",
+        "total_data_files": "696"
+      },
+      {
+        "committed_at": "2026-12-09 14:55:14.010000",
+        "snapshot_id": 3654772176838227980,
+        "operation": "append",
+        "added_records": "20000",
+        "deleted_records": null,
+        "total_records": "60000",
+        "total_data_files": "1044"
+      },
+      {
+        "committed_at": "2026-12-09 14:55:17.956000",
+        "snapshot_id": 8439519197742320053,
+        "operation": "append",
+        "added_records": "20000",
+        "deleted_records": null,
+        "total_records": "80000",
+        "total_data_files": "1392"
+      },
+      {
+        "committed_at": "2026-12-09 14:55:21.785000",
+        "snapshot_id": 9153134462735683140,
+        "operation": "append",
+        "added_records": "20000",
+        "deleted_records": null,
+        "total_records": "100000",
+        "total_data_files": "1740"
+      },
+      {
+        "committed_at": "2026-12-09 14:55:26.320000",
+        "snapshot_id": 7582976890543043046,
+        "operation": "append",
+        "added_records": "20000",
+        "deleted_records": null,
+        "total_records": "120000",
+        "total_data_files": "2088"
+      },
+      {
+        "committed_at": "2026-12-09 14:55:31.273000",
+        "snapshot_id": 286312520946438787,
+        "operation": "append",
+        "added_records": "20000",
+        "deleted_records": null,
+        "total_records": "140000",
+        "total_data_files": "2436"
+      },
+      {
+        "committed_at": "2026-12-09 14:55:35.563000",
+        "snapshot_id": 2703765570253701597,
+        "operation": "append",
+        "added_records": "20000",
+        "deleted_records": null,
+        "total_records": "160000",
+        "total_data_files": "2784"
+      },
+      {
+        "committed_at": "2026-12-09 14:55:40.251000",
+        "snapshot_id": 4819980744654061567,
+        "operation": "append",
+        "added_records": "20000",
+        "deleted_records": null,
+        "total_records": "180000",
+        "total_data_files": "3132"
+      },
+      {
+        "committed_at": "2026-12-09 14:55:44.126000",
+        "snapshot_id": 4060997937705755650,
+        "operation": "append",
+        "added_records": "20000",
+        "deleted_records": null,
+        "total_records": "200000",
+        "total_data_files": "3480"
+      },
+      {
+        "committed_at": "2026-12-09 14:56:36.895000",
+        "snapshot_id": 4105545996853056807,
+        "operation": "replace",
+        "added_records": "200000",
+        "deleted_records": "200000",
+        "total_records": "200000",
+        "total_data_files": "348"
+      }
+    ]
+  },
+  "dim_customer": {
+    "table": "lake.gold.dim_customer",
+    "changed_customers": 50,
+    "change_ts": "2025-07-29 07:58:30",
+    "rows_before_merge": 21500,
+    "rows_after_merge": 21550,
+    "time_travel": {
+      "snapshot_id": 4141765941556276847,
+      "rows": 21500
+    },
+    "example_customer": {
+      "customer_id": 1,
+      "now": [
+        {
+          "segment": "loyal",
+          "valid_from_ts": "2024-10-12 00:00:00",
+          "valid_to_ts": "2025-07-29 07:58:30",
+          "is_current": false
+        },
+        {
+          "segment": "standard",
+          "valid_from_ts": "2025-07-29 07:58:30",
+          "valid_to_ts": null,
+          "is_current": true
+        }
+      ],
+      "version_as_of_before_merge": [
+        {
+          "segment": "loyal",
+          "valid_from_ts": "2024-10-12 00:00:00",
+          "valid_to_ts": null,
+          "is_current": true
+        }
+      ]
+    },
+    "snapshots": [
+      {
+        "committed_at": "2026-12-09 14:56:41.337000",
+        "snapshot_id": 4141765941556276847,
+        "operation": "append",
+        "added_records": "21500",
+        "deleted_records": null,
+        "total_records": "21500",
+        "total_data_files": "1"
+      },
+      {
+        "committed_at": "2026-12-09 14:56:44.092000",
+        "snapshot_id": 4887849950811479364,
+        "operation": "overwrite",
+        "added_records": "21550",
+        "deleted_records": "21500",
+        "total_records": "21550",
+        "total_data_files": "2"
+      }
+    ]
+  },
+  "checks": {
+    "fact_iceberg_matches_gold_parquet": true,
+    "compaction_keeps_rows_and_sum": true,
+    "compaction_keeps_day_query_result": true,
+    "compaction_reduces_files": true,
+    "time_travel_fact_sees_first_batch_only": true,
+    "merge_is_one_commit": true,
+    "merge_adds_one_version_per_change": true,
+    "one_current_version_per_customer": true,
+    "old_versions_closed_at_change_ts": true,
+    "time_travel_dim_before_merge": true
+  },
+  "passed": true
+}

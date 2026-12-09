@@ -1,0 +1,13 @@
+# Kết nối warehouse trong mạng Docker; mật khẩu lấy từ WAREHOUSE_PASSWORD (.env), không ghi trong file.
+edai_dw:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: warehouse
+      port: 5432
+      user: edai
+      password: "{{ env_var('WAREHOUSE_PASSWORD') }}"
+      dbname: edai_dw
+      schema: analytics
+      threads: 2
