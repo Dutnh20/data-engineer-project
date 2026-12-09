@@ -57,6 +57,8 @@ Local nguồn cần hơn 100GB. Khi upload thêm một bản lên MinIO chạy t
 tổng storage tăng thêm khoảng dung lượng nguồn. Docker image/volumes và dữ liệu
 tạm của validator cũng cần chỗ. Vì vậy cần dự trù hơn 200GB cho cả local + MinIO,
 và thêm dung lượng kiểm tra/xử lý; kiểm tra cả ổ chứa output và vị trí Docker disk.
+Từ 09/12/2026, MinIO lưu dữ liệu ở `output\minio` (bind mount trong `compose.yaml`) thay vì volume trong ổ ảo của Docker Desktop
+(mặc định nằm ở ổ C:), nên bản upload nằm cùng ổ với repo. Volume cũ `edai-synthetic_minio_data` được giữ lại làm bản sao lưu.
 
 `min_free_gb` là ngưỡng dừng trước khi bắt đầu lô, không phải cơ chế bảo đảm lô
 tiếp theo luôn vừa phần trống. Nếu ổ đầy giữa lô, giải phóng chỗ rồi resume.
