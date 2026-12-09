@@ -23,7 +23,9 @@ của image đã build (Airflow chỉ điều phối). Mọi kết nối và bi�
 - Config được kiểm tra theo Param trước khi tạo run: version chỉ gồm `A-Za-z0-9_-`, `source_prefix` dạng `a/b`,
   `feat_window_days`/`feat_snapshots` là số dương. Giá trị sai (có dấu cách, `;`, `..`) bị từ chối ngay ở form Trigger,
   không lọt vào dòng lệnh của container.
-- Giá trị khởi tạo được đặt trong `compose.airflow.yaml` (`AIRFLOW_CONN_EDAI_MINIO`, `AIRFLOW_VAR_EDAI_*`).
+- Giá trị khởi tạo nằm trong `compose.airflow.yaml` (`EDAI_MINIO_CONN`, `EDAI_VARIABLES`). Mỗi lần container khởi động,
+  lệnh `airflow connections add` và `airflow variables import` ghi chúng vào DB của Airflow nên hiện trên Admin UI.
+  Sửa trên UI có hiệu lực ngay, tới lần khởi động lại thì bị ghi đè bằng giá trị trong compose/`.env`.
 - Code DP2/DP3 nằm trong identity của snapshot (`code_sha256`), nên sau khi sửa code phải dùng version mới.
   Mặc định hiện tại: `smoke_v1` (Bronze), `smoke_v3` (Silver), `gold_v4`, `feat_v3`
   (nâng ngày 06/12/2026 khi fingerprint code chuyển sang chuẩn hóa xuống dòng).
@@ -60,12 +62,44 @@ docker exec edai-synthetic-airflow-1 airflow dags trigger edai_dp1_ingest_bronze
 
 Chạy lại cùng tham số là idempotent (`already_published`). Nếu đổi quy tắc/code của một zone, dùng version mới cho zone đó.
 
-## Bằng chứng cần chụp
+## Ảnh minh chứng (chạy ngày 08/12/2026, Airflow 2.10.5)
 
-- Trang DAGs có 3 pipeline (và DP4), mỗi DAG một ảnh Graph View xanh, và trang Browse → DAG Runs cho thấy
-  DP2/DP3 do `trigger_dp2`/`trigger_dp3` kích hoạt.
-- Admin → Connections (`edai_minio`) và Admin → Variables: chứng minh không ghi cứng.
-- Log các task `validate_*` (mỗi dòng check `ok: true`) và file `output\validation\validation_*.json`.
+![Trang DAGs](images/airflow/01_dags.png)
+*Ảnh 1: Trang DAGs có 3 pipeline của rubric (DP1, DP2, DP3) và DP4 stream; lần chạy gần nhất đều thành công.
+Các vòng đỏ ở cột Runs là những lần chạy ngày 07–08/12 khi Variable `edai_datahub_gms` vẫn trỏ tới DataHub đã tắt:
+dữ liệu vẫn kiểm tra đạt, chỉ bước gửi lên DataHub lỗi (cách tránh: [BAT_DAU_O_DAY.md](../BAT_DAU_O_DAY.md), bước 8).
+Hai banner vàng là cảnh báo của Airflow vì lab chạy một container với SQLite và SequentialExecutor, không dùng cho production.*
+
+![Graph DP1](images/airflow/02_dp1_graph.png)
+*Ảnh 2: DP1 Nguồn → Bronze. `ingest_to_bronze` (DockerOperator, image generator) chép Parquet từ bucket `source-department`
+sang Bronze và kiểm tra SHA256, schema, số dòng; `validate_bronze` (image Spark) đọc lại marker và báo cáo của Bronze;
+`should_trigger_dp2` (ShortCircuitOperator) chỉ đi tiếp khi `run_next = "true"`; `trigger_dp2` (TriggerDagRunOperator)
+kích hoạt DP2 và truyền các version đã dùng.*
+
+![Graph DP2](images/airflow/03_dp2_graph.png)
+*Ảnh 3: DP2 Bronze → Silver → Gold, mỗi zone có cặp ingest + validate. `ingest_silver` (Spark) chuẩn hóa, khử trùng,
+dựng lịch sử SCD2; `validate_silver` kiểm tra file đã công bố và các quality check; `ingest_gold` dựng `dim_`/`fact_`/`agg_`
+với quality gate FK; `validate_gold` kiểm tra Gold; cuối cùng kích hoạt DP3.*
+
+![Graph DP3](images/airflow/04_dp3_graph.png)
+*Ảnh 4: DP3 Gold → bảng feature. `build_features` (Spark) tạo `feat_customer_orders_90d` có `event_timestamp` và `created`;
+`validate_features` kiểm tra các check của job và cột bắt buộc.*
+
+![DAG Runs](images/airflow/05_dag_runs.png)
+*Ảnh 5: Browse → DAG Runs. Hai chuỗi chạy (15:15 và 15:35): chỉ Trigger DP1, DP2 và DP3 tự chạy nối tiếp trong vòng một phút.
+Cột Conf cho thấy `trigger_dp2`/`trigger_dp3` truyền đúng các version (`smoke_v1`, `smoke_v3`, `gold_v4`, `feat_v3`)
+nên cả chuỗi chạy trên cùng một bộ dữ liệu.*
+
+![Connections](images/airflow/06_connections.png)
+*Ảnh 6: Admin → Connections. Mọi task đọc thông tin MinIO từ Connection `edai_minio`, không ghi cứng trong DAG.*
+
+![Variables](images/airflow/07_variables.png)
+*Ảnh 7: Admin → Variables. Version dữ liệu, prefix nguồn, Kafka... dùng chung cho cả 4 DAG; mỗi lần Trigger có thể ghi đè bằng config.*
+
+![Log validate_gold](images/airflow/08_validate.png)
+*Ảnh 8: Log task `validate_gold` (Logs của task instance). Mỗi check in ra `"ok": true` kèm chi tiết, ví dụ file đã công bố
+không bị thay đổi (18/18 object) và `dim_customer` (SCD2) có 2.150 dòng so với 1.938 khách trong `agg_customer_ltv`.
+Báo cáo đầy đủ của mỗi lần validate được lưu ở `output\validation\validation_<zone>_<version>.json`.*
 
 ## Lỗi thường gặp
 
@@ -95,4 +129,5 @@ docker cp tests_airflow/test_dags.py edai-synthetic-airflow-1:/tmp/test_dags.py
 docker exec edai-synthetic-airflow-1 python /tmp/test_dags.py
 ```
 
-Chuỗi DP1 → DP2 → DP3 đã được chạy thật trên Airflow 2.10.5 (Docker Desktop) với `smoke_v1`/`smoke_v2`/`gold_v3`/`feat_v2`.
+Chuỗi DP1 → DP2 → DP3 đã được chạy thật trên Airflow 2.10.5 (Docker Desktop) với `smoke_v1`/`smoke_v3`/`gold_v4`/`feat_v3`,
+lần gần nhất ngày 08/12/2026 (ảnh 2–5).

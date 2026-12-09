@@ -57,7 +57,7 @@ docker compose -f compose.yaml -f compose.flink.yaml exec jobmanager ./bin/sql-c
 docker compose -f compose.yaml -f compose.flink.yaml exec jobmanager ./bin/sql-client.sh -f /opt/flink/jobs/02_optimized.sql
 ```
 
-Mở http://localhost:8082 (Flink UI): tab **Completed Jobs**, bấm job → **Watermarks**, **Task Metrics** và **Checkpoints**.
+Mở http://localhost:8082 (Flink UI): tab **Completed Jobs**, bấm job để xem sơ đồ operator, bấm nút nguồn → **Detail** để xem biểu thức watermark.
 Chờ các job `FINISHED` (TaskManager có 2 slot, job thứ ba trở đi xếp hàng) rồi so sánh với Kafka:
 
 ```powershell
@@ -69,7 +69,7 @@ Không có Kafka thì dùng `--report <stream_report.json của DP4>` (không c�
 
 Nếu đã chạy `produce --fresh-topics`, DP4 phải dùng `stream_version` mới (checkpoint cũ trỏ tới offset của topic đã xóa).
 
-## Kết quả đo (05/12/2026, dữ liệu `smoke`, 1 lần replay)
+## Kết quả đo (05/12 và 09/12/2026, dữ liệu `smoke`, 1 lần replay)
 
 Kafka: 14.042 click (1.530 click mobile trễ 300–600 s theo kế hoạch), 2.302 callback = 2.268 callback duy nhất + 34 bản gửi lại.
 
@@ -79,17 +79,48 @@ Kafka: 14.042 click (1.530 click mobile trễ 300–600 s theo kế hoạch), 2.
 | Callback được đếm / duy nhất | 2.302 / 2.268 (**thừa 34** bản trùng) | 2.268 / 2.268 | 2.268 | 2.268 |
 | Tổng tiền callback | 92.085.506.000 (**thừa 1.020.503.000**) | 91.065.003.000 (đúng) | đúng | không tính |
 | Số cửa sổ click / callback | 46 / 21 | 46 / 21 | 46 / 21 | 46 / 21 |
-| Thời gian job (Flink UI) | 3,8 s | 0,9 s | 0,7 s | 0,8 s |
+| Thời gian job (Flink UI) | 4,3 s | 1,3 s | 0,7 s | 0,8 s |
 
 Không phải mọi event muộn đều bị baseline bỏ: event muộn chỉ mất khi cửa sổ của nó đã đóng (watermark đã vượt `window_end`).
 DP4 Spark trên cùng dữ liệu (`stream_v2`) cho kết quả khớp: 14.042 click và 2.268 callback sạch, 0 trùng, 0 bị bỏ.
 Thời gian job rất ngắn vì dữ liệu nhỏ; baseline chậm hơn chủ yếu do là job đầu tiên (khởi động JVM/connector).
+Baseline và 02 chạy lại ngày 09/12/2026 cho đúng các số đếm trên (thời gian lấy từ lần này); 02b, 02c là số của ngày 05/12.
 
-## Bằng chứng cần chụp (đính vào tài liệu này)
+## Ảnh minh chứng (chạy ngày 09/12/2026, Flink 1.20.1)
 
-1. Flink UI của job baseline và tối ưu: sơ đồ operator, tab Watermarks, Checkpoints (hoàn tất).
-2. `output\flink_summary.json` (bảng trên).
-3. Một cửa sổ cụ thể: tệp CSV baseline so với optimized cho cùng `window_start`.
+Job bộ smoke xong trong vài giây, trước checkpoint đầu tiên (5 s), nên tab Watermarks và Checkpoints của Flink UI không có số liệu.
+Watermark được chứng minh bằng biểu thức trong Detail của nút nguồn (ảnh 4, 5) và bằng kết quả từng cửa sổ (ảnh 6, 7).
+
+![Completed Jobs](images/flink/01_completed_jobs.png)
+*Ảnh 1: Hai job đã `FINISHED` trên cùng một lần replay Kafka: baseline (4 task, 4,3 s) và tối ưu (6 task, 1,3 s).
+Mỗi job ghi cả `click_windows_out` và `callback_windows_out`.*
+
+![Sơ đồ baseline](images/flink/02_baseline_graph.png)
+*Ảnh 2: Sơ đồ operator của baseline: nguồn Kafka → `LocalWindowAggregate` → `GlobalWindowAggregate` → sink, không có bước loại trùng.*
+
+![Sơ đồ tối ưu](images/flink/03_optimized_graph.png)
+*Ảnh 3: Sơ đồ của bản tối ưu có thêm nút `Deduplicate` (giữ bản đầu theo `event_id`, sắp theo event time) trước
+`GroupWindowAggregate` (cửa sổ `TUMBLE` 5 phút).*
+
+![Watermark baseline](images/flink/04_source_baseline.png)
+*Ảnh 4: Detail nút nguồn của baseline: `watermark=[TO_TIMESTAMP(...)]`, tức watermark bằng đúng event time, không cho trễ.*
+
+![Watermark tối ưu](images/flink/05_source_optimized.png)
+*Ảnh 5: Detail nút nguồn của bản tối ưu: `watermark=[-(TO_TIMESTAMP(...), 900000:INTERVAL MINUTE)]`, tức `ts - 15 phút`.*
+
+![Callback: baseline so với tối ưu](images/flink/06_diff_callbacks.png)
+*Ảnh 6: So sánh file kết quả callback của hai job trong VS Code (dòng đỏ: baseline, dòng xanh: tối ưu). Cửa sổ 00:00–00:05,
+`SUCCESS`: baseline đếm 222 callback, tổng 9.256.852.000; bản tối ưu đếm 218, tổng 9.116.982.000. Bốn callback gửi lại
+bị baseline cộng thêm.*
+
+![Click: baseline so với tối ưu](images/flink/07_diff_clicks.png)
+*Ảnh 7: So sánh file kết quả click (dòng đỏ: baseline, dòng xanh: tối ưu). Cửa sổ 23:55–00:00: baseline đếm `mobile`/`view` 207
+và `cart` 51; bản tối ưu đếm 210 và 53. Chỉ dòng `mobile` lệch, dòng `desktop` giống nhau: phần chênh là event mobile đến muộn
+bị baseline bỏ vì cửa sổ đã đóng.*
+
+![flink_summary.json](images/flink/08_summary.png)
+*Ảnh 8: `output\flink_summary.json` so hai job với Kafka (nguồn sự thật): baseline mất 417 click và thừa 34 callback
+(thừa 1.020.503.000 tiền); bản tối ưu khớp 14.042 click và 2.268 callback.*
 
 ## Phạm vi kiểm thử
 

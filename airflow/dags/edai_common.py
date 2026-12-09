@@ -1,8 +1,8 @@
 """Cấu hình dùng chung cho các DAG EDAI.
 
 Mọi kết nối và biến nằm trong Airflow, không ghi cứng trong DAG:
-- Connection `edai_minio`  : endpoint, access key, secret key của MinIO (đặt qua AIRFLOW_CONN_EDAI_MINIO).
-- Variables `edai_*`       : phiên bản dữ liệu, prefix nguồn, Kafka... (đặt qua AIRFLOW_VAR_EDAI_* hoặc UI Admin > Variables).
+- Connection `edai_minio`  : endpoint, access key, secret key của MinIO (nạp từ EDAI_MINIO_CONN lúc khởi động).
+- Variables `edai_*`       : phiên bản dữ liệu, prefix nguồn, Kafka... (nạp từ EDAI_VARIABLES lúc khởi động, sửa được ở Admin > Variables).
 
 Thứ tự ưu tiên của mỗi tham số: config lúc Trigger (đã kiểm tra theo Param) > Variable `edai_<tên>` > mặc định.
 Các hàm dưới đây trả về chuỗi Jinja để Airflow dựng giá trị lúc chạy (không đọc DB lúc parse DAG).
