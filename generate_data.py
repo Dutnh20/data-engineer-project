@@ -13,6 +13,7 @@ import sys
 
 
 def main():
+    """Chạy lần lượt sinh dữ liệu, kiểm tra và lập lịch sự kiện stream theo config."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path,
                         default=Path(__file__).parent / "configs/smoke.json")

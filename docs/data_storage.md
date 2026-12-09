@@ -63,29 +63,24 @@ Invoke-Expression "$w -f /sql/queries.sql" | Tee-Object .\output\warehouse_after
 
 Trong mỗi file kết quả, lấy dòng `Execution Time` và dạng node đầu của plan (`Seq Scan` hay `Index Scan`/`Index Only Scan`/`Bitmap Heap Scan`).
 
+Kết quả chạy ngày 05/12/2026 với Gold `gold_v3` của bộ `smoke` trên PostgreSQL 16 (dim_customer 2.150, dim_product 1.000, dim_date 31,
+fact_orders 12.000, fact_order_items 29.980 dòng):
+
 | Truy vấn | Index dùng | Trước: plan / ms | Sau: plan / ms |
 |---|---|---|---|
-| Q1 tra cứu `order_id` | `ix_fact_orders_order_id` | | |
-| Q2 doanh thu theo thành phố | `ix_fact_orders_status_ts` (covering) | | |
-| Q3 đơn của một khách | `ix_dim_customer_customer_id`, `ix_fact_orders_customer_sk` | | |
-| Q4 dòng hàng của sản phẩm | `ix_fact_items_product_id` (covering) | | |
+| Q1 tra cứu `order_id` | `ix_fact_orders_order_id` | Seq Scan / 6,0 | Index Scan / 2,6 |
+| Q2 doanh thu theo thành phố | `ix_fact_orders_status_ts` (covering) | Seq Scan / 1,9 | Index Only Scan / 0,19 |
+| Q3 đơn của một khách | `ix_dim_customer_customer_id`, `ix_fact_orders_customer_sk` | Seq Scan / 3,8 | Index Scan + Bitmap Index Scan / 0,32 |
+| Q4 dòng hàng của sản phẩm | `ix_fact_items_product_id` (covering) | Seq Scan / 16,7 | Index Only Scan / 4,2 |
 
-Cần nêu rõ trong báo cáo: index tăng tốc truy vấn chọn lọc cao (Q1, Q3), còn truy vấn quét phần lớn bảng không hưởng lợi và index tốn thêm dung lượng
-và thời gian ghi. Đo dung lượng bằng `SELECT pg_size_pretty(pg_total_relation_size('fact_orders'))` trước và sau.
+Bộ smoke nhỏ nên số tuyệt đối chỉ chứng minh planner chuyển sang dùng index; mức tăng tốc trên bộ lớn sẽ khác. Q2 lấy khoảng thời gian
+bằng 2% độ dài dữ liệu (trước đây cố định "ngày 30–37" nên rỗng với bộ smoke chỉ dài 3 giờ 20 phút).
+Index có lợi rõ nhất ở truy vấn chọn lọc cao (Q1, Q3) và ở index covering (Q2, Q4) vì không phải đọc bảng; truy vấn quét phần lớn bảng
+không hưởng lợi, và mỗi index tốn thêm dung lượng và thời gian ghi (đo bằng `SELECT pg_size_pretty(pg_total_relation_size('fact_orders'))`
+trước và sau).
 
 ## Phạm vi kiểm thử
 
-`lakehouse_compact.py` đã chạy thật trên `ml_gold_v1` (09/12/2026, bảng ở mục A).
-Phần warehouse đã chạy thật (05/12/2026) với Gold `gold_v3` của bộ `smoke` trên PostgreSQL 16: `export_warehouse.py` xuất 5 bảng
-(dim_customer 2.150, dim_product 1.000, dim_date 31, fact_orders 12.000, fact_order_items 29.980 dòng), `schema.sql` và `load.sql` nạp
-đủ, `queries.sql` chạy trước/sau `indexes.sql`:
-
-| Truy vấn | Trước (Seq Scan) | Sau | Plan sau |
-|---|---|---|---|
-| Q1 | 6,0 ms | 2,6 ms | Index Scan `ix_fact_orders_order_id` |
-| Q2 | 1,9 ms | 0,19 ms | Index Only Scan `ix_fact_orders_status_ts` |
-| Q3 | 3,8 ms | 0,32 ms | Index Scan + Bitmap Index Scan |
-| Q4 | 16,7 ms | 4,2 ms | Index Only Scan `ix_fact_items_product_id` |
-
-Bộ smoke nhỏ nên số tuyệt đối chỉ để kiểm tra; số cho báo cáo nên đo trên `ml_history`. Q2 lấy khoảng thời gian bằng 2% độ dài dữ liệu
-(trước đây cố định "ngày 30–37" nên rỗng với bộ smoke chỉ dài 3 giờ 20 phút).
+- `lakehouse_compact.py`: chạy thật trên `ml_gold_v1` ngày 09/12/2026 (mục A).
+- Warehouse: chạy thật trên bộ `smoke` ngày 05/12/2026 (mục B); `export_warehouse.py`, `schema.sql`, `load.sql` nạp đủ 5 bảng.
+  Chưa đo lại trên `ml_history`.
