@@ -25,7 +25,8 @@ services:
       - "127.0.0.1:9010:9000"
       - "127.0.0.1:9011:9001"
     volumes:
-      - minio_data:/data
+      # Bind mount ra thư mục repo (ổ D:) thay vì volume trong ổ ảo Docker Desktop (ổ C:), để đủ chỗ cho bộ 100 GB.
+      - ./output/minio:/data
     restart: unless-stopped
 
   kafka-init:
@@ -82,5 +83,4 @@ services:
   # của overlay, khiến Master/Worker nhận tham số thừa và không khởi động.
 
 volumes:
-  minio_data:
   kafka_data:

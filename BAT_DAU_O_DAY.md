@@ -258,7 +258,7 @@ docker ps --format "{{.Names}}" | Where-Object { $_ -like "edai-*" } | ForEach-O
 docker compose up -d --wait minio kafka                                                                   # chạy lại
 ```
 
-- Không dùng `docker compose down -v`: lệnh này xóa volume MinIO, Kafka và PostgreSQL.
+- Không dùng `docker compose down -v`: lệnh này xóa volume Kafka và PostgreSQL. Dữ liệu MinIO nằm ở `output\minio`; đừng xóa thư mục này.
 - Sinh dữ liệu bị dừng giữa chừng: chạy lại đúng lệnh, thêm `--resume`. Đổi seed hoặc config thì dùng thư mục output mới.
 - Xem container đang chạy: `docker ps --format "table {{.Names}}\t{{.Status}}"`.
 

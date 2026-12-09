@@ -116,7 +116,7 @@ Báo cáo đầy đủ của mỗi lần validate được lưu ở `output\vali
 | Form Trigger báo `does not match` | Giá trị config sai mẫu (xem phần Variables) |
 | `identity ... differs` / version đã tồn tại | Code hoặc input đổi so với snapshot cũ: dùng version mới |
 
-Không dùng `docker compose down -v` (xóa volume MinIO). Task lỗi giữ lại container để đọc log.
+Không dùng `docker compose down -v` (xóa volume Kafka và PostgreSQL). Task lỗi giữ lại container để đọc log.
 
 ## Phạm vi kiểm thử
 
