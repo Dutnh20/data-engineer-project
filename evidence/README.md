@@ -7,6 +7,8 @@
 - stream_plan_report.json: lịch sự kiện cho 2.000 đơn đầu của smoke; chưa gửi Kafka.
 - ml_history_run.txt, ml_history_manifest.json, ml_history_validation.json: bộ 200.000 đơn.
 - packaging_checks.json: kiểm tra cú pháp và cấu trúc gói.
+- iceberg_report.json, iceberg_snapshots.txt: novel idea 1 (Iceberg trên MinIO), chạy ngày 09/12/2026 với `ml_gold_v1`, 10/10 kiểm tra đạt.
+- dbt_build.txt: novel idea 2 (dbt trên warehouse PostgreSQL), chạy ngày 09/12/2026 với Gold `gold_v4`, PASS=30.
 
 Các file run.txt dùng --resume để kiểm tra lại nguồn đã sinh trong lần chạy này.
 Các kiểm thử cũng xác nhận resume tái tạo đúng các file so với lần chạy liên tục.

@@ -14,6 +14,7 @@ Job `spark_jobs/lakehouse_compact.py` dựng ba bố cục của `fact_orders` (
 
 Với mỗi bố cục job in số file, kích thước trung bình, thời gian truy vấn quét toàn bảng và truy vấn lọc theo một tháng (tháng có nhiều đơn nhất, đặt bằng `--month`).
 Job kiểm tra kết quả của ba bố cục **giống hệt nhau** (số dòng, tổng tiền); nếu khác thì thoát lỗi. Z-order không có trong Parquet thuần (cần Delta/Iceberg), nên không dùng.
+Bản dùng bảng Iceberg (compaction + z-order, MERGE INTO, time travel) và dbt trên warehouse: [novel_ideas.md](novel_ideas.md).
 
 ```powershell
 $c = "docker compose -f compose.yaml -f compose.spark.yaml"

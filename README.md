@@ -315,6 +315,7 @@ Kafka/MinIO đang hoạt động hoặc dữ liệu đã đạt 100GB.
 - [Flink: late arrival, khử trùng, window](docs/pipeline_07_flink.md)
 - [Data governance: DataHub lineage và assertions](docs/data_governance.md)
 - [Tối ưu lưu trữ: lakehouse và warehouse](docs/data_storage.md)
+- [Novel ideas: Apache Iceberg và dbt](docs/novel_ideas.md)
 - [Tài liệu kỹ thuật tham khảo](docs/sources.md)
 
 ## Lưu ý phiên bản 1.1

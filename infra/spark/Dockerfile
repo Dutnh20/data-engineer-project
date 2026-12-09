@@ -6,6 +6,9 @@ COPY infra/spark/requirements.lock /tmp/spark-requirements.lock
 RUN python3 -m pip install --no-cache-dir -r /tmp/spark-requirements.lock
 COPY infra/spark/fetch_jars.py /tmp/fetch_jars.py
 RUN python3 /tmp/fetch_jars.py --directory /opt/spark/jars
+# Iceberg runtime cho docs/novel_ideas.md. Layer riêng để không tải lại jar S3A; SHA-1 khớp .sha1 trên Maven Central (09/12/2026).
+ADD --checksum=sha256:8dd8c90e54ed1a20f2461309d047a255ee56382eb7c0a46162b27a4936fd86dc --chmod=644 \
+    https://repo.maven.apache.org/maven2/org/apache/iceberg/iceberg-spark-runtime-3.5_2.12/1.12.0/iceberg-spark-runtime-3.5_2.12-1.12.0.jar /opt/spark/jars/
 RUN mkdir -p /opt/app /opt/spark/events /opt/spark/work /data \
     && chown -R spark:root /opt/app /opt/spark/events /opt/spark/work /data
 

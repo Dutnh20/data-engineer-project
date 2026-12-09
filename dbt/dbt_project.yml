@@ -1,0 +1,17 @@
+# Novel idea 2 (docs/novel_ideas.md): dbt dựng mart trên warehouse PostgreSQL, kèm test dữ liệu và tài liệu lineage.
+# Chạy: docker compose -f compose.yaml -f compose.warehouse.yaml run --rm dbt build
+name: edai_dw
+version: "1.0.0"
+config-version: 2
+profile: edai_dw
+
+model-paths: ["models"]
+test-paths: ["tests"]
+clean-targets: ["target"]
+
+models:
+  edai_dw:
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table
