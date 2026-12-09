@@ -1,5 +1,23 @@
 # Phạm vi xác minh của bản bàn giao
 
+## Đã chạy thật trên Docker Desktop (Windows), 05–09/12/2026
+
+| Phần | Đã chạy | Tài liệu |
+|---|---|---|
+| Docker multi-stage | Build image baseline và tối ưu, đo kích thước (−70,56%) | [docker_optimization.md](docker_optimization.md) |
+| Generator → MinIO (Silo) | Bộ `smoke` và `ml_history` sinh, validate, upload | [pipeline_01_bronze.md](pipeline_01_bronze.md) |
+| Airflow DP1 → DP2 → DP3 | Chuỗi 3 DAG chạy thành công, có validate từng zone | [pipeline_04_airflow.md](pipeline_04_airflow.md) |
+| Kafka + DP4 Spark Streaming | Replay sự kiện, DP4 khử trùng callback, `passed: true` | [pipeline_05_stream.md](pipeline_05_stream.md) |
+| Flink | Baseline và bản tối ưu, đối chiếu với Kafka | [pipeline_07_flink.md](pipeline_07_flink.md) |
+| Spark benchmark skew | 5 mode trên `ml_gold_v1`, cùng checksum | [spark_optimization.md](spark_optimization.md) |
+| Lakehouse, warehouse | Compaction/partition trên `ml_gold_v1`; index PostgreSQL trên bộ `smoke` | [data_storage.md](data_storage.md) |
+| DataHub | Dataset, lineage DP1–DP3, assertions từ task validate | [data_governance.md](data_governance.md) |
+| Novel ideas | Iceberg trên MinIO (10/10 kiểm tra), dbt trên PostgreSQL (PASS=30) | [novel_ideas.md](novel_ideas.md) |
+
+Còn lại: sinh xong và validate bộ 100 GB (đang chạy với `--resume`), đo warehouse trên bộ lớn, ảnh assertion FAILURE trên DataHub.
+Các mục bên dưới là ghi chú của bản bàn giao ngày 21/10/2026, giữ lại để biết lịch sử; phần "Chưa thực thi" của ngày đó đã được
+thay bằng bảng trên.
+
 ## Đã thực thi — phiên bản 1.1.0, ngày 21/10/2026
 
 - Python 3.12.14 trên môi trường Linux; dependency theo requirements.lock.
@@ -23,7 +41,7 @@ Các kết quả cụ thể nằm trong thư mục evidence của gói mã ngu�
 được khai báo trong requirements.lock để DuckDB đọc timestamp có múi giờ.
 Các script cuối đã chạy thành công sau khi cài đầy đủ dependency này.
 
-## Chưa thực thi trong môi trường bàn giao
+## Chưa thực thi trong môi trường bàn giao (ngày 21/10/2026; đã chạy sau đó, xem bảng đầu file)
 
 - Sinh đủ 100GB. Bản full có code và cấu hình target; người chạy phải sinh và
   xác nhận bằng physical_source_bytes trên dữ liệu thật của mình.

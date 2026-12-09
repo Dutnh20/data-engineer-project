@@ -9,10 +9,12 @@ from pathlib import Path
 
 
 def pct(x):
+    """Định dạng tỷ lệ 0..1 thành phần trăm hai chữ số thập phân."""
     return f"{100 * x:.2f}%"
 
 
 def schema_table(fields):
+    """Các dòng bảng Markdown (tên, kiểu, nullable) từ danh sách field trong manifest."""
     return "\n".join(f"| `{f['name']}` | {f['type']} | {'có' if f['nullable'] else 'không'} |" for f in fields)
 
 
@@ -25,6 +27,7 @@ def read_json(path):
 
 
 def main():
+    """Đọc manifest/validation của một lần sinh rồi ghi file Markdown đặc tính dữ liệu (mặc định docs/data_characteristics.md)."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", required=True, help="Thư mục chứa manifest.json và validation.json")
     parser.add_argument("--config", help="Config đã dùng (lấy tham số late/duplicate của stream)")

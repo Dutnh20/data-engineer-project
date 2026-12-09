@@ -19,6 +19,7 @@ sys.path.insert(0, ".")
 
 
 def main():
+    """Đọc thư mục payments theo ba cách (default, mergeSchema, explicit) và in báo cáo JSON so sánh."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--payments-dir", required=True, help="Thư mục chứa các file Parquet payments (v1 và v2 trộn)")
     args = parser.parse_args()

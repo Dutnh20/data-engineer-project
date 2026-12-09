@@ -59,6 +59,7 @@ def file_stats(path):
 def time_query(spark, path, month_filter, runs):
     """Thời gian tốt nhất (giây) cho truy vấn quét toàn bảng và truy vấn lọc theo tháng."""
     def best(build):
+        """Chạy truy vấn `runs` lần; trả về thời gian nhanh nhất và kết quả."""
         durations = []
         for _ in range(runs):
             t0 = time.perf_counter()
@@ -68,6 +69,7 @@ def time_query(spark, path, month_filter, runs):
     full_s, full = best(lambda: spark.read.parquet(path).agg(F.count("*").alias("n"), F.sum("total_amount").alias("s")))
 
     def filtered():
+        """Đếm dòng và tổng tiền của một tháng; thêm điều kiện order_month để Spark bỏ partition khác."""
         df = spark.read.parquet(path)
         start, end = month_filter
         cond = (F.col("order_ts") >= start) & (F.col("order_ts") < end)

@@ -150,6 +150,7 @@ def summarize(truth, flink_out):
 
 
 def main():
+    """Đối chiếu CSV của từng job Flink với Kafka (hoặc báo cáo DP4), ghi báo cáo JSON và in ra màn hình."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--bootstrap", help="Kafka bootstrap, ví dụ kafka:9092 (trong network compose)")

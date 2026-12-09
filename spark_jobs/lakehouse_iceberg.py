@@ -94,10 +94,12 @@ def fact_orders_demo(spark, source_path, batches, runs, checks):
     lo = datetime(day.year, day.month, day.day)
 
     def day_query():
+        """Số dòng và tổng tiền của một ngày trên bảng Iceberg."""
         # Lọc trực tiếp trên order_ts: Iceberg tự bỏ các partition ngày khác (hidden partitioning, không cần cột order_date).
         return totals(spark.table(fact).filter((F.col("order_ts") >= F.lit(lo)) & (F.col("order_ts") < F.lit(lo + timedelta(days=1)))))
 
     def measure():
+        """Số file, kích thước và thời gian quét toàn bảng / lọc một ngày của fact_orders lúc gọi."""
         full_s, full = best_time(lambda: totals(spark.table(fact)), runs)
         day_s, day_result = best_time(day_query, runs)
         return {**file_stats(spark, fact), "full_scan_seconds": full_s, "day_filter_seconds": day_s,
@@ -165,6 +167,7 @@ def dim_customer_demo(spark, source_path, n_changes, run_id, checks):
     travel = spark.sql(f"SELECT COUNT(*) n FROM {dim} VERSION AS OF {snap_before}").first()["n"]
 
     def versions(df):
+        """Các phiên bản SCD2 của khách đầu tiên bị đổi segment, theo thứ tự thời gian."""
         return [r.asDict() for r in df.filter(F.col("customer_id") == changed[0]).orderBy("valid_from_ts")
                 .select("segment", "valid_from_ts", "valid_to_ts", "is_current").collect()]
 

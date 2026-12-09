@@ -1,13 +1,14 @@
 # Plan / Roadmap dự án EDAI (cả 3 sheet rubric)
 
-Cập nhật: 05/12/2026. Rubric gốc: [rubric_raw.txt](rubric_raw.txt).
+Cập nhật: 09/12/2026. Rubric gốc: [rubric_raw.txt](rubric_raw.txt).
 
 ## Bối cảnh
 
 Repo `data-engineer-project` là đồ án EDAI K11 – DE, domain thương mại điện tử (điện tử/thời trang/gia dụng, dữ liệu tự sinh bằng Python).
-Sau 2 commit ("first commit", "Cập nhật chức năng lai"), code đã phủ gần hết sheet **edai-1 (mini-coursework)**, nhưng:
-- Hầu hết phần tích hợp **chưa chạy thật** (không có Docker khi soạn): chưa có 100GB, ảnh Spark UI/Flink UI/Airflow, số đo image, EXPLAIN ANALYZE.
-- **Chưa có**: DataHub (12đ), Novel ideas (20đ), ảnh ERD từng zone.
+Đến 09/12/2026, sheet **edai-1 (mini-coursework)** đã có code và đã chạy thật trên Docker Desktop (Windows) cho mọi hạng mục, kèm ảnh
+minh chứng trong từng doc ([validation_status.md](validation_status.md)). Còn:
+- Bộ **100GB** đang sinh (`--resume`); sau đó validate, upload và cập nhật `data_characteristics.md`.
+- Một số ảnh phụ (xem cột "Việc còn lại").
 - Sheet **final coursework** và **edai-2** chưa bắt đầu.
 
 Mục tiêu của file này: một roadmap duy nhất cho cả dự án; biết rõ cái gì đã xong, cái gì còn thiếu, làm theo thứ tự nào, và bằng chứng nào cần nộp.
@@ -22,7 +23,7 @@ Ký hiệu trạng thái: ✅ có code + test · 🟡 có code, thiếu chạy t
 
 | Hạng mục rubric | Điểm | Code hiện có | TT | Việc còn lại |
 |---|---|---|---|---|
-| Docker + multistage | 5 | `Dockerfile`, `Dockerfile.baseline`, `infra/*/Dockerfile`, [`docs/docker_optimization.md`](docker_optimization.md) |✅  | Build cả 2 image, ghi `evidence/image_sizes.csv`, dán số vào doc, thêm cả image Spark/Airflow nếu có tối ưu |
+| Docker + multistage | 5 | `Dockerfile`, `Dockerfile.baseline`, `infra/*/Dockerfile`, [`docs/docker_optimization.md`](docker_optimization.md) |✅  | Xong 08/12: baseline 1,73 GiB → tối ưu 509 MiB (−70,56%), `evidence/image_sizes.csv` và ảnh trong doc |
 | Generator: skew, schema evo, dup 2%, lưu MinIO | 8 | `edai_generator/*`, `configs/full_100gb.json`, `storage.py` | ✅ | Chạy **100GB thật**, validate, upload MinIO; chạy `scripts/make_data_characteristics.py` → cập nhật [`docs/data_characteristics.md`](data_characteristics.md) bằng số thật; ảnh MinIO |
 | Generator: late arrival, dup 1,5% | 4 | `streaming.py` | ✅ | `produce` vào Kafka thật, lưu `delivery_report.json`, ảnh consumer/Kafka UI |
 | Spark baseline + skew | 5 | `spark_jobs/bench_offline.py`, [`docs/spark_optimization.md`](spark_optimization.md) | ✅ | Số đo xong 09/12 trên `ml_gold_v1` (baseline 6,57 s → broadcast 1,18 s, cùng checksum). 6 ảnh Spark UI trong doc (stage skew, AQE coalesce, plan broadcast, salting) |
@@ -30,12 +31,12 @@ Ký hiệu trạng thái: ✅ có code + test · 🟡 có code, thiếu chạy t
 | Spark tích hợp pipeline | 2 | `airflow/dags/*` | ✅ | Xong 08/12: ảnh Graph DP1–DP3 xanh trong [`pipeline_04_airflow.md`](pipeline_04_airflow.md) |
 | Flink baseline, late, dedup, window | 10 | `flink_jobs/01..02c*.sql`, `scripts/summarize_flink.py`, [`docs/pipeline_07_flink.md`](pipeline_07_flink.md) | ✅ | Xong 09/12: bảng số baseline/tối ưu + 8 ảnh (Completed Jobs, operator graph, watermark trong Detail nút nguồn, diff CSV từng cửa sổ). Tab Watermarks/Checkpoints trống vì job bounded xong trước checkpoint 5 s |
 | Lakehouse (compaction/partition) | 3 | `spark_jobs/lakehouse_compact.py`, [`docs/data_storage.md`](data_storage.md) | ✅ | Xong 09/12 trên `ml_gold_v1`: 200 → 1 file, quét toàn bảng 1,321 → 0,183 s, cùng kết quả |
-| Warehouse indexing | 3 | `warehouse_sql/*.sql`, `export_warehouse.py`, `compose.warehouse.yaml` | ✅ | Nạp PostgreSQL thật, `EXPLAIN ANALYZE` trước/sau index, dán vào doc |
+| Warehouse indexing | 3 | `warehouse_sql/*.sql`, `export_warehouse.py`, `compose.warehouse.yaml` | ✅ | Xong 05/12 trên bộ smoke: 4 truy vấn Seq Scan → Index Scan / Index Only Scan. Có thể đo lại trên `ml_history` |
 | DP1/DP2/DP3 ingest + validate | 12 | `edai_dp1/2/3*.py`, `edai_common.py`, `spark_jobs/validate_zone.py` | ✅ | Xong 08/12: chuỗi DP1 → DP3 chạy thật, 8 ảnh (DAGs, Graph, DAG Runs, Connections, Variables, log validate) |
 | **DataHub lineage + validation (DP1/2/3)** | 12 | `compose.datahub.yaml`, `spark_jobs/datahub_emit.py`, [`docs/data_governance.md`](data_governance.md) | ✅ | Xong 09/12: 28 dataset, 8 DataJob, 228 assertion; 6 ảnh UI (datasets, lineage nguồn → feature, pipeline, assertions, schema SCD2/feat). Chưa có ảnh assertion FAILURE |
 | Schema design (ERD từng zone, SCD2, feat_, naming) | 10 | [`docs/schema_design.md`](schema_design.md), `gold_transforms.py`, `feat_customer_orders.py` | ✅ | Xong 08/12: ERD Gold từ DBeaver (PK/FK thật), ảnh SCD2 `dim_customer`, ảnh bảng từng zone trên Silo; schema `feat_` ở DataHub (ảnh 6). Bronze/Silver chỉ có ảnh bảng, không có ERD riêng vì không có quan hệ khóa |
 | **Novel ideas ×2** | 20 | `spark_jobs/lakehouse_iceberg.py`, `dbt/`, [`docs/novel_ideas.md`](novel_ideas.md) | ✅ | Xong 09/12: Iceberg (10/10 kiểm tra, 3.480 → 348 file) và dbt (PASS=30), 3 ảnh trong doc |
-| README/docstring/diagram | (bắt buộc) | README có diagram | ✅ | Đánh số mũi tên, bỏ nét đứt ở luồng chính, thêm DataHub; rà docstring đầu file |
+| README/docstring/diagram | (bắt buộc) | `README.md` | ✅ | Xong 09/12: sơ đồ deployable unit, đánh số theo luồng (batch B1–B14, streaming S1–S6, hai màu), chỉ nét đứt cho event log; thêm DataHub, dbt, Iceberg; bảng tóm tắt kết quả; mọi file Python có docstring đầu file và docstring hàm (trừ `__init__` của `gold_transforms.py` và `main` của `infra/spark/fetch_jars.py`) |
 
 ### 1.2 DataHub (mới)
 
