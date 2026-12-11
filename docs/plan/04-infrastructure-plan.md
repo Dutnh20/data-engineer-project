@@ -6,6 +6,7 @@ It is also the platform for every other row.
 Labels used in the tables:
 - `verified`: the chart or image version was confirmed to exist during this session (registry lookup or a dry-run).
 - `TO VERIFY`: must be checked in task T03 before use, per planning rule 7.
+- **T03 (2026-12-11) pinned every `TO VERIFY` version in this file.** The pinned values are in [docs/edai2/infrastructure.md](../edai2/infrastructure.md) §1 and supersede the labels below.
 - All resource figures are **estimates** to be replaced by measurements after the first deployment.
 
 ## 1. Service inventory
@@ -45,15 +46,15 @@ Resources are written as requests (CPU / memory), all `estimate`.
 |---|---|---|---|---|---|---|
 | MLflow | `TO VERIFY` | Deployment | `ml` | PostgreSQL, MinIO | — | 0.3 CPU / 512 Mi |
 | Kubeflow Pipelines (standalone) | `TO VERIFY` | Kustomize | `kubeflow` | MinIO, its own metadata DB | PVC 20 Gi | 1.5 CPU / 3 Gi |
-| KServe controller (RawDeployment) | `TO VERIFY` | Helm | `kserve` | cert-manager | — | 0.2 CPU / 512 Mi |
+| KServe controller (Standard mode) | v0.21.0: `kserve-crd`, `kserve-resources`, `kserve-runtime-configs` (T03) | Helm | `kserve` | cert-manager | — | 0.2 CPU / 512 Mi |
 | Purchase-propensity InferenceService | Model-inside-image, in-house | KServe CR | `kserve-models` | — | — | 0.5 CPU / 1 Gi |
 
 **LLM platform**
 
 | Service | Technology | Deployment Type | Namespace | Dependencies | Persistent Storage | Resource Estimate |
 |---|---|---|---|---|---|---|
-| llm-d router (standalone mode, EPP + Envoy) | llm-d `release-1.0` (`verified` branch; chart version from `guides/env.sh` `TO VERIFY`) | Helm | `llm` | GAIE CRDs | — | 0.5 CPU / 1 Gi |
-| vLLM model server | `vllm/vllm-openai:v0.35.0` (`verified`) through the llm-d model-server kustomize overlay | Deployment, 1 replica (2 during benchmark) | `llm` | GPU node, MinIO (LoRA adapters) | PVC 100 Gi model cache | 4 CPU / 20 Gi / 1 × L4 each |
+| llm-d router (standalone mode, EPP + Envoy) | llm-d v1.1.0: chart `oci://ghcr.io/llm-d/charts/llm-d-router-standalone` v1.1.0, GAIE v1.6.2 (`verified`, T03) | Helm | `llm` | GAIE CRDs | — | 0.5 CPU / 1 Gi |
+| vLLM model server | `vllm/vllm-openai:v0.34.0` (`verified`; the version llm-d v1.1.0 tests) through the llm-d model-server kustomize overlay | Deployment, 1 replica (2 during benchmark) | `llm` | GPU node, MinIO (LoRA adapters) | PVC 100 Gi model cache | 4 CPU / 20 Gi / 1 × L4 each |
 | agentgateway controller + proxy | v1.8.1 (`verified`) | Helm + Gateway | `agentgateway-system` | Gateway API CRDs v1.7.0 (`verified`) | — | 2 × 0.3 CPU / 256 Mi |
 
 **Agent platform and MCP servers**
@@ -102,7 +103,8 @@ local as EDAI-1 evidence, which keeps PVC sizes and cost small.
 
 **Kubernetes version:**
 
-- `NEEDS CLARIFICATION / TO VERIFY` (T03): earlier research shows kagent 1.x needs Kubernetes ≥ 1.37.
+- Confirmed in T03: kagent 1.x needs Kubernetes ≥ 1.37, because Agent Substrate uses the `PodCertificateRequest` and `ClusterTrustBundle` APIs.
+  Which GKE channel offers 1.37 is checked in T01 with `gcloud container get-server-config`.
 - The release channel (currently `REGULAR` in Terraform) must offer it. Otherwise switch to `RAPID` or pin a version.
 
 ## 3. VM
@@ -167,7 +169,7 @@ From `infra/terraform/network`; already implemented.
 | agentgateway CRDs + controller | `oci://cr.agentgateway.dev/charts/agentgateway-crds`, `.../agentgateway` | v1.8.1 (`verified`) |
 | kagent CRDs | `oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds` | 1.0.1 (`verified`) |
 | kagent controller + Substrate | kagent install (per the Substrate docs) | `TO VERIFY` |
-| llm-d router | `${ROUTER_STANDALONE_CHART}` from `guides/env.sh`, llm-d `release-1.0` | `TO VERIFY` |
+| llm-d router | `oci://ghcr.io/llm-d/charts/llm-d-router-standalone` (from `guides/env.sh`, llm-d v1.1.0) | v1.1.0 (`verified`) |
 | GAIE CRDs | `v1-manifests.yaml` of gateway-api-inference-extension | `TO VERIFY` (from `env.sh`) |
 | agentregistry | `oci://ghcr.io/agentregistry-dev/agentregistry/charts/agentregistry` | `TO VERIFY` |
 | KEDA, ECK, Fluent Bit, OTel Collector, Jaeger, CloudNativePG, Strimzi, Airflow, DataHub, MLflow, KFP, KServe, Feast | Official charts / manifests | `TO VERIFY` (T03) |

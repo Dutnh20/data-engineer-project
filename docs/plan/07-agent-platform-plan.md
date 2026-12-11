@@ -42,8 +42,9 @@ The agent sequence diagram is in 03 §6.
 
 - **Install:** kagent 1.x with Substrate, per the 1.x docs.
   - CRDs `kagent-crds` 1.0.1 (`verified`).
-  - The controller chart and the Substrate install steps are `TO VERIFY` (T03).
-  - Known prerequisites from earlier research: **Kubernetes ≥ 1.37** and an **external PostgreSQL** (database `kagent` on the shared CloudNativePG cluster).
+  - Controller chart `kagent` 1.0.1; Agent Substrate 1.0.0 from `oci://ghcr.io/kagent-dev/substrate/helm/` (`substrate-crds`, `substrate-podcert`, `substrate-atelet`, `substrate`, namespace `ate-system`). Confirmed in T03.
+  - Prerequisites (T03): **Kubernetes ≥ 1.37** and a **PostgreSQL ≥ 15 with pgvector** that we provide (database `kagent` on the shared CloudNativePG cluster).
+    Connection Secrets: `kagent-postgres-owner` / `-readwrite` and `substrate-postgres-owner` / `-readwrite`, `sslmode=verify-full`.
 - **WorkerPools (`ARCHITECTURE DECISION`):**
 
   | WorkerPool | Runs | Workers |
@@ -95,7 +96,12 @@ The agent sequence diagram is in 03 §6.
 | **Agent 2 — ML + RAG agent** (`ml-rag-agent`) | R22 | Takes online features for a customer, predicts 7-day purchase propensity, and grounds recommendations in RAG documents (e.g. relevant return or warranty policy) | `feature_get_user_features` (online feature store), `ml_predict_purchase` (ML inference service), `rag_search_chunks` (RAG) | MCP gateway, LLM gateway |
 | **Coordinator** (`coordinator`) | R25–R26 | Classifies the user request, delegates sub-tasks to Agent 1 and/or Agent 2, merges the results, answers | Delegation to Agent 1 and Agent 2 **through the A2A gateway** | A2A gateway, LLM gateway |
 
-**Delegation mechanism (risk, `TO VERIFY` T03 and T47):** kagent 1.x `Agent.spec.template.inline.tools` offers `mcp` and `subAgent`.
+**T03 result:** kagent 1.x has no tool type for calling a remote A2A agent. Every agent is reachable over A2A at the kagent controller
+(port 8083, `POST /agents/{namespace}/{name}`, header `A2A-Version: 1.0`, no authentication by default).
+**Option 2 below (`a2a-delegate`) is therefore the chosen design**; the agentgateway A2A backend points at `kagent-controller:8083`,
+and only agentgateway may reach that port (NetworkPolicy).
+
+**Delegation mechanism (risk K-03, T47):** kagent 1.x `Agent.spec.template.inline.tools` offers `mcp` and `subAgent`.
 `subAgent` references an AgentTemplate, which suggests in-runtime sub-agents rather than network A2A calls. R24 requires agent-to-agent
 traffic to go through agentgateway. The plan, in order of preference:
 
@@ -111,7 +117,7 @@ traffic to go through agentgateway. The plan, in order of preference:
 ### 5. Multi-replica and autoscaling (R19, R25)
 
 - **Multi-replica:** each WorkerPool keeps at least 2 Workers. Actors of the same agent spread across Workers.
-- **KEDA (`TO VERIFY` T03):** `ScaledObject` per WorkerPool, with `scaleTargetRef` = WorkerPool (it exposes the `/scale` subresource).
+- **KEDA:** `ScaledObject` per WorkerPool, with `scaleTargetRef` = WorkerPool. T03: the kagent docs confirm the `/scale` subresource and HPA use; KEDA itself is tested in T48.
   - Trigger: Prometheus. Request rate per agent at the A2A/MCP gateway, or the Substrate active-actor gauge if exposed.
   - Limits: min 2, max 6 (`estimate`).
 - **Fallback:** if KEDA cannot drive WorkerPool, KEDA drives the A2A-facing agent endpoint Deployment (if any), or an HPA on the WorkerPool.

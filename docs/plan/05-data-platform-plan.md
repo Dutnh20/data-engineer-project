@@ -78,10 +78,10 @@ Every task is a `KubernetesPodOperator` running the RAG image.
 |---|---|
 | Registry | SQL registry on PostgreSQL (database `feast`) |
 | Online store | PostgreSQL with `pgvector` enabled (database `feast`), needed for `document_chunks` vector retrieval |
-| Offline store | File / DuckDB over Parquet on MinIO through the S3 endpoint override |
+| Offline store | Dask offline store over Parquet on MinIO, through `FileSource(s3_endpoint_override=...)`. T03 confirmed in the Feast 0.69.0 source that the Dask store uses the override for reads and for `offline_write_batch` (needed by push `ONLINE_AND_OFFLINE`) |
 
-Fallback if the S3 override is not supported by the verified Feast version: a PostgreSQL offline store loaded from the same Parquet
-(recorded as risk K-04 in 15).
+Fallback if the override fails in the T17 local test: the DuckDB offline store, which also supports `offline_write_batch`.
+The PostgreSQL offline store is **not** a valid fallback: it lacks `offline_write_batch`, so R12 would break (risk K-04 in 15).
 
 ### 4. Airflow DAG `edai_feast_materialize` (R11)
 

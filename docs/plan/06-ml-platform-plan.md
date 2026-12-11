@@ -24,7 +24,7 @@ See 03 §5. The path from Feast offline store to KServe prediction:
 | 4 | MLflow stores the run (params, metrics, model, input dataset with its digest). Model version N of `purchase-propensity` gets alias `latest`, and also `production` if the gate passes |
 | 5 | Jenkins model job (or a scripted step) pulls `models:/purchase-propensity@production` and builds the image `edai-purchase-model:<version>` with the model files inside |
 | 6 | Artifact Registry stores the image |
-| 7 | A KServe InferenceService (RawDeployment) runs the predictor pods in `kserve-models` |
+| 7 | A KServe InferenceService (Standard mode) runs the predictor pods in `kserve-models` |
 | 8 | At request time, `ml-mcp` reads online features (Feast online store, same feature service) and calls KServe `:predict` |
 | 9 | The result reaches Agent 2 through agentgateway |
 
@@ -67,7 +67,7 @@ See 03 §5. The path from Feast offline store to KServe prediction:
 
 ### KServe (R15)
 
-- KServe controller in **RawDeployment / Standard** mode: no Knative or Istio (see 02 deltas). The mode annotation and name are `TO VERIFY` per KServe version (T03).
+- KServe v0.21.0 controller in **Standard** mode (the new name of RawDeployment), set by `kserve.controller.deploymentMode=Standard`: no Knative or Istio (see 02 deltas). Needs cert-manager ≥ v1.17.0 (installed: v1.21.3).
 - **Model-inside-image:**
   - the image contains the model files plus a small predictor (KServe Python `Model` subclass) that loads the scikit-learn model at start-up;
   - no storage initializer and no runtime download.
@@ -104,7 +104,7 @@ T22 (MLflow), T23 (KFP), T24 (pipeline), T25 (promotion), T26 (KServe + image). 
 | Pipelines | Kubeflow Pipelines standalone (`RUBRIC REQUIREMENT`) | The full Kubeflow platform is not needed |
 | Tracking / registry | MLflow (`RUBRIC REQUIREMENT`) with registry aliases | Aliases replace deprecated stages |
 | Model | scikit-learn gradient boosting | CPU, fast, deterministic with a fixed `random_state` (helps R31) |
-| Serving | KServe RawDeployment, custom predictor image | Model-inside-image (`RUBRIC REQUIREMENT`), no serverless stack |
+| Serving | KServe Standard mode, custom predictor image | Model-inside-image (`RUBRIC REQUIREMENT`), no serverless stack |
 
 ## Configuration requirements
 

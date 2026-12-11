@@ -57,12 +57,12 @@ flowchart LR
 | Decision | Choice | Where |
 |---|---|---|
 | Runtime | GKE Standard (4 pools: `platform`, `serving`, `agents` with gVisor, `gpu` 0–2 × L4) + VM `edai-ops` for Jenkins, Vault, Langfuse | 04 |
-| LLM | llm-d router (standalone) → vLLM v0.35.0, Qwen3-4B-Instruct-2507 + LoRA `edai-sql-v1`/`v2`, behind agentgateway | 03, 08 |
+| LLM | llm-d router (standalone) → vLLM v0.34.0 (the version llm-d v1.1.0 tests), Qwen3-4B-Instruct-2507 + LoRA `edai-sql-v1`/`v2`, behind agentgateway | 03, 08 |
 | Agents | kagent 1.x on Agent Substrate (sandbox, warm pools, snapshots); agentregistry as a **catalog only** (user decision) | 07 |
 | Gateways | NGINX is the only external entry; agentgateway is the only internal path for LLM, MCP and A2A traffic | 08 |
 | Features | Feast: pgvector online store, Parquet-on-MinIO offline store, SQL registry; incremental materialization; streaming push | 05 |
 | RAG corpus | Synthetic Vietnamese policy and product text (user decision) | 05 |
-| ML | 7-day purchase propensity; KFP → MLflow (aliases) → KServe RawDeployment, model inside the image | 06 |
+| ML | 7-day purchase propensity; KFP → MLflow (aliases) → KServe Standard mode, model inside the image | 06 |
 | Service mesh | Not installed (`NOT A RUBRIC ITEM`); NetworkPolicy + gateway auth instead | 08 |
 | Novel ideas | N1 Ragas RAG-quality CI gate; N2 Chaos Mesh resilience experiments | 11 |
 
@@ -70,8 +70,9 @@ flowchart LR
 
 | Status | Versions |
 |---|---|
-| Verified in this session | agentgateway v1.8.1, kagent CRDs 1.0.1, cert-manager v1.21.3, External Secrets 2.15.0, kube-prometheus-stack 95.0.0, PushGateway 3.11.2, F5 NGINX Ingress chart 2.9.2, Gateway API v1.7.0, vLLM v0.35.0, Terraform Google provider 7.46.2, llm-d branch `release-1.0` |
-| `TO VERIFY` in T03 | Everything else: kagent controller and Substrate, llm-d chart versions, Feast, KFP, MLflow, KServe, KEDA, ECK, Jaeger, OTel, CNPG, Strimzi, Airflow, DataHub charts, Ragas, Chaos Mesh, test tools |
+| Verified in this session | agentgateway v1.8.1, kagent CRDs 1.0.1, cert-manager v1.21.3, External Secrets 2.15.0, kube-prometheus-stack 95.0.0, PushGateway 3.11.2, F5 NGINX Ingress chart 2.9.2, Gateway API v1.7.0, Terraform Google provider 7.46.2 |
+| Pinned in T03 (2026-12-11) | Everything else, including llm-d v1.1.0, vLLM v0.34.0, kagent 1.0.1 + Substrate 1.0.0, Feast 0.69.0, KServe v0.21.0, KFP 2.18.3, Airflow 3.2.2; full table and decisions D1–D12 in [docs/edai2/infrastructure.md](../edai2/infrastructure.md) |
+| Still open | GKE versions per channel and L4 zones (T01, by `gcloud`), KEDA on WorkerPool (T48), weighted A2A split (T62) |
 
 The complete list is in 04 §6 and 15.
 
@@ -106,7 +107,7 @@ The complete list is in 04 §6 and 15.
 | P9 | Telemetry and A/B |
 | P10 | Novel ideas, docs, evidence |
 
-- **Effort:** 66 tasks, 75.5 person-days (`estimate`).
+- **Effort:** 66 tasks, 76.5 person-days (`estimate`).
 - **Critical path:** access → cluster → Feast → MCP servers → MCP gateway → agents → coordinator CI/CD.
 
 ## Deliverables
@@ -122,8 +123,8 @@ The complete list is in 04 §6 and 15.
 | 1 | kagent 1.x on GKE, which needs Kubernetes ≥ 1.37 |
 | 2 | 2 × L4 quota |
 | 3 | Tool-use quality of a 4B model |
-| 4 | No native A2A tool in kagent 1.x (in-house fallback) |
-| 5 | Feast vector search and S3 offline-store support |
+| 4 | No native A2A tool in kagent 1.x (confirmed in T03; in-house `a2a-delegate` tool) |
+| 5 | Feast vector search is still labelled alpha |
 
 ## Open questions (`NEEDS CLARIFICATION`)
 
@@ -150,5 +151,5 @@ The complete list is in 04 §6 and 15.
 | [12-repository-structure.md](12-repository-structure.md) | Target repository layout |
 | [13-implementation-roadmap.md](13-implementation-roadmap.md) | Tasks T01–T66, lanes, milestones |
 | [14-deployment-and-verification.md](14-deployment-and-verification.md) | Deployment order, checks, evidence checklist |
-| [15-risk-and-dependency-register.md](15-risk-and-dependency-register.md) | Risks K-01–K-28, dependencies |
+| [15-risk-and-dependency-register.md](15-risk-and-dependency-register.md) | Risks K-01–K-29, dependencies |
 | [16-requirement-traceability-matrix.md](16-requirement-traceability-matrix.md) | Row → task, code, config, doc, test, evidence, status |

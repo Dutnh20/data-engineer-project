@@ -106,7 +106,7 @@ flowchart LR
 | agentgateway | Built-in tracing, already configured in `infra/k8s/llm/agentgateway.yaml` (policy `llm-frontend` → `otel-collector`) | Configured, unverified |
 | MCP servers | `opentelemetry-instrumentation-fastapi` + `-httpx`; manual span per tool call with attribute `mcp.tool` | Planned |
 | kagent / Substrate actors | kagent tracing settings | `TO VERIFY` (T03) |
-| vLLM | `--otlp-traces-endpoint` | `TO VERIFY` for v0.35.0 |
+| vLLM | `--otlp-traces-endpoint` | `TO VERIFY` for v0.34.0 |
 
 - **Propagation:** W3C `traceparent` end to end.
 - **OTel Collector pipelines:**
@@ -137,7 +137,7 @@ The source of truth is the in-house MCP servers, whose metric names we control. 
 
 | Rubric metric | Primary source | Cross-check |
 |---|---|---|
-| Calls to each MCP tool | `edai_mcp_tool_calls_total{server,tool,caller}`, a counter incremented in the shared tool wrapper; `caller` comes from the agent identity header set by agentgateway | agentgateway MCP route metrics (names `TO VERIFY`) |
+| Calls to each MCP tool | `edai_mcp_tool_calls_total{server,tool,caller}`, a counter incremented in the shared tool wrapper; `caller` comes from the agent identity header set by agentgateway | `agentgateway_mcp_requests_total{server,resource,method="tools/call",outcome}` (documented, T03) |
 | Failures per tool call | Same counter with `status="error"`, plus `edai_mcp_tool_errors_total{tool,error_type}` (`validation`, `upstream_timeout`, `upstream_5xx`, `not_found`, `fallback_used`) | Span status `ERROR` on `mcp.tool` spans |
 | Calls to each agent | Agent-to-agent calls: A2A route metrics at agentgateway, labelled by backend (agent). UI- and coordinator-originated sessions: span metrics `calls_total{service_name, span_name}` from the OTel Collector | kagent / Substrate metrics, if exposed (`TO VERIFY`) |
 | Latency per tool (`OPTIONAL`) | `edai_mcp_tool_duration_seconds{tool}` histogram | Jaeger span duration |

@@ -9,6 +9,8 @@
 
 ## Phase P0 — Access and baseline
 
+Status on 2026-12-11: T02 and T03 done (results in [docs/edai2/infrastructure.md](../edai2/infrastructure.md)); T01 waits for the user.
+
 | Task ID | Phase | Task | Subtasks | Dependencies | Knowledge Required | Estimated Effort | Deliverable | Acceptance Criteria |
 |---|---|---|---|---|---|---|---|---|
 | T01 | P0 | GCP access, 2 × L4 quota, domain | Confirm project and billing; request `NVIDIA_L4_GPUS` = 2 in `asia-southeast1` (and the global GPU quota); pick a domain and delegate NS to Cloud DNS | — | GCP IAM, quotas, DNS | 0.5 (+ approval lead time) | Project ID, approved quota, domain | Quota page shows L4 ≥ 2; `dig NS` returns Cloud DNS servers |
@@ -34,7 +36,7 @@
 | T11 | P2 | MinIO (Silo) | StatefulSet, buckets (`rag-raw`, `feast-offline`, `mlflow`, `llm`, `kfp`), per-service keys | T07 | MinIO | 0.5 | Object store | Buckets listed; ExternalSecret-backed keys work |
 | T12 | P2 | PostgreSQL + pgvector | CloudNativePG cluster; DBs `feast`, `airflow`, `mlflow`, `kagent`, `agentregistry`, `warehouse`; `CREATE EXTENSION vector`; load the `ml_history` warehouse export | T07 | PostgreSQL, CNPG | 1 | Database cluster | `\dx` shows `vector`; warehouse row counts match the local export |
 | T13 | P2 | Kafka | Strimzi KRaft, 1 broker; topics from EDAI-1 (`clickstream`) | T07 | Kafka | 0.5 | Kafka cluster | Produce/consume round trip works |
-| T14 | P2 | Airflow on GKE | Official chart, KubernetesExecutor, connections from Vault; port EDAI-1 DAG tasks to KubernetesPodOperator | T11, T12 | Airflow | 2 | Airflow | `tests_airflow/test_dags.py` passes; one EDAI-1 DAG green on GKE with the `ml_history` profile |
+| T14 | P2 | Airflow on GKE | Official chart 1.22.0 (Airflow 3.2.2), KubernetesExecutor, connections from Vault; migrate EDAI-1 DAGs from Airflow 2.10.5 to 3 and port tasks to KubernetesPodOperator | T11, T12 | Airflow 2 → 3 migration | 3 | Airflow | `tests_airflow/test_dags.py` passes; one EDAI-1 DAG green on GKE with the `ml_history` profile |
 | T15 | P2 | DataHub | Official chart with its prerequisites (sized down); GMS reachable from Airflow tasks | T12, T13 | DataHub | 1.5 | DataHub | EDAI-1 lineage emitted once by `spark_jobs/datahub_emit.py` is visible |
 
 ## Phase P3 — Feature store and RAG
@@ -56,7 +58,7 @@
 | T23 | P4 | Kubeflow Pipelines | Standalone install with MinIO | T07, T11 | KFP | 1 | KFP | Hello-world pipeline runs |
 | T24 | P4 | Training pipeline | 5 components (load, split, train, evaluate, register); `edai-ml` image; unit tests | T17, T22, T23 | sklearn, KFP SDK | 2.5 | `ml/pipelines/` | Pipeline run green; model + dataset logged (R13) |
 | T25 | P4 | Promotion | Gate AUC ≥ max(threshold, production); aliases `latest` / `production`; tags | T24 | MLflow registry | 0.5 | Gate step | A better run is promoted, a worse one is not (R14) |
-| T26 | P4 | KServe | Controller (RawDeployment); predictor image with the model inside; InferenceService | T25, T07 | KServe | 1.5 | Inference service | `:predict` returns probabilities in [0, 1] (R15) |
+| T26 | P4 | KServe | Controller (Standard mode); predictor image with the model inside; InferenceService | T25, T07 | KServe | 1.5 | Inference service | `:predict` returns probabilities in [0, 1] (R15) |
 
 ## Phase P5 — LLM platform
 
@@ -128,7 +130,7 @@
 | T65 | P10 | README and `docs/edai2/` | Deployable-unit diagram, results tables, one doc per area | All delivery tasks | Technical writing | 2 | Docs | R02 rules met; every link resolves (R55) |
 | T66 | P10 | Evidence and final RTM | Screenshots, logs, HTML reports; update 16 statuses with evidence links | All | — | 1 | Final RTM | Every row `Done (evidence)` or explicitly explained |
 
-**Total effort:** 75.5 person-days (`estimate`), the sum of the table.
+**Total effort:** 76.5 person-days (`estimate`), the sum of the table.
 Waiting time comes on top: quota approval, image pulls and first-time chart debugging.
 
 ## Critical path
