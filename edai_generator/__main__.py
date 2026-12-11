@@ -1,4 +1,4 @@
-"""Command-line interface: offline, validate, plan-stream, produce, consume, upload."""
+"""Command-line interface: offline, validate, plan-stream, produce, consume, upload, rag-corpus, rag-upload."""
 
 import argparse
 from dataclasses import replace
@@ -60,6 +60,17 @@ def build_parser():
     upload.add_argument("--bucket", default="source-department")
     upload.add_argument("--prefix")
 
+    corpus = subs.add_parser("rag-corpus", help="Generate the synthetic Vietnamese RAG corpus and golden Q&A set")
+    corpus.add_argument("--config", type=Path, default=Path("configs/smoke.json"))
+    corpus.add_argument("--out", type=Path, required=True)
+    corpus.add_argument("--corpus-version", default="v1", help="Label and S3 prefix of this corpus")
+    corpus.add_argument("--products", type=int, default=200, help="Product pages sampled from the catalog")
+
+    rag_upload = subs.add_parser("rag-upload", help="Publish a RAG corpus to MinIO, _READY.json last")
+    rag_upload.add_argument("--out", type=Path, required=True)
+    rag_upload.add_argument("--endpoint", default=os.getenv("S3_ENDPOINT_URL", "http://localhost:9010"))
+    rag_upload.add_argument("--bucket", default="rag-raw")
+
     preview = subs.add_parser("preview", help="Print a few rows and the physical schema")
     preview.add_argument("file", type=Path)
     preview.add_argument("--rows", type=int, default=5)
@@ -98,6 +109,13 @@ def main():
         elif args.command == "upload":
             from .storage import upload_run
             result = upload_run(args.out, args.endpoint, args.bucket, args.prefix)
+        elif args.command == "rag-corpus":
+            from .config import load_config
+            from .rag_corpus import write_corpus
+            result = write_corpus(load_config(args.config), args.out, args.corpus_version, args.products)
+        elif args.command == "rag-upload":
+            from .rag_corpus import upload_corpus
+            result = upload_corpus(args.out, args.endpoint, args.bucket)
         elif args.command == "preview":
             import pyarrow.parquet as pq
             if args.rows < 1:
