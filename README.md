@@ -4,7 +4,7 @@
 không cào web), rồi đi qua pipeline batch và streaming để thành Bronze → Silver → Gold, feature table, kho dữ liệu PostgreSQL
 và catalog DataHub.
 
-- **Bắt đầu tại [BAT_DAU_O_DAY.md](BAT_DAU_O_DAY.md)**, rồi làm theo mục [Chạy lần đầu](#chạy-lần-đầu-trên-windows-bằng-docker).
+- **Bắt đầu tại [Plan_project.md](Plan_project.md)**, rồi làm theo mục [Chạy lần đầu](#chạy-lần-đầu-trên-windows-bằng-docker).
 - **Trạng thái từng hạng mục rubric và việc còn lại:** [docs/PLAN.md](docs/PLAN.md).
 
 ## Mục lục
