@@ -27,6 +27,8 @@ def build_parser():
     validate.add_argument("--memory-limit", default="512MB",
                           help="DuckDB memory limit; use 4GB or more for the 100GB profile")
     validate.add_argument("--threads", type=int, default=2, help="DuckDB worker threads")
+    validate.add_argument("--chunks", type=int, default=1,
+                          help="Run the large GROUP BY checks per key range; use 16 for the 100GB profile")
 
     plan = subs.add_parser("plan-stream", help="Generate a deterministic source arrival schedule")
     plan.add_argument("--out", type=Path, required=True)
@@ -82,7 +84,7 @@ def main():
             return 0
         if args.command == "validate":
             from .validate import validate_run
-            result = validate_run(args.out, args.checksums, args.memory_limit, args.threads)
+            result = validate_run(args.out, args.checksums, args.memory_limit, args.threads, args.chunks)
         elif args.command == "plan-stream":
             from .streaming import plan_stream
             result = plan_stream(args.out, args.orders, args.first_order, args.topic_prefix)
