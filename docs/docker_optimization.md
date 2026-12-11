@@ -68,7 +68,7 @@ Hai image in ra cùng một danh sách lệnh:
 ![Hai image chạy --help](images/docker/04_help.png)
 *Ảnh 4: `--help` của hai image cho cùng các lệnh `offline, validate, plan-stream, produce, consume, upload, preview`.*
 
-Mọi bước sinh dữ liệu, upload MinIO và phát Kafka trong [BAT_DAU_O_DAY.md](../BAT_DAU_O_DAY.md) đều chạy bằng image tối ưu.
+Mọi bước sinh dữ liệu, upload MinIO và phát Kafka trong [Plan_project.md](../Plan_project.md) đều chạy bằng image tối ưu.
 Kết quả nằm trong `output/smoke` (`evidence/validation.json` có `passed: true`, `stream/delivery_report.json` có `passed: true`).
 
 ## 5. Cách đo lại

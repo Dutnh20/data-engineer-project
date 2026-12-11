@@ -145,7 +145,7 @@ chạy từ `ref()`/`source()`, chạy test sau mỗi model và sinh trang tài 
 
 ### Chạy
 
-Cần warehouse đã nạp dữ liệu ([BAT_DAU_O_DAY.md](../BAT_DAU_O_DAY.md), bước 7).
+Cần warehouse đã nạp dữ liệu ([Plan_project.md](../Plan_project.md), bước 7).
 
 ```powershell
 $d = "docker compose -f compose.yaml -f compose.warehouse.yaml"

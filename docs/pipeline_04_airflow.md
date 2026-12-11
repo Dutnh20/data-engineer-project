@@ -67,7 +67,7 @@ Chạy lại cùng tham số là idempotent (`already_published`). Nếu đổi 
 ![Trang DAGs](images/airflow/01_dags.png)
 *Ảnh 1: Trang DAGs có 3 pipeline của rubric (DP1, DP2, DP3) và DP4 stream; lần chạy gần nhất đều thành công.
 Các vòng đỏ ở cột Runs là những lần chạy ngày 07–08/12 khi Variable `edai_datahub_gms` vẫn trỏ tới DataHub đã tắt:
-dữ liệu vẫn kiểm tra đạt, chỉ bước gửi lên DataHub lỗi (cách tránh: [BAT_DAU_O_DAY.md](../BAT_DAU_O_DAY.md), bước 8).
+dữ liệu vẫn kiểm tra đạt, chỉ bước gửi lên DataHub lỗi (cách tránh: [Plan_project.md](../Plan_project.md), bước 8).
 Hai banner vàng là cảnh báo của Airflow vì lab chạy một container với SQLite và SequentialExecutor, không dùng cho production.*
 
 ![Graph DP1](images/airflow/02_dp1_graph.png)
