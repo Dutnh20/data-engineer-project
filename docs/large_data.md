@@ -66,6 +66,13 @@ Validator DuckDB full scan có thể dùng disk tạm trong `_validation_tmp/` (
 DISTINCT, join, window trên quy mô lớn vẫn cần tài nguyên đáng kể. Với bộ 100GB nên tăng tài nguyên:
 `validate --out /data/full --memory-limit 4GB --threads 4` (hoặc cao hơn nếu máy cho phép).
 
+Với bộ 100GB trên Docker Desktop (Windows/WSL2), chạy validate **ngoài container**. Bind mount đi qua 9p, và đọc
+Parquet lớn qua 9p bị lỗi ENOMEM (kernel không cấp được trang nhớ liên tục). Thêm `--chunks 16`: các kiểm tra GROUP BY
+trên toàn bảng sẽ chạy theo từng khoảng khóa, nên file tạm không phình tới hơn 100 GB. Cần Python có cùng phiên bản
+duckdb/pyarrow với image:
+`python -m edai_generator validate --out output/full --memory-limit 4GB --threads 4 --chunks 16`.
+DuckDB cần khoảng 1 GB cho mỗi thread; 4 GB với 2 thread vẫn hết bộ nhớ ở bước đếm DISTINCT payments.
+
 Sinh bộ 100GB chạy một luồng; ước tính khoảng 15–18 giờ (đo khoảng 140 byte Parquet mỗi đơn,
 cần khoảng 716 triệu đơn). Có thể chia làm nhiều đợt bằng `--resume`.
 

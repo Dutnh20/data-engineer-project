@@ -22,7 +22,7 @@ from edai_generator.model import make_order
 from edai_generator.offline import generate
 from edai_generator.storage import upload_run
 from edai_generator.streaming import plan_stream, produce_stream, rebase_event
-from edai_generator.validate import validate_run
+from edai_generator.validate import id_ranges, validate_run
 
 
 class FakeS3:
@@ -141,6 +141,19 @@ class GeneratorTests(unittest.TestCase):
         second = pq.ParquetFile(self.root / "source/offline/payments/part-000000000401.parquet")
         self.assertNotIn("failure_reason", first.schema_arrow.names)
         self.assertIn("failure_reason", second.schema_arrow.names)
+
+    def test_key_range_chunks_give_same_checks(self):
+        """Running the large GROUP BY checks per key range must not change any result."""
+        for low, high, parts in ((1, 10, 3), (5, 5, 4), (1, 800, 16), (11, 8009, 7)):
+            ranges = id_ranges(low, high, parts)
+            covered = [value for lo, hi in ranges for value in range(lo, hi + 1)]
+            self.assertEqual(covered, list(range(low, high + 1)), (low, high, parts))
+            self.assertLessEqual(len(ranges), parts)
+        whole = validate_run(self.root)
+        chunked = validate_run(self.root, chunks=5)
+        self.assertTrue(chunked["passed"], chunked["failures"])
+        self.assertEqual(chunked["checks"], whole["checks"])
+        self.assertEqual(chunked["key_range_chunks"], 5)
 
     def test_customer_history_supports_temporal_join(self):
         """A point-in-time lookup returns the old segment before a change, new at it."""
