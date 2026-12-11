@@ -1,0 +1,23 @@
+project_id: "{{ lookup('ansible.builtin.env', 'GCP_PROJECT') }}"
+zone: asia-southeast1-b
+region: asia-southeast1
+ops_ip: 10.10.16.10 # trùng biến ops_ip của Terraform vm/
+base_dir: /opt/edai
+
+# Secret sinh tự động trên máy chạy Ansible (ngoài repo, quyền 0600), dùng lại ở các lần chạy sau.
+secrets_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.edai/secrets"
+
+vault_image: hashicorp/vault:1.21
+vault_kms: # output vault_kms của Terraform iam/
+  key_ring: edai
+  crypto_key: vault-unseal
+
+# Để trống thì bỏ qua bước Kubernetes auth của Vault. Lấy từ Terraform gke/:
+#   gke_host = "https://<output private_endpoint>"; gke_ca_cert = output ca_certificate (base64)
+gke_host: ""
+gke_ca_cert: ""
+
+jenkins_base_image: jenkins/jenkins:lts-jdk21
+
+langfuse_version: "3"
+silo_image: pgsty/silo:RELEASE.2026-10-18T00-00-00Z

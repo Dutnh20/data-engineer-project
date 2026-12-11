@@ -1,0 +1,106 @@
+- name: Thư mục Vault
+  ansible.builtin.file:
+    path: "{{ base_dir }}/vault/{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "0750"
+  loop:
+    - {path: "", owner: root, group: root}
+    - {path: config, owner: root, group: root}
+    - {path: data, owner: "100", group: "1000"} # uid/gid của user vault trong image
+
+- name: Cấu hình và compose
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ base_dir }}/vault/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - {src: vault.hcl.j2, dest: config/vault.hcl}
+    - {src: compose.yml.j2, dest: compose.yml}
+
+- name: Policy cho External Secrets
+  ansible.builtin.copy:
+    src: external-secrets.hcl
+    dest: "{{ base_dir }}/vault/config/external-secrets.hcl"
+    mode: "0644"
+
+- name: Chạy Vault
+  ansible.builtin.command: docker compose up -d
+  args:
+    chdir: "{{ base_dir }}/vault"
+  register: vault_up
+  changed_when: "'Started' in vault_up.stderr or 'Created' in vault_up.stderr"
+
+- name: Đợi Vault mở cổng
+  ansible.builtin.wait_for:
+    host: "{{ ops_ip }}"
+    port: 8200
+    timeout: 60
+
+- name: Trạng thái Vault
+  ansible.builtin.command: docker compose exec -T vault vault status -format=json
+  args:
+    chdir: "{{ base_dir }}/vault"
+  register: vault_status
+  changed_when: false
+  failed_when: vault_status.rc not in [0, 2] # 2 = sealed/chưa init
+
+- name: Khởi tạo Vault lần đầu (recovery key vì đã auto-unseal bằng KMS)
+  ansible.builtin.command: docker compose exec -T vault vault operator init -recovery-shares=1 -recovery-threshold=1 -format=json
+  args:
+    chdir: "{{ base_dir }}/vault"
+  register: vault_init
+  changed_when: true
+  when: not (vault_status.stdout | from_json).initialized
+  no_log: true
+
+- name: Lưu root token và recovery key về máy chạy Ansible (ngoài repo, 0600)
+  ansible.builtin.copy:
+    content: "{{ vault_init.stdout }}"
+    dest: "{{ secrets_dir }}/vault-init.json"
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+  when: vault_init is not skipped
+  no_log: true
+
+- name: Đọc root token
+  ansible.builtin.set_fact:
+    vault_token: "{{ (lookup('ansible.builtin.file', secrets_dir ~ '/vault-init.json') | from_json).root_token }}"
+  no_log: true
+
+- name: Bật KV v2 ở secret/ và nạp policy
+  ansible.builtin.command: "docker compose exec -T -e VAULT_TOKEN={{ vault_token }} vault sh -c '{{ item }}'"
+  args:
+    chdir: "{{ base_dir }}/vault"
+  loop:
+    - vault secrets list | grep -q ^secret/ || vault secrets enable -path=secret kv-v2
+    - vault policy write external-secrets /vault/config/external-secrets.hcl
+  changed_when: false
+  no_log: true
+
+- name: Kubernetes auth cho External Secrets trên GKE
+  when: gke_host | length > 0
+  block:
+    - name: CA của cluster
+      ansible.builtin.copy:
+        content: "{{ gke_ca_cert | b64decode }}"
+        dest: "{{ base_dir }}/vault/config/gke-ca.crt"
+        mode: "0644"
+
+    # Không đặt token_reviewer_jwt: Vault dùng chính JWT của ESO để gọi TokenReview
+    # (ServiceAccount của ESO có ClusterRole system:auth-delegator, xem infra/k8s/base/secret-store.yaml).
+    - name: Cấu hình auth kubernetes và role external-secrets
+      ansible.builtin.command: "docker compose exec -T -e VAULT_TOKEN={{ vault_token }} vault sh -c '{{ item }}'"
+      args:
+        chdir: "{{ base_dir }}/vault"
+      loop:
+        - vault auth list | grep -q ^kubernetes/ || vault auth enable kubernetes
+        - vault write auth/kubernetes/config kubernetes_host={{ gke_host }} kubernetes_ca_cert=@/vault/config/gke-ca.crt
+        - >-
+          vault write auth/kubernetes/role/external-secrets
+          bound_service_account_names=external-secrets bound_service_account_namespaces=external-secrets
+          policies=external-secrets ttl=1h
+      changed_when: false
+      no_log: true

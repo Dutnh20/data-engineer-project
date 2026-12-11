@@ -1,0 +1,47 @@
+- name: Thư mục Jenkins
+  ansible.builtin.file:
+    path: "{{ base_dir }}/jenkins"
+    state: directory
+    mode: "0750"
+
+- name: Dockerfile, plugin và JCasC
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ base_dir }}/jenkins/{{ item }}"
+    mode: "0644"
+  loop: [Dockerfile, plugins.txt, jenkins.yaml]
+
+- name: GID của nhóm docker trên VM
+  ansible.builtin.command: getent group docker
+  register: jenkins_docker_group
+  changed_when: false
+
+- name: Compose
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ base_dir }}/jenkins/compose.yml"
+    mode: "0644"
+  vars:
+    docker_gid: "{{ jenkins_docker_group.stdout.split(':')[2] }}"
+
+- name: Mật khẩu admin (sinh một lần, lưu ở secrets_dir trên máy chạy Ansible)
+  ansible.builtin.copy:
+    content: "JENKINS_ADMIN_PASSWORD={{ lookup('ansible.builtin.password', secrets_dir ~ '/jenkins-admin length=24 chars=ascii_letters,digits') }}\n"
+    dest: "{{ base_dir }}/jenkins/.env"
+    mode: "0600"
+  no_log: true
+
+- name: Build và chạy Jenkins
+  ansible.builtin.command: docker compose up -d --build
+  args:
+    chdir: "{{ base_dir }}/jenkins"
+  register: jenkins_up
+  changed_when: "'Started' in jenkins_up.stderr or 'Created' in jenkins_up.stderr"
+
+- name: Đợi Jenkins sẵn sàng
+  ansible.builtin.uri:
+    url: "http://{{ ops_ip }}:8080/login"
+  register: jenkins_login
+  until: jenkins_login.status == 200
+  retries: 30
+  delay: 10

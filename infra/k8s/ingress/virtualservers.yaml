@@ -1,0 +1,57 @@
+# Host public qua NGINX (DNS wildcard *.edai.<domain> -> IP tĩnh của controller). HTTPS do cert-manager cấp.
+# ${EDAI_DOMAIN} và ${CLUSTER_ISSUER} được install.sh thay bằng envsubst (chỉ hai biến này).
+# Grafana: basic auth ở gateway + đăng nhập của chính Grafana.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  ingressClassName: nginx
+  host: grafana.${EDAI_DOMAIN}
+  tls:
+    secret: grafana-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: basic-auth
+      namespace: ingress
+  upstreams:
+    - name: grafana
+      service: kube-prometheus-stack-grafana
+      port: 80
+  routes:
+    - path: /
+      action:
+        pass: grafana
+---
+# LLM gateway cho client ngoài cluster (benchmark, đánh giá A/B từ máy dev). Không đặt basic auth ở đây vì header
+# Authorization đã dùng cho API key của agentgateway; NGINX chỉ giới hạn tốc độ theo IP.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: llm
+  namespace: agentgateway-system
+spec:
+  ingressClassName: nginx
+  host: llm.${EDAI_DOMAIN}
+  tls:
+    secret: llm-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: rate-limit
+      namespace: ingress
+  upstreams:
+    - name: agentgateway
+      service: agentgateway-proxy
+      port: 80
+      read-timeout: 300s # câu trả lời LLM dài, có streaming
+  routes:
+    - path: /
+      action:
+        pass: agentgateway

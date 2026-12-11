@@ -1,0 +1,16 @@
+# Jenkins Configuration as Code. Mật khẩu admin đến từ biến môi trường (file .env 0600 do Ansible sinh), không nằm trong image.
+jenkins:
+  systemMessage: "EDAI CI/CD - cấu hình bởi Ansible (infra/ansible/roles/jenkins)"
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+unclassified:
+  location:
+    url: "http://localhost:8080/"

@@ -195,10 +195,16 @@ infra/terraform/
   storage/     bucket snapshot Agent Substrate
   budget/      cảnh báo ngân sách (billing budget)
 infra/ansible/
-  inventory/gcp.yml          (google.cloud.gcp_compute, SSH qua IAP)
+  inventory/hosts.yml        (một VM, IP nội bộ cố định 10.10.16.10, SSH qua IAP)
   playbooks/ops.yml
   roles/common, docker, vault, jenkins, langfuse
+infra/k8s/                   manifest tự viết: base/ (namespace, StorageClass, ClusterIssuer, Vault store), ingress/, llm/
+infra/helm/                  install.sh (thứ tự cài, phiên bản chart ghim) + values/ của chart bên thứ ba
+helm/llm-server/             chart vLLM tự viết
 ```
+
+Code: [infra/terraform/](../infra/terraform/) (chạy bằng `tf.sh <thư mục> <lệnh>`), [infra/ansible/](../infra/ansible/),
+[infra/k8s/](../infra/k8s/), [infra/helm/install.sh](../infra/helm/install.sh). Phần LLM platform: [edai2_llm_platform.md](edai2_llm_platform.md).
 
 Mỗi thư mục Terraform là một root module, state riêng (prefix khác nhau trong cùng bucket). Thư mục sau đọc output của thư mục trước qua
 `terraform_remote_state`.
