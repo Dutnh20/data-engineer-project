@@ -1,0 +1,52 @@
+image: vllm/vllm-openai:v0.35.0
+replicas: 1 # 0 khi không dùng: autoscaler xóa luôn node GPU
+
+model: Qwen/Qwen3-4B-Instruct-2507 # Apache-2.0, không cần HF token; bf16 ~8 GB, còn ~12 GB VRAM của L4 cho KV cache
+servedModelName: edai-base
+maxModelLen: 8192
+gpuMemoryUtilization: 0.90
+toolCallParser: hermes # agent (kagent) gọi tool qua function calling
+
+# Custom model: LoRA adapter tải từ MinIO s3://<bucket>/adapters/<tên>/ lúc pod khởi động.
+# Tên adapter chính là tên model client gửi lên vLLM (agentgateway đổi edai-sql-v1/v2 thành tên này).
+lora:
+  bucket: llm
+  maxRank: 16
+  maxLoras: 2
+  adapters:
+    - edai-sql-v1
+    - edai-sql-v2
+
+s3:
+  endpoint: http://minio.data.svc.cluster.local:9000
+  # Secret có AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY; ExternalSecret từ Vault secret/edai/llm-s3
+  secretName: llm-s3
+  vaultKey: edai/llm-s3
+
+initImage: pgsty/silo:RELEASE.2026-10-18T00-00-00Z # có sẵn mc, cùng image MinIO của dự án
+
+# Cấu hình tối ưu (so với values-baseline.yaml trong docs/edai2_llm_platform.md mục Benchmark):
+# prefix caching vì mọi request text-to-SQL dùng chung system prompt chứa schema; KV cache fp8 để chứa nhiều request hơn.
+extraArgs:
+  - --enable-prefix-caching
+  - --kv-cache-dtype=fp8
+  - --max-num-batched-tokens=8192
+  - --max-num-seqs=128
+
+cache:
+  size: 100Gi
+  storageClass: standard-rwo-retain
+
+resources:
+  requests:
+    cpu: "4"
+    memory: 20Gi
+    nvidia.com/gpu: 1
+  limits:
+    memory: 26Gi
+    nvidia.com/gpu: 1
+
+# Chỉ gateway, Prometheus và Job trong namespace (benchmark, eval) được gọi thẳng vLLM.
+allowFromNamespaces:
+  - agentgateway-system
+  - monitoring

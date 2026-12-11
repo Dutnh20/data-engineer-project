@@ -1,0 +1,64 @@
+# LLM benchmark bằng `vllm bench serve`: quét số request đồng thời, gọi thẳng vLLM và gọi qua agentgateway.
+# BENCH_CONFIG là nhãn cấu hình server đang chạy (optimized = values.yaml, baseline = values-baseline.yaml):
+#   envsubst '${LLM_IMAGE} ${BENCH_CONFIG}' < infra/k8s/llm/jobs/bench.yaml | kubectl apply -f -
+#   kubectl -n llm wait --for=condition=complete job/llm-bench-${BENCH_CONFIG} --timeout=2h
+#   kubectl -n llm logs job/llm-bench-${BENCH_CONFIG} | python -m llm.bench_summary
+# Dataset random có prefix 1024 token chung cho mọi request, giống system prompt chứa schema của text-to-SQL.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: llm-bench-${BENCH_CONFIG}
+  namespace: llm
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      # Chạy cạnh vLLM trên node GPU: image đã có sẵn trên node, không kéo ~10 GB về node khác.
+      nodeSelector:
+        cloud.google.com/gke-accelerator: nvidia-l4
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: bench
+          image: ${LLM_IMAGE}
+          command: ["bash", "-ec"]
+          args:
+            - |
+              run() {  # $1 nhãn, $2 base URL, $3 tên model trên API, $4 số request đồng thời, $5 số request
+                vllm bench serve --backend openai-chat --base-url "$2" --endpoint /v1/chat/completions \
+                  --model Qwen/Qwen3-4B-Instruct-2507 --served-model-name "$3" \
+                  --dataset-name random --random-prefix-len 1024 --random-input-len 256 --random-output-len 128 \
+                  --ignore-eos --num-prompts "$5" --max-concurrency "$4" \
+                  --percentile-metrics ttft,tpot,e2el --metric-percentiles 50,99 \
+                  --save-result --result-dir /work --result-filename r.json
+                python3 -m llm.bench_summary --result /work/r.json --label "$1"
+              }
+              for c in 1 4 16 64; do
+                run "${BENCH_CONFIG}/vllm" http://llm-server.llm.svc.cluster.local:8000 edai-base "$c" $((c < 4 ? 64 : c * 16))
+              done
+              # Qua gateway chỉ đo overhead (auth, prompt guard, đếm token), giữ dưới rate limit 300k token/phút.
+              for c in 1 16; do
+                run "${BENCH_CONFIG}/gateway" http://agentgateway-proxy.agentgateway-system.svc.cluster.local edai-chat "$c" 64
+              done
+          env:
+            - name: OPENAI_API_KEY # vllm bench gửi làm Bearer token; vLLM bỏ qua, gateway kiểm tra
+              valueFrom:
+                secretKeyRef: {name: llm-clients, key: bench-key}
+            - name: HF_HOME # chỉ tải tokenizer
+              value: /work/hf
+          resources:
+            requests:
+              cpu: "2"
+              memory: 4Gi
+            limits:
+              memory: 8Gi
+          volumeMounts:
+            - name: work
+              mountPath: /work
+      volumes:
+        - name: work
+          emptyDir: {}

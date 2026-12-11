@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicas }}
+  strategy:
+    type: Recreate # một GPU: pod cũ phải nhả GPU thì pod mới mới chạy được
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+    spec:
+      nodeSelector:
+        cloud.google.com/gke-accelerator: nvidia-l4
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      {{- if .Values.lora.adapters }}
+      initContainers:
+        - name: fetch-adapters
+          image: {{ .Values.initImage }}
+          command: ["bash", "-ec"]
+          args:
+            - |
+              export MC_CONFIG_DIR=/tmp/mc
+              export MC_HOST_store="${S3_ENDPOINT%%://*}://${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}@${S3_ENDPOINT#*://}"
+              for name in {{ join " " .Values.lora.adapters }}; do
+                mc mirror --overwrite "store/{{ .Values.lora.bucket }}/adapters/${name}" "/adapters/${name}"
+                test -f "/adapters/${name}/adapter_config.json"
+              done
+          env:
+            - name: S3_ENDPOINT
+              value: {{ .Values.s3.endpoint | quote }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.s3.secretName }}
+          volumeMounts:
+            - name: adapters
+              mountPath: /adapters
+      {{- end }}
+      containers:
+        - name: vllm
+          image: {{ .Values.image }}
+          command: ["vllm", "serve", {{ .Values.model | quote }}]
+          args:
+            - --served-model-name={{ .Values.servedModelName }}
+            - --host=0.0.0.0
+            - --port=8000
+            - --max-model-len={{ .Values.maxModelLen }}
+            - --gpu-memory-utilization={{ .Values.gpuMemoryUtilization }}
+            - --enable-auto-tool-choice
+            - --tool-call-parser={{ .Values.toolCallParser }}
+            {{- if .Values.lora.adapters }}
+            - --enable-lora
+            - --max-lora-rank={{ .Values.lora.maxRank }}
+            - --max-loras={{ .Values.lora.maxLoras }}
+            - --lora-modules
+            {{- range .Values.lora.adapters }}
+            - {{ . }}=/adapters/{{ . }}
+            {{- end }}
+            {{- end }}
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8000
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: cache
+              mountPath: /root/.cache/huggingface
+            - name: shm
+              mountPath: /dev/shm
+            - name: adapters
+              mountPath: /adapters
+          # Lần đầu phải tải model (~8 GB) nên cho tới 20 phút để khởi động; các lần sau model nằm sẵn trên PVC.
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 6
+      volumes:
+        - name: cache
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-model-cache
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+        - name: adapters
+          emptyDir: {}
