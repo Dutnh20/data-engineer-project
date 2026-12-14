@@ -1,0 +1,141 @@
+{
+  "passed": true,
+  "scope": "full_parquet_scan",
+  "config_fingerprint": "40ecffcc742d5ce913edd75cb1edcb1fc261727137382d45492656f58d63c9df",
+  "checks": {
+    "customers_row_count_matches_manifest": true,
+    "customers_unique_primary_key": true,
+    "customers_complete_id_domain": true,
+    "customer_changes_row_count_matches_manifest": true,
+    "customer_changes_unique_primary_key": true,
+    "products_row_count_matches_manifest": true,
+    "products_unique_primary_key": true,
+    "products_complete_id_domain": true,
+    "orders_row_count_matches_manifest": true,
+    "orders_unique_primary_key": true,
+    "orders_complete_id_domain": true,
+    "order_items_row_count_matches_manifest": true,
+    "payments_row_count_matches_manifest": true,
+    "payments_unique_primary_key": true,
+    "orders_customer_fk": true,
+    "changes_customer_fk": true,
+    "changes_valid_time": true,
+    "changes_known_values": true,
+    "changes_unique_effective_time": true,
+    "changes_initial_snapshot": true,
+    "changes_one_initial_per_customer": true,
+    "changes_actual_segment_update": true,
+    "items_order_fk": true,
+    "items_product_fk": true,
+    "payments_order_fk": true,
+    "item_arithmetic": true,
+    "customer_before_order": true,
+    "payment_amount": true,
+    "payment_schema_boundary": true,
+    "payment_failure_reason_v2": true,
+    "shipping_city_matches_customer": true,
+    "duplicate_business_fields_unchanged": true,
+    "duplicate_timestamps": true,
+    "changes_count_matches_rate": true,
+    "changes_within_observed_order_history": true,
+    "order_totals_after_deduplication": true,
+    "payment_status_consistency": true,
+    "shipping_distribution_matches_manifest": true,
+    "category_skew": true,
+    "duplicate_count_matches_rate": true,
+    "duplicate_count_matches_manifest": true
+  },
+  "failures": [],
+  "checksums_verified": false,
+  "key_range_chunks": 16,
+  "physical_source_bytes": 100015059774,
+  "physical_source_gb": 100.015059774,
+  "rubric_100gb_met": true,
+  "rows": {
+    "customers": 1000000,
+    "customer_changes": 1075000,
+    "products": 2000000,
+    "orders": 618300000,
+    "order_items": 1577334783,
+    "payments": 697121266
+  },
+  "cardinality": {
+    "customers.customer_id": {
+      "unique_values": 1000000,
+      "rows": 1000000,
+      "ratio": 1.0
+    },
+    "customer_changes.change_id": {
+      "unique_values": 1075000,
+      "rows": 1075000,
+      "ratio": 1.0
+    },
+    "products.product_id": {
+      "unique_values": 2000000,
+      "rows": 2000000,
+      "ratio": 1.0
+    },
+    "orders.order_id": {
+      "unique_values": 618300000,
+      "rows": 618300000,
+      "ratio": 1.0
+    },
+    "order_items.order_item_id": {
+      "unique_values": 1545788088,
+      "rows": 1577334783,
+      "ratio": 0.9800000004184274
+    },
+    "payments.payment_id": {
+      "unique_values": 697121266,
+      "rows": 697121266,
+      "ratio": 1.0
+    },
+    "orders.customer_id": {
+      "unique_values": 1000000,
+      "rows": 618300000,
+      "ratio": 0.0016173378618793467
+    },
+    "order_items.product_id": {
+      "unique_values": 2000000,
+      "rows": 1577334783,
+      "ratio": 0.0012679616410893539
+    },
+    "payments.order_id": {
+      "unique_values": 618300000,
+      "rows": 697121266,
+      "ratio": 0.8869332068260273
+    }
+  },
+  "order_time_range": {
+    "start": "2025-01-01T07:00:00+07:00",
+    "end": "2025-06-30T06:59:59+07:00",
+    "span_days": 179.99998842592592
+  },
+  "customer_history": {
+    "customers_with_updates": 50000,
+    "update_rows": 75000,
+    "initial_rows": 1000000
+  },
+  "shipping_city_counts": {
+    "Ha Noi": 61957582,
+    "Ho Chi Minh": 494759234,
+    "Da Nang": 61583184
+  },
+  "category_counts": {
+    "electronics": 1500000,
+    "fashion": 250000,
+    "home": 250000
+  },
+  "duplicate_extra_rows": 31546695,
+  "duplicate_fraction_of_final_rows": 0.01999999958157266,
+  "schema_versions": [
+    1,
+    2
+  ],
+  "duplicate_amount_effect_vnd": {
+    "raw_item_total": 25277040630293000,
+    "deduplicated_order_total": 24771420887102000,
+    "overcount": 505619743191000,
+    "note": "Order value, not recognized revenue; cancelled/pending orders are included."
+  }
+}

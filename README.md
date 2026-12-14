@@ -101,6 +101,7 @@ Số đo thật, chạy trên Docker Desktop (Windows); chi tiết, cách chạy
 
 | Hạng mục | Kết quả | Tài liệu |
 |---|---|---|
+| Generator 100 GB | 618,3 triệu đơn, 1,58 tỷ dòng `order_items`, 18.589 file Parquet = 100,015 GB; validator DuckDB 41/41 kiểm tra đạt | [data_characteristics.md](docs/data_characteristics.md), [large_data.md](docs/large_data.md) |
 | Pipeline DP1 → DP2 → DP3 | 3 DAG Airflow chạy thành công, nối tiếp nhau | [pipeline_04_airflow.md](docs/pipeline_04_airflow.md) |
 | Spark tối ưu skew | 200.000 đơn: baseline 6,57 s → broadcast 1,18 s (−82%), cùng checksum ở cả 5 mode | [spark_optimization.md](docs/spark_optimization.md) |
 | Spark schema evolution, duplicate | Đọc mặc định mất cột `failure_reason` (22.820 lý do); DP2 bỏ 10.208 dòng trùng, tránh thừa 162 tỷ VND | [spark_offline_problems.md](docs/spark_offline_problems.md) |

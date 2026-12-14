@@ -14,6 +14,8 @@
 - spark_schema_evolution_ml_history.txt, spark_duplicates_ml_history.json: `scripts/demo_schema_evolution.py` và `scripts/demo_duplicates.py`
   trên `ml_history`, chạy ngày 14/12/2026; ảnh plan trong `docs/spark_offline_problems.md`.
 - kafka_delivery_report.json: producer gửi một lần replay bộ `smoke` vào Kafka thật, ACK 14.042 clickstream và 2.302 callback.
+- full_100gb_validation.json: validator DuckDB trên bộ 100 GB (`configs/full_100gb.json`: 618,3 triệu đơn, 100,015 GB Parquet),
+  41/41 kiểm tra đạt, chạy ngày 14/12/2026 ngoài container với `--memory-limit 4GB --threads 4 --chunks 16`.
 - dp4_stream_report.json (watermark 15 phút, passed) và dp4_stream_late_report.json (watermark 1 phút, 434 event bị bỏ, passed=false):
   DP4 Spark Structured Streaming chạy ngày 14/12/2026; ảnh trong `docs/pipeline_05_stream.md`.
 
