@@ -1,33 +1,33 @@
 # Đặc tính dữ liệu sau khi sinh
 
-Nguồn: `output/ml_history` (config `6edecded9bdb…`, generator 1.1.0). Tài liệu này được sinh tự động bằng `scripts/make_data_characteristics.py` từ `manifest.json` và `validation.json`, validator độc lập báo `passed = True`.
+Nguồn: `output/full` (config `40ecffcc742d…`, generator 1.1.0). Tài liệu này được sinh tự động bằng `scripts/make_data_characteristics.py` từ `manifest.json` và `validation.json`, validator độc lập báo `passed = True`.
 
 ## Dung lượng
 
-- Dung lượng Parquet thực tế trên đĩa: **16,746,269 byte (0.0167 GB)**.
-- Mốc rubric 100 GB: **chưa đạt** ở lần chạy này (target_gb = None). Để đạt phải dùng `configs/full_100gb.json` (xem `docs/large_data.md`).
+- Dung lượng Parquet thực tế trên đĩa: **100,015,059,774 byte (100.0151 GB)**.
+- Mốc rubric 100 GB: **đạt** ở lần chạy này (target_gb = 100).
 
 | Bảng | Số dòng |
 |---|---:|
-| `customers` | 20,000 |
-| `customer_changes` | 21,500 |
-| `products` | 10,000 |
-| `orders` | 200,000 |
-| `order_items` | 510,418 |
-| `payments` | 225,533 |
+| `customers` | 1,000,000 |
+| `customer_changes` | 1,075,000 |
+| `products` | 2,000,000 |
+| `orders` | 618,300,000 |
+| `order_items` | 1,577,334,783 |
+| `payments` | 697,121,266 |
 
-Khoảng thời gian đơn hàng: 2025-01-01T00:00:00+00:00 → 2025-12-14T05:17:30+00:00 (347.2 ngày).
+Khoảng thời gian đơn hàng: 2025-01-01T07:00:00+07:00 → 2025-06-30T06:59:59+07:00 (180.0 ngày).
 
 ## Cột bị skew
 
 | Cột | Giá trị | Số dòng | Tỉ lệ |
 |---|---|---:|---:|
-| `orders.shipping_city` | Ho Chi Minh | 159,533 | 79.77% |
-| `orders.shipping_city` | Da Nang | 20,789 | 10.39% |
-| `orders.shipping_city` | Ha Noi | 19,678 | 9.84% |
-| `products.category` | electronics | 7,500 | 75.00% |
-| `products.category` | fashion | 1,250 | 12.50% |
-| `products.category` | home | 1,250 | 12.50% |
+| `orders.shipping_city` | Ho Chi Minh | 494,759,234 | 80.02% |
+| `orders.shipping_city` | Ha Noi | 61,957,582 | 10.02% |
+| `orders.shipping_city` | Da Nang | 61,583,184 | 9.96% |
+| `products.category` | electronics | 1,500,000 | 75.00% |
+| `products.category` | fashion | 250,000 | 12.50% |
+| `products.category` | home | 250,000 | 12.50% |
 
 Skew thành phố làm các phép group/join theo `shipping_city` lệch; skew `order_items.product_id` (một số sản phẩm rất hot) được thấy ở benchmark Spark (`docs/spark_optimization.md`).
 
@@ -35,27 +35,27 @@ Skew thành phố làm các phép group/join theo `shipping_city` lệch; skew `
 
 | Cột | Giá trị khác nhau | Số dòng | Tỉ lệ |
 |---|---:|---:|---:|
-| `customers.customer_id` | 20,000 | 20,000 | 1.0000 |
-| `customer_changes.change_id` | 21,500 | 21,500 | 1.0000 |
-| `products.product_id` | 10,000 | 10,000 | 1.0000 |
-| `orders.order_id` | 200,000 | 200,000 | 1.0000 |
-| `order_items.order_item_id` | 500,210 | 510,418 | 0.9800 |
-| `payments.payment_id` | 225,533 | 225,533 | 1.0000 |
-| `orders.customer_id` | 19,879 | 200,000 | 0.0994 |
-| `order_items.product_id` | 10,000 | 510,418 | 0.0196 |
-| `payments.order_id` | 200,000 | 225,533 | 0.8868 |
+| `customers.customer_id` | 1,000,000 | 1,000,000 | 1.0000 |
+| `customer_changes.change_id` | 1,075,000 | 1,075,000 | 1.0000 |
+| `products.product_id` | 2,000,000 | 2,000,000 | 1.0000 |
+| `orders.order_id` | 618,300,000 | 618,300,000 | 1.0000 |
+| `order_items.order_item_id` | 1,545,788,088 | 1,577,334,783 | 0.9800 |
+| `payments.payment_id` | 697,121,266 | 697,121,266 | 1.0000 |
+| `orders.customer_id` | 1,000,000 | 618,300,000 | 0.0016 |
+| `order_items.product_id` | 2,000,000 | 1,577,334,783 | 0.0013 |
+| `payments.order_id` | 618,300,000 | 697,121,266 | 0.8869 |
 
 Tỉ lệ gần 1 là cột high-cardinality (khóa chính). `order_items.order_item_id` < 1 vì có duplicate; `order_items.product_id` và `orders.customer_id` thấp vì mỗi giá trị lặp nhiều lần.
 
 ## Duplicate offline
 
 - Khóa trùng: `order_item_id`, bản sao thay đổi `created_ts (+1 second)`.
-- Dòng sạch 500,210, bản sao thừa 10,208, tổng 510,418; tỉ lệ **2.00%** (cấu hình 2.00%).
-- Nếu không khử trùng, tổng tiền thô 8,170,786,576,000 VND so với 8,008,621,030,000 VND sau khử trùng: **phình thêm 162,165,546,000 VND**. Order value, not recognized revenue; cancelled/pending orders are included.
+- Dòng sạch 1,545,788,088, bản sao thừa 31,546,695, tổng 1,577,334,783; tỉ lệ **2.00%** (cấu hình 2.00%).
+- Nếu không khử trùng, tổng tiền thô 25,277,040,630,293,000 VND so với 24,771,420,887,102,000 VND sau khử trùng: **phình thêm 505,619,743,191,000 VND**. Order value, not recognized revenue; cancelled/pending orders are included.
 
 ## Schema evolution
 
-Bảng `payments`: đơn có `order_id` ≤ 100,000 dùng schema v1, từ 100,001 dùng v2 (source generation order, not historical event time). Phiên bản quan sát được: [1, 2].
+Bảng `payments`: đơn có `order_id` ≤ 1,000,000 dùng schema v1, từ 1,000,001 dùng v2 (source generation order, not historical event time). Phiên bản quan sát được: [1, 2].
 
 Schema trước (v1):
 

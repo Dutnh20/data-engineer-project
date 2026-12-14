@@ -7,8 +7,8 @@ Cập nhật: 09/12/2026. Rubric gốc: [rubric_raw.txt](rubric_raw.txt).
 Repo `data-engineer-project` là đồ án EDAI K11 – DE, domain thương mại điện tử (điện tử/thời trang/gia dụng, dữ liệu tự sinh bằng Python).
 Đến 09/12/2026, sheet **edai-1 (mini-coursework)** đã có code và đã chạy thật trên Docker Desktop (Windows) cho mọi hạng mục, kèm ảnh
 minh chứng trong từng doc ([validation_status.md](validation_status.md)). Còn:
-- Bộ **100GB** đang sinh (`--resume`); sau đó validate, upload và cập nhật `data_characteristics.md`.
-- Một số ảnh phụ (xem cột "Việc còn lại").
+- Bộ **100GB** đã sinh và validate xong ngày 14/12 (41/41 kiểm tra đạt), `data_characteristics.md` dùng số của bộ này.
+- Một số ảnh phụ không bắt buộc (xem cột "Việc còn lại").
 - Sheet **final coursework** và **edai-2** chưa bắt đầu.
 
 Mục tiêu của file này: một roadmap duy nhất cho cả dự án; biết rõ cái gì đã xong, cái gì còn thiếu, làm theo thứ tự nào, và bằng chứng nào cần nộp.
@@ -24,7 +24,7 @@ Ký hiệu trạng thái: ✅ có code + test · 🟡 có code, thiếu chạy t
 | Hạng mục rubric | Điểm | Code hiện có | TT | Việc còn lại |
 |---|---|---|---|---|
 | Docker + multistage | 5 | `Dockerfile`, `Dockerfile.baseline`, `infra/*/Dockerfile`, [`docs/docker_optimization.md`](docker_optimization.md) |✅  | Xong 08/12: baseline 1,73 GiB → tối ưu 509 MiB (−70,56%), `evidence/image_sizes.csv` và ảnh trong doc |
-| Generator: skew, schema evo, dup 2%, lưu MinIO | 8 | `edai_generator/*`, `configs/full_100gb.json`, `storage.py` | ✅ | Chạy **100GB thật**, validate, upload MinIO; chạy `scripts/make_data_characteristics.py` → cập nhật [`docs/data_characteristics.md`](data_characteristics.md) bằng số thật; ảnh MinIO |
+| Generator: skew, schema evo, dup 2%, lưu MinIO | 8 | `edai_generator/*`, `configs/full_100gb.json`, `storage.py` | ✅ | Xong 14/12: 100,015 GB (618,3 triệu đơn, 18.589 file), validator DuckDB 41/41 đạt (`evidence/full_100gb_validation.json`); [`docs/data_characteristics.md`](data_characteristics.md) sinh lại từ bộ 100 GB. Bản 100 GB không upload MinIO vì ổ thiếu chỗ; upload đã chứng minh bằng `smoke`/`ml_history` (xem [`large_data.md`](large_data.md)) |
 | Generator: late arrival, dup 1,5% | 4 | `streaming.py`, [`docs/pipeline_05_stream.md`](pipeline_05_stream.md) | ✅ | Xong 14/12: ACK Kafka 14.042 + 2.302 (`evidence/kafka_delivery_report.json`); DP4 bỏ 34 callback trùng, clickstream trễ tối đa 599 s không mất event, watermark 1 phút làm mất 434 event; 2 ảnh Structured Streaming |
 | Spark baseline + skew | 5 | `spark_jobs/bench_offline.py`, [`docs/spark_optimization.md`](spark_optimization.md) | ✅ | Số đo xong 09/12 trên `ml_gold_v1` (baseline 6,57 s → broadcast 1,18 s, cùng checksum). 6 ảnh Spark UI trong doc (stage skew, AQE coalesce, plan broadcast, salting) |
 | Spark schema evo + dup | 6 | `silver_transforms.py`, `scripts/demo_schema_evolution.py`, `scripts/demo_duplicates.py`, [`docs/spark_offline_problems.md`](spark_offline_problems.md) | ✅ | Xong 14/12 trên `ml_history`: đọc `default` mất `failure_reason` (22.820 lý do), DP2 bỏ 10.208 dòng trùng (thừa 162.165.546.000 VND); 6 ảnh plan trên History Server |

@@ -165,11 +165,12 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
         """, [history_start, history_end]).fetchone()[0] == 0
         # Both sides are filtered by the same order_id range, so each order meets all of its items and payments.
         # Copies of one item always share order_id (checked by duplicate_business_fields_unchanged above).
+        # DISTINCT (a spillable hash aggregate) instead of a row_number() window: the window ran out of
+        # memory at 4GB on ~100M items per range; copies differing in line_amount still fail the check.
         checks["order_totals_after_deduplication"] = chunked_zero("""
             SELECT count(*) FROM (SELECT * FROM orders WHERE order_id BETWEEN {lo} AND {hi}) o
             LEFT JOIN (SELECT order_id,sum(line_amount) amount FROM (
-                SELECT * FROM order_items WHERE order_id BETWEEN {lo} AND {hi}
-                QUALIFY row_number() OVER(PARTITION BY order_item_id ORDER BY created_ts DESC)=1
+                SELECT DISTINCT order_item_id,order_id,line_amount FROM order_items WHERE order_id BETWEEN {lo} AND {hi}
             ) GROUP BY order_id) i USING(order_id)
             WHERE i.amount IS NULL OR o.total_amount <> i.amount
         """, 1, total_orders)
