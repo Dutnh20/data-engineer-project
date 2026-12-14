@@ -8,6 +8,7 @@ Chạy trong image Spark: spark-submit /opt/app/scripts/demo_schema_evolution.py
 """
 import argparse
 import json
+import os
 import sys
 import time
 
@@ -19,12 +20,17 @@ sys.path.insert(0, ".")
 
 
 def main():
+    """Đọc thư mục payments theo ba cách (default, mergeSchema, explicit) và in báo cáo JSON so sánh."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--payments-dir", required=True, help="Thư mục chứa các file Parquet payments (v1 và v2 trộn)")
     args = parser.parse_args()
     from spark_jobs.silver_contracts import schema_for
-    spark = SparkSession.builder.master("local[2]").appName("EDAI-demo-schema-evolution") \
-        .config("spark.ui.enabled", "false").getOrCreate()
+    builder = SparkSession.builder.master("local[2]").appName("EDAI-demo-schema-evolution") \
+        .config("spark.ui.enabled", "false")
+    eventlog = os.getenv("SPARK_EVENTLOG_DIR")
+    if eventlog:  # xem lại plan từng cách đọc trên Spark History Server
+        builder = builder.config("spark.eventLog.enabled", "true").config("spark.eventLog.dir", eventlog)
+    spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
     path = args.payments_dir.rstrip("/") + "/*.parquet"
     readers = {
@@ -34,13 +40,15 @@ def main():
     }
     report = {}
     for name, read in readers.items():
+        spark.sparkContext.setJobDescription(f"schema evolution: {name}")
         t0 = time.perf_counter()
         df = read()
         has_col = "failure_reason" in df.columns
-        info = {"columns": df.columns, "has_failure_reason": has_col}
-        if has_col:
-            info["failure_reason_non_null"] = df.filter(F.col("failure_reason").isNotNull()).count()
-        info["rows"] = df.count()
+        # Một truy vấn mỗi cách đọc: plan trên Spark UI cho thấy ReadSchema có hay không có failure_reason.
+        reason = F.count("failure_reason") if has_col else F.lit(None).cast("long")
+        row = df.agg(F.count("*").alias("rows"), F.count(F.when(F.col("status") == "failed", 1)).alias("failed"),
+                     reason.alias("failure_reason_non_null")).first()
+        info = {"columns": df.columns, "has_failure_reason": has_col, **row.asDict()}
         info["seconds"] = round(time.perf_counter() - t0, 2)
         report[name] = info
     print(json.dumps(report, indent=2, ensure_ascii=False))

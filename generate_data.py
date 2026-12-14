@@ -13,12 +13,14 @@ import sys
 
 
 def main():
+    """Chạy lần lượt sinh dữ liệu, kiểm tra và lập lịch sự kiện stream theo config."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path,
                         default=Path(__file__).parent / "configs/smoke.json")
     parser.add_argument("--out", type=Path, default=Path("output/smoke"))
     parser.add_argument("--resume", action="store_true",
-                        help="Tiếp tục cùng thư mục, cùng cấu hình sau khi bị dừng")
+                        help="Tiếp tục cùng thư mục, cùng cấu hình sau khi bị dừng "
+                             "(tự bật khi --out đã có journal.sqlite của generator)")
     parser.add_argument("--stream-orders", type=int, default=2000,
                         help="Sinh sự kiện từ N đơn đầu tiên; 0 để bỏ qua")
     parser.add_argument("--checksums", action="store_true",
@@ -35,8 +37,14 @@ def main():
 
         # Bước 1: đọc config. Seed giúp chạy lại cho ra cùng dữ liệu.
         cfg = load_config(args.config)
+        # Chạy lại đúng lệnh trên thư mục do chính generator tạo thì tiếp tục thay vì báo lỗi:
+        # RunStore vẫn chặn khi config khác checkpoint, và thư mục không có journal vẫn bị từ chối.
+        resume = args.resume or (args.out / "journal.sqlite").is_file()
+        if resume and not args.resume:
+            print(f"{args.out} đã có dữ liệu của generator: tiếp tục với cùng cấu hình "
+                  "(bộ đã sinh xong thì chỉ kiểm tra lại).", flush=True)
         print("[1/3] Sinh các bảng nguồn thành file Parquet...", flush=True)
-        manifest = generate(cfg, args.out, resume=args.resume)
+        manifest = generate(cfg, args.out, resume=resume)
 
         # Bước 2: kiểm tra PK/FK, tổng tiền, duplicate, schema và lịch sử.
         print("[2/3] Kiểm tra độc lập dữ liệu đầu ra...", flush=True)

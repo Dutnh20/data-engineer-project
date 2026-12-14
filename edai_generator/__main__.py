@@ -1,4 +1,4 @@
-"""Command-line interface: offline, validate, plan-stream, produce, consume, upload."""
+"""Command-line interface: offline, validate, plan-stream, produce, consume, upload, rag-corpus, rag-upload."""
 
 import argparse
 from dataclasses import replace
@@ -24,7 +24,11 @@ def build_parser():
     validate = subs.add_parser("validate", help="Independently validate complete Parquet source")
     validate.add_argument("--out", type=Path, required=True)
     validate.add_argument("--checksums", action="store_true")
-    validate.add_argument("--memory-limit", default="512MB")
+    validate.add_argument("--memory-limit", default="512MB",
+                          help="DuckDB memory limit; use 4GB or more for the 100GB profile")
+    validate.add_argument("--threads", type=int, default=2, help="DuckDB worker threads")
+    validate.add_argument("--chunks", type=int, default=1,
+                          help="Run the large GROUP BY checks per key range; use 16 for the 100GB profile")
 
     plan = subs.add_parser("plan-stream", help="Generate a deterministic source arrival schedule")
     plan.add_argument("--out", type=Path, required=True)
@@ -38,6 +42,11 @@ def build_parser():
     produce.add_argument("--speed", type=float, default=60)
     produce.add_argument("--max-rate", type=float, default=500)
     produce.add_argument("--clock", choices=["historical", "wall"], default="historical")
+    reuse = produce.add_mutually_exclusive_group()
+    reuse.add_argument("--fresh-topics", action="store_true",
+                       help="Delete and recreate the target topics first (one clean replay)")
+    reuse.add_argument("--append", action="store_true",
+                       help="Allow replaying into topics that already hold messages")
 
     consume = subs.add_parser("consume", help="Read a bounded Kafka sample")
     consume.add_argument("--out", type=Path, required=True)
@@ -50,6 +59,17 @@ def build_parser():
     upload.add_argument("--endpoint", default=os.getenv("S3_ENDPOINT_URL", "http://localhost:9010"))
     upload.add_argument("--bucket", default="source-department")
     upload.add_argument("--prefix")
+
+    corpus = subs.add_parser("rag-corpus", help="Generate the synthetic Vietnamese RAG corpus and golden Q&A set")
+    corpus.add_argument("--config", type=Path, default=Path("configs/smoke.json"))
+    corpus.add_argument("--out", type=Path, required=True)
+    corpus.add_argument("--corpus-version", default="v1", help="Label and S3 prefix of this corpus")
+    corpus.add_argument("--products", type=int, default=200, help="Product pages sampled from the catalog")
+
+    rag_upload = subs.add_parser("rag-upload", help="Publish a RAG corpus to MinIO, _READY.json last")
+    rag_upload.add_argument("--out", type=Path, required=True)
+    rag_upload.add_argument("--endpoint", default=os.getenv("S3_ENDPOINT_URL", "http://localhost:9010"))
+    rag_upload.add_argument("--bucket", default="rag-raw")
 
     preview = subs.add_parser("preview", help="Print a few rows and the physical schema")
     preview.add_argument("file", type=Path)
@@ -75,19 +95,27 @@ def main():
             return 0
         if args.command == "validate":
             from .validate import validate_run
-            result = validate_run(args.out, args.checksums, args.memory_limit)
+            result = validate_run(args.out, args.checksums, args.memory_limit, args.threads, args.chunks)
         elif args.command == "plan-stream":
             from .streaming import plan_stream
             result = plan_stream(args.out, args.orders, args.first_order, args.topic_prefix)
         elif args.command == "produce":
             from .streaming import produce_stream
-            result = produce_stream(args.out, args.bootstrap, args.speed, args.max_rate, args.clock)
+            result = produce_stream(args.out, args.bootstrap, args.speed, args.max_rate, args.clock,
+                                    args.fresh_topics, args.append)
         elif args.command == "consume":
             from .streaming import consume_sample
             result = consume_sample(args.out, args.bootstrap, args.limit, args.timeout)
         elif args.command == "upload":
             from .storage import upload_run
             result = upload_run(args.out, args.endpoint, args.bucket, args.prefix)
+        elif args.command == "rag-corpus":
+            from .config import load_config
+            from .rag_corpus import write_corpus
+            result = write_corpus(load_config(args.config), args.out, args.corpus_version, args.products)
+        elif args.command == "rag-upload":
+            from .rag_corpus import upload_corpus
+            result = upload_corpus(args.out, args.endpoint, args.bucket)
         elif args.command == "preview":
             import pyarrow.parquet as pq
             if args.rows < 1:

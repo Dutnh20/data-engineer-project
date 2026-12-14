@@ -5,3 +5,11 @@ __pycache__/
 output/*
 !output/.gitkeep
 *.zip
+dbt/target/
+dbt/logs/
+dbt/.user.yml
+# Terraform: provider tải về, state local của bootstrap, biến chứa project/billing thật
+.terraform/
+*.tfstate
+*.tfstate.backup
+infra/terraform/common.tfvars

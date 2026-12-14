@@ -1,5 +1,5 @@
-# Overlay: docker compose -f compose.yaml -f compose.spark.yaml ...
-# The base file owns the existing storage service and network/project name.
+# Overlay: docker compose -f compose.yaml -f compose.spark.yaml --profile spark ...
+# File gốc sở hữu MinIO/Kafka và tên project/network. Toàn bộ service Spark chỉ khai báo ở đây.
 x-spark-common: &spark-common
   image: edai-spark-lab:3.5.6
   build:
@@ -14,17 +14,21 @@ x-spark-common: &spark-common
     PYSPARK_PYTHON: python3
     PYTHONPATH: /opt/app
     SPARK_DAEMON_MEMORY: 512m
+    TZ: UTC
   volumes:
     - ./output:/data
+    - ./spark-apps:/opt/spark-apps:ro
     - spark_events:/opt/spark/events
 
 services:
   spark-master:
     <<: *spark-common
     hostname: spark-master
-    entrypoint: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    entrypoint: ["/opt/spark/bin/spark-class"]
+    command: ["org.apache.spark.deploy.master.Master", "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
     ports:
       - "127.0.0.1:8090:8080"
+      - "127.0.0.1:7077:7077"
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/json/', timeout=3).read()"]
       interval: 5s
@@ -39,7 +43,8 @@ services:
     depends_on:
       spark-master:
         condition: service_healthy
-    entrypoint: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "--host", "spark-worker", "--webui-port", "8081", "--cores", "2", "--memory", "2g", "--work-dir", "/opt/spark/work", "spark://spark-master:7077"]
+    entrypoint: ["/opt/spark/bin/spark-class"]
+    command: ["org.apache.spark.deploy.worker.Worker", "--host", "spark-worker", "--webui-port", "8081", "--cores", "2", "--memory", "2g", "--work-dir", "/opt/spark/work", "spark://spark-master:7077"]
     ports:
       - "127.0.0.1:8091:8081"
     healthcheck:
@@ -55,7 +60,8 @@ services:
     environment:
       <<: *spark-env
       SPARK_HISTORY_OPTS: "-Dspark.history.fs.logDirectory=file:///opt/spark/events -Dspark.history.ui.port=18080"
-    entrypoint: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+    entrypoint: ["/opt/spark/bin/spark-class"]
+    command: ["org.apache.spark.deploy.history.HistoryServer"]
     ports:
       - "127.0.0.1:18081:18080"
     restart: unless-stopped
@@ -72,6 +78,7 @@ services:
       SPARK_MASTER_URL: spark://spark-master:7077
       SPARK_DRIVER_HOST: edai-silver-job
       SPARK_EVENTLOG_DIR: file:///opt/spark/events
+    # run_job.sh: tham số đầu là file .py thì chạy job đó, ngược lại mặc định DP2 Bronze -> Silver.
     entrypoint: ["/bin/bash", "/opt/app/run_job.sh"]
     ports:
       - "127.0.0.1:4041:4040"

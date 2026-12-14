@@ -1,0 +1,10 @@
+# File chạy trong container Linux phải giữ LF, kể cả khi clone trên Windows (core.autocrlf=true):
+# script .sh có CRLF sẽ hỏng với lỗi "/bin/sh^M: bad interpreter".
+*.sh        text eol=lf
+Dockerfile* text eol=lf
+*.py        text eol=lf
+*.sql       text eol=lf
+*.yaml      text eol=lf
+*.yml       text eol=lf
+*.lock      text eol=lf
+*.tmpl      text eol=lf

@@ -25,7 +25,8 @@ services:
       - "127.0.0.1:9010:9000"
       - "127.0.0.1:9011:9001"
     volumes:
-      - minio_data:/data
+      # Bind mount ra thư mục repo (ổ D:) thay vì volume trong ổ ảo Docker Desktop (ổ C:), để đủ chỗ cho bộ 100 GB.
+      - ./output/minio:/data
     restart: unless-stopped
 
   kafka-init:
@@ -57,6 +58,12 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Topic chỉ do generator tạo (3 partition). Không tự tạo topic khi consumer/Flink gõ sai tên.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 3
+      # Giữ message vô hạn: mặc định 7 ngày làm topic rỗng khi chạy lại Flink/DP4 sau một tuần.
+      # Dung lượng có giới hạn vì `produce` từ chối replay chồng (dùng --fresh-topics để làm mới).
+      KAFKA_LOG_RETENTION_MS: -1
       KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
     ports:
@@ -71,30 +78,9 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  spark-master:
-    image: apache/spark:3.5.6
-    command:
-      - /opt/spark/bin/spark-class
-      - org.apache.spark.deploy.master.Master
-    ports:
-      - "127.0.0.1:8081:8080"
-      - "127.0.0.1:7077:7077"
-    volumes:
-      - ./spark-apps:/opt/spark-apps
-    restart: unless-stopped
-
-  spark-worker:
-    image: apache/spark:3.5.6
-    command:
-      - /opt/spark/bin/spark-class
-      - org.apache.spark.deploy.worker.Worker
-      - spark://spark-master:7077
-    depends_on:
-      - spark-master
-    volumes:
-      - ./spark-apps:/opt/spark-apps
-    restart: unless-stopped
+  # Spark master/worker/history/job nằm trong overlay compose.spark.yaml (profile "spark").
+  # Không khai báo lại ở đây: Compose sẽ gộp `command` của file gốc vào `entrypoint`
+  # của overlay, khiến Master/Worker nhận tham số thừa và không khởi động.
 
 volumes:
-  minio_data:
   kafka_data:

@@ -4,15 +4,18 @@ build_features    : feat_customer_orders.py; cột event_timestamp + created, po
 validate_features : đọc lại marker/report; kiểm tra quality check, có event_timestamp và created.
 """
 from datetime import datetime
+
 from airflow import DAG
 from airflow.providers.docker.operators.docker import DockerOperator
 
-from edai_common import BASE_DAG, spark_task, validate_task, var
+from edai_common import BASE_DAG, RUN_NEXT, params, spark_task, validate_task, var
 
 with DAG(dag_id="edai_dp3_feature_table", description="DP3 Gold -> feat_ table", start_date=datetime(2026, 10, 1),
-         params={}, tags=["edai", "dp3", "feature"], **BASE_DAG) as dag:
-    gold, feat = var("gold_version", "gold_v2"), var("feat_version", "feat_v1")
-    window, snaps = var("feat_window_days", "90"), var("feat_snapshots", "1")
+         # run_next được DP2 truyền sang; DP3 là DAG cuối nên không dùng tới.
+         params={**params("gold_version", "feat_version", "feat_window_days", "feat_snapshots"), **RUN_NEXT},
+         tags=["edai", "dp3", "feature"], doc_md=__doc__, **BASE_DAG) as dag:
+    gold, feat = var("gold_version"), var("feat_version")
+    window, snaps = var("feat_window_days"), var("feat_snapshots")
     build = spark_task(DockerOperator, "build_features",
                        f"feat_customer_orders.py --gold-version {gold} --feat-version {feat} "
                        f"--window-days {window} --snapshots {snaps} --out /data/features/{feat}")

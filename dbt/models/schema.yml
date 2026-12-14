@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: int_orders
+    description: Đơn hàng kèm customer_id, segment và thành phố của khách tại thời điểm đặt (view).
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: segment_at_order
+        data_tests: [not_null]
+
+  - name: mart_customer_value
+    description: Một dòng mỗi khách hàng; value_tier chia khách thành 4 nhóm bằng nhau theo doanh thu.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: value_tier
+        data_tests:
+          - accepted_values:
+              values: ["top", "high", "mid", "low"]
+
+  - name: mart_category_segment_sales
+    description: Doanh thu đơn hoàn tất theo ngành hàng × segment lúc đặt hàng.
+    columns:
+      - name: category
+        data_tests: [not_null]

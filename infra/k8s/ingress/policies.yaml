@@ -1,0 +1,46 @@
+# Policy dùng chung của F5 NGINX Ingress Controller, VirtualServer ở namespace khác tham chiếu tới bằng ingress/<tên>.
+# File htpasswd (bcrypt) lấy từ Vault: vault kv put secret/edai/ingress htpasswd="$(htpasswd -nbB admin '<mật khẩu>')"
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: basic-auth
+  namespace: ingress
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  target:
+    name: basic-auth
+    template:
+      type: nginx.org/htpasswd
+  data:
+    - secretKey: htpasswd
+      remoteRef:
+        key: edai/ingress
+        property: htpasswd
+---
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata:
+  name: basic-auth
+  namespace: ingress
+spec:
+  basicAuth:
+    realm: EDAI
+    secret: basic-auth
+---
+# Giới hạn theo IP client: 10 request/giây, cho dồn tối đa 20; vượt quá trả 429.
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata:
+  name: rate-limit
+  namespace: ingress
+spec:
+  rateLimit:
+    rate: 10r/s
+    burst: 20
+    noDelay: true
+    key: ${binary_remote_addr}
+    zoneSize: 10M
+    rejectCode: 429

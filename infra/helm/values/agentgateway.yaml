@@ -1,0 +1,4 @@
+# agentgateway v1.8.1 (oci://cr.agentgateway.dev/charts/agentgateway). Proxy được dựng theo Gateway trong
+# infra/k8s/llm/agentgateway.yaml; values này chỉ cho controller.
+monitoring:
+  enabled: true # ServiceMonitor controller, PodMonitor proxy (cổng 15020) và dashboard Grafana có sẵn của agentgateway

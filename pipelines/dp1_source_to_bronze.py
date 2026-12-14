@@ -32,18 +32,22 @@ MISSING = {"404", "NoSuchKey", "NoSuchBucket", "NotFound"}
 
 
 def utc_now():
+    """Thời điểm hiện tại (UTC, ISO 8601) cho report và metadata."""
     return datetime.now(timezone.utc).isoformat()
 
 
 def sha256(data):
+    """SHA256 dạng hex của một chuỗi byte."""
     return hashlib.sha256(data).hexdigest()
 
 
 def json_bytes(value):
+    """JSON ổn định (sort key, UTF-8) để checksum không đổi giữa các lần ghi."""
     return (json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
 
 
 def head_optional(s3, bucket, key):
+    """HEAD một object; trả None nếu không tồn tại, lỗi khác thì raise."""
     try:
         return s3.head_object(Bucket=bucket, Key=key)
     except ClientError as exc:
@@ -66,6 +70,7 @@ def read_metadata(s3, bucket, key):
 
 
 def validate_prefix(value, label):
+    """Chỉ chấp nhận prefix gồm chữ, số, '_' hoặc '-' phân tách bằng '/'."""
     # Giới hạn tên rõ ràng, tránh đường dẫn '..' và ký tự điều khiển.
     if not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", value):
         raise ValueError(f"{label}: use letters, digits, '_' or '-' separated by '/'")
@@ -132,6 +137,7 @@ def load_source_contract(s3, bucket, prefix):
 
 
 def ensure_bucket(s3, bucket):
+    """Tạo bucket nếu chưa có."""
     try:
         s3.head_bucket(Bucket=bucket)
     except ClientError as exc:
@@ -154,6 +160,7 @@ def bind_dataset(s3, bucket, prefix, identity):
 
 
 def assert_object_metadata(head, entry, fingerprint, key, index_hash=None):
+    """Object phải đúng kích thước và metadata sha256/fingerprint của inventory."""
     if head is None:
         raise ValueError(f"Missing object: {key}")
     expected = {"sha256": entry["sha256"], "source-fingerprint": fingerprint}
@@ -193,6 +200,7 @@ def verify_parquet(s3, bucket, key, entry, head):
 
 
 def save_local_report(directory, report):
+    """Ghi ingestion_report.json vào thư mục báo cáo cục bộ của lần chạy."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "ingestion_report.json").write_bytes(json_bytes(report))
 
@@ -315,6 +323,7 @@ def run_pipeline(s3, *, source_prefix, dataset_version, out,
 
 
 def main(argv=None):
+    """CLI DP1: đọc tham số, tạo S3 client và chạy pipeline; exit 1 nếu thất bại."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-prefix", required=True, help="Example: synthetic/smoke")
     parser.add_argument("--dataset-version", required=True, help="Example: smoke_v1")

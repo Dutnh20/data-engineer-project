@@ -11,7 +11,7 @@ Mở đúng thư mục dự án. `cd` nhận đường dẫn thư mục, không 
 Ví dụ:
 
 ```powershell
-cd D:\edai-lab\synthetic_generator
+cd D:\edai-synthetic-generator
 Get-ChildItem
 docker compose config --services
 docker compose build generator
@@ -44,7 +44,7 @@ docker compose up -d --wait kafka
 Sau đó quay về thư mục generator, dùng file addon và .env của nền móng:
 
 ```powershell
-cd D:\edai-lab\synthetic_generator
+cd D:\edai-synthetic-generator
 docker compose -f compose.addon.yaml --env-file D:\edai-foundation\.env build generator
 docker compose -f compose.addon.yaml --env-file D:\edai-foundation\.env run --rm generator offline --config configs/smoke.json --out /data/smoke
 docker compose -f compose.addon.yaml --env-file D:\edai-foundation\.env run --rm generator validate --out /data/smoke --checksums
@@ -81,8 +81,9 @@ sẵn sàng ngay sau lần khởi động đầu, xem log MinIO rồi chạy l�
 Không suy ra đã gửi Kafka chỉ vì có file events.jsonl.
 
 Chạy producer lại với cùng plan sẽ gửi lại các event ID. Đây là replay toàn bộ,
-khác với 1,5% duplicate được chèn trong một lần chạy. Khi đối soát, dùng topic
-prefix mới cho mỗi thí nghiệm, ví dụ:
+khác với 1,5% duplicate được chèn trong một lần chạy. Vì vậy `produce` từ chối ghi vào
+topic đã có message: thêm `--fresh-topics` để xóa và tạo lại topic (một lần replay sạch),
+hoặc `--append` nếu cố ý ghi thêm. Muốn giữ dữ liệu cũ, dùng topic prefix mới cho mỗi thí nghiệm:
 
 ```powershell
 docker compose run --rm generator plan-stream --out /data/smoke --orders 8000 --topic-prefix edai.experiment2

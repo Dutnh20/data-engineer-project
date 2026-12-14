@@ -1,0 +1,22 @@
+# F5 NGINX Ingress Controller (chart oci://ghcr.io/nginx/charts/nginx-ingress 2.9.2).
+# Không dùng community ingress-nginx: dự án đó đã ngừng phát triển từ 03/2026.
+controller:
+  replicaCount: 2
+  nodeSelector:
+    pool: serving
+  tolerations:
+    - key: workload
+      operator: Equal
+      value: serving
+      effect: NoSchedule
+  ingressClass:
+    name: nginx
+    setAsDefaultIngress: true
+  enableCertManager: true # VirtualServer tự xin chứng chỉ qua spec.tls.cert-manager
+  enableSnippets: false
+  service:
+    # IP tĩnh tạo bằng Terraform dns/ (output ingress_ip); install.sh truyền qua --set.
+    loadBalancerIP: ""
+    externalTrafficPolicy: Local # giữ IP thật của client cho rate limit
+prometheus:
+  create: true

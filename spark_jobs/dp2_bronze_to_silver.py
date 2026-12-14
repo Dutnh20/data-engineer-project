@@ -17,13 +17,20 @@ PIPELINE_VERSION = "1.0.0"
 
 
 def now():
+    """Thời điểm hiện tại (UTC, ISO 8601) cho report."""
     return datetime.now(timezone.utc).isoformat()
 
 
 def code_fingerprint():
+    """SHA256 của source code DP2; đổi code thì phải dùng silver_version mới.
+
+    Xuống dòng được chuẩn hóa về LF: cùng một code checkout trên Windows (CRLF) hay Linux (LF)
+    cho cùng fingerprint, nên snapshot dùng lại được giữa các máy.
+    """
     root = Path(__file__).parent
     names = ("silver_contracts.py", "silver_transforms.py", "snapshot_store.py", "dp2_bronze_to_silver.py")
-    return digest(b"\n".join(name.encode() + b"\n" + (root / name).read_bytes() for name in names))
+    return digest(b"\n".join(name.encode() + b"\n" + (root / name).read_bytes().replace(b"\r\n", b"\n")
+                            for name in names))
 
 
 def run_pipeline(bronze, silver, *, bronze_version, silver_version, out, spark_factory):
@@ -107,6 +114,7 @@ def run_pipeline(bronze, silver, *, bronze_version, silver_version, out, spark_f
 
 
 def make_spark(endpoint, shuffle_partitions):
+    """Tạo SparkSession có cấu hình S3A cho MinIO và kiểm tra Hadoop 3.3.4."""
     from pyspark.sql import SparkSession
     if shuffle_partitions < 1:
         raise ValueError("--shuffle-partitions must be positive")
@@ -130,6 +138,7 @@ def make_spark(endpoint, shuffle_partitions):
 
 
 def main(argv=None):
+    """CLI DP2: chạy pipeline và in tóm tắt JSON; exit 1 nếu thất bại."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bronze-version", required=True)
     parser.add_argument("--silver-version", required=True)

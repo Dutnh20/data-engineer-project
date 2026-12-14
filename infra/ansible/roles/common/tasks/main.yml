@@ -1,0 +1,24 @@
+- name: Thư mục secret trên máy chạy Ansible (ngoài repo)
+  ansible.builtin.file:
+    path: "{{ secrets_dir }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Cài gói cơ bản
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, jq, unattended-upgrades]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Múi giờ Việt Nam (log của Jenkins, Vault dễ đối chiếu)
+  community.general.timezone:
+    name: Asia/Ho_Chi_Minh
+
+- name: Thư mục gốc của các service
+  ansible.builtin.file:
+    path: "{{ base_dir }}"
+    state: directory
+    mode: "0755"

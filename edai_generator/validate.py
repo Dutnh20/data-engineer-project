@@ -3,6 +3,7 @@
 from fractions import Fraction
 import json
 from pathlib import Path
+import shutil
 
 import duckdb
 import pyarrow.parquet as pq
@@ -17,14 +18,29 @@ def sql_string(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def validate_run(root, checksums=False, memory_limit="512MB"):
+def id_ranges(low, high, parts):
+    """Split [low, high] into at most `parts` contiguous, non-overlapping inclusive ranges."""
+    step = -(-(high - low + 1) // parts)
+    return [(start, min(start + step - 1, high)) for start in range(low, high + 1, step)]
+
+
+def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=1):
     """Check physical files, FK ranges, arithmetic, duplicates and schema versions.
 
     DuckDB can spill to disk; the full validation of 100GB still takes time and
-    additional temporary disk space. This command never repairs the dirty data.
+    additional temporary disk space. For the 100GB profile use e.g.
+    memory_limit="4GB" or more and more threads, and chunks=16: the checks that
+    group billions of rows by key then run once per key range, so each range
+    spills about 1/chunks of the data (every group lies in exactly one range, so
+    the result is the same). The spill directory is removed afterwards. This
+    command never repairs the dirty data.
     """
+    if type(threads) is not int or threads < 1:
+        raise ValueError("threads must be a positive integer")
+    if type(chunks) is not int or chunks < 1:
+        raise ValueError("chunks must be a positive integer")
     root, cfg, manifest = load_completed_run(root)
-    inventory = [json.loads(line) for line in (root / "file_index.jsonl").read_text().splitlines()]
+    inventory = [json.loads(line) for line in (root / "file_index.jsonl").read_text(encoding="utf-8").splitlines()]
     failures = []
     observed_paths = {str(path.relative_to(root)).replace("\\", "/")
                       for path in (root / "source" / "offline").rglob("*.parquet")}
@@ -73,9 +89,10 @@ def validate_run(root, checksums=False, memory_limit="512MB"):
     checks = {}
     counts = {}
     cardinality = {}
+    key_bounds = {}
     try:
         db.execute(f"SET memory_limit={sql_string(memory_limit)}")
-        db.execute("SET threads=2")
+        db.execute(f"SET threads={threads}")
         db.execute("SET preserve_insertion_order=false")
         db.execute(f"SET temp_directory={sql_string(temporary.as_posix())}")
         for table in ("customers", "customer_changes", "products", "orders", "order_items", "payments"):
@@ -87,6 +104,7 @@ def validate_run(root, checksums=False, memory_limit="512MB"):
                 f"SELECT count(*),count(DISTINCT {key}),min({key}),max({key}) FROM {table}"
             ).fetchone()
             counts[table] = count
+            key_bounds[table] = (low, high)
             cardinality[f"{table}.{key}"] = {"unique_values": distinct, "rows": count, "ratio": distinct / count}
             checks[f"{table}_row_count_matches_manifest"] = count == manifest["tables"][table]["rows"]
             if table != "order_items":
@@ -111,14 +129,27 @@ def validate_run(root, checksums=False, memory_limit="512MB"):
             "item_arithmetic": "SELECT count(*) FROM order_items WHERE quantity <= 0 OR unit_price <= 0 OR discount_amount < 0 OR discount_amount > quantity*unit_price OR line_amount IS NULL OR line_amount <> quantity*unit_price-discount_amount",
             "customer_before_order": "SELECT count(*) FROM orders o JOIN customers c USING(customer_id) WHERE o.order_ts < c.signup_ts OR o.order_ts IS NULL",
             "payment_amount": "SELECT count(*) FROM payments p JOIN orders o USING(order_id) WHERE p.amount <> o.total_amount OR p.amount IS NULL OR p.payment_ts < o.order_ts",
-            "duplicate_business_fields_unchanged": "SELECT count(*) FROM (SELECT order_item_id FROM order_items GROUP BY order_item_id HAVING count(DISTINCT (order_id,product_id,quantity,unit_price,discount_amount,line_amount))<>1 OR count(*)>2)",
-            "duplicate_timestamps": "SELECT count(*) FROM (SELECT order_item_id FROM order_items GROUP BY order_item_id HAVING count(*)=2 AND max(created_ts)-min(created_ts)<>INTERVAL '1 second')",
             "payment_schema_boundary": f"SELECT count(*) FROM payments WHERE order_id<={cfg.schema_change_after_order} AND failure_reason IS NOT NULL",
             "payment_failure_reason_v2": f"SELECT count(*) FROM payments WHERE order_id>{cfg.schema_change_after_order} AND ((status='failed' AND failure_reason IS NULL) OR (status<>'failed' AND failure_reason IS NOT NULL))",
             "shipping_city_matches_customer": "SELECT count(*) FROM orders o JOIN customers c USING(customer_id) WHERE o.shipping_city<>c.city",
         }
         for label, query in zero_queries.items():
             checks[label] = db.execute(query).fetchone()[0] == 0
+
+        def chunked_zero(query, low, high):
+            """True when `query` (with {lo}/{hi} key bounds) counts 0 rows in every key range."""
+            return sum(db.execute(query.format(lo=lo, hi=hi)).fetchone()[0]
+                       for lo, hi in id_ranges(low, high, chunks)) == 0
+
+        item_ranges = key_bounds["order_items"]
+        checks["duplicate_business_fields_unchanged"] = chunked_zero(
+            "SELECT count(*) FROM (SELECT order_item_id FROM order_items WHERE order_item_id BETWEEN {lo} AND {hi} "
+            "GROUP BY order_item_id HAVING count(DISTINCT (order_id,product_id,quantity,unit_price,discount_amount,line_amount))<>1 OR count(*)>2)",
+            *item_ranges)
+        checks["duplicate_timestamps"] = chunked_zero(
+            "SELECT count(*) FROM (SELECT order_item_id FROM order_items WHERE order_item_id BETWEEN {lo} AND {hi} "
+            "GROUP BY order_item_id HAVING count(*)=2 AND max(created_ts)-min(created_ts)<>INTERVAL '1 second')",
+            *item_ranges)
         change_rate = Fraction(str(cfg.customer_change_fraction))
         expected_customers = cfg.customers * change_rate.numerator // change_rate.denominator
         changed_customers, updates = db.execute("""
@@ -132,24 +163,26 @@ def validate_run(root, checksums=False, memory_limit="512MB"):
             SELECT count(*) FROM customer_changes
             WHERE change_type='UPDATE' AND (effective_ts < ? OR effective_ts > ?)
         """, [history_start, history_end]).fetchone()[0] == 0
-        db.execute("""CREATE VIEW clean_items AS SELECT * FROM order_items
-                      QUALIFY row_number() OVER(PARTITION BY order_item_id ORDER BY created_ts DESC)=1""")
-        mismatches = db.execute("""
-            SELECT count(*) FROM orders o
-            LEFT JOIN (SELECT order_id,sum(line_amount) amount FROM clean_items GROUP BY order_id) i USING(order_id)
+        # Both sides are filtered by the same order_id range, so each order meets all of its items and payments.
+        # Copies of one item always share order_id (checked by duplicate_business_fields_unchanged above).
+        checks["order_totals_after_deduplication"] = chunked_zero("""
+            SELECT count(*) FROM (SELECT * FROM orders WHERE order_id BETWEEN {lo} AND {hi}) o
+            LEFT JOIN (SELECT order_id,sum(line_amount) amount FROM (
+                SELECT * FROM order_items WHERE order_id BETWEEN {lo} AND {hi}
+                QUALIFY row_number() OVER(PARTITION BY order_item_id ORDER BY created_ts DESC)=1
+            ) GROUP BY order_id) i USING(order_id)
             WHERE i.amount IS NULL OR o.total_amount <> i.amount
-        """).fetchone()[0]
-        checks["order_totals_after_deduplication"] = mismatches == 0
-        checks["payment_status_consistency"] = db.execute("""
-            SELECT count(*) FROM orders o LEFT JOIN (
+        """, 1, total_orders)
+        checks["payment_status_consistency"] = chunked_zero("""
+            SELECT count(*) FROM (SELECT * FROM orders WHERE order_id BETWEEN {lo} AND {hi}) o LEFT JOIN (
                 SELECT order_id,count(*) FILTER(WHERE status='succeeded') successes,
                        count(*) FILTER(WHERE status='pending') pending
-                FROM payments GROUP BY order_id
+                FROM payments WHERE order_id BETWEEN {lo} AND {hi} GROUP BY order_id
             ) p USING(order_id)
             WHERE p.order_id IS NULL OR (o.status='completed' AND p.successes<>1)
               OR (o.status<>'completed' AND p.successes<>0)
               OR (o.status='pending' AND p.pending<>1)
-        """).fetchone()[0] == 0
+        """, 1, total_orders)
         for table, column in (("orders", "customer_id"), ("order_items", "product_id"), ("payments", "order_id")):
             unique = db.execute(f"SELECT count(DISTINCT {column}) FROM {table}").fetchone()[0]
             cardinality[f"{table}.{column}"] = {"unique_values": unique, "rows": counts[table], "ratio": unique / counts[table]}
@@ -169,7 +202,7 @@ def validate_run(root, checksums=False, memory_limit="512MB"):
             "passed": all(checks.values()), "scope": "full_parquet_scan",
             "config_fingerprint": cfg.fingerprint(),
             "checks": checks, "failures": [name for name, good in checks.items() if not good],
-            "checksums_verified": checksums, "physical_source_bytes": actual_bytes,
+            "checksums_verified": checksums, "key_range_chunks": chunks, "physical_source_bytes": actual_bytes,
             "physical_source_gb": actual_bytes / 1e9, "rubric_100gb_met": actual_bytes >= 100_000_000_000,
             "rows": counts, "cardinality": cardinality,
             "order_time_range": {"start": history_start.isoformat(), "end": history_end.isoformat(),
@@ -187,3 +220,5 @@ def validate_run(root, checksums=False, memory_limit="512MB"):
         return report
     finally:
         db.close()
+        # Chỉ xóa thư mục spill do validator tạo, không đụng tới dữ liệu nguồn.
+        shutil.rmtree(temporary, ignore_errors=True)

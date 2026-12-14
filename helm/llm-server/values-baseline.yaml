@@ -1,0 +1,6 @@
+# Cấu hình gốc để so sánh trong benchmark: tắt prefix caching, KV cache bf16, batch nhỏ.
+# helm upgrade --install llm-server helm/llm-server -n llm -f helm/llm-server/values-baseline.yaml
+extraArgs:
+  - --no-enable-prefix-caching
+  - --max-num-batched-tokens=2048
+  - --max-num-seqs=32

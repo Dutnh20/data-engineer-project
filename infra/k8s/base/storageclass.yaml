@@ -1,0 +1,12 @@
+# PVC của dịch vụ stateful quan trọng (PostgreSQL, MinIO, Kafka, Prometheus, cache model vLLM) dùng class này:
+# xóa PVC (hoặc helm uninstall) không xóa đĩa, dữ liệu còn để gắn lại.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: standard-rwo-retain
+provisioner: pd.csi.storage.gke.io
+parameters:
+  type: pd-balanced
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true

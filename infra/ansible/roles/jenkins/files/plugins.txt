@@ -1,0 +1,9 @@
+configuration-as-code
+workflow-aggregator
+git
+docker-workflow
+credentials-binding
+hashicorp-vault-plugin
+pipeline-stage-view
+timestamper
+ws-cleanup

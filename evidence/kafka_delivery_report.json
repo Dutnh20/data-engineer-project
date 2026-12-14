@@ -1,0 +1,27 @@
+{
+  "passed": true,
+  "bootstrap": "kafka:9092",
+  "enqueued": 16344,
+  "acknowledged_by_topic": {
+    "edai.payment_callbacks": 2302,
+    "edai.clickstream": 14042
+  },
+  "speed": 0.0,
+  "clock": "historical",
+  "messages_in_topics_before": {
+    "edai.clickstream": 0,
+    "edai.payment_callbacks": 0
+  },
+  "deleted_topics": [
+    "edai.clickstream",
+    "edai.payment_callbacks"
+  ],
+  "messages_in_topics_after": {
+    "edai.clickstream": 14042,
+    "edai.payment_callbacks": 2302
+  },
+  "replay_time_shift_ms": 0,
+  "elapsed_seconds": 8.281049272000018,
+  "plan_sha256": "afce69ecfae490476f9a077e340f78a9043ec9d82ba33d4cfa4249ea8a6d49d0",
+  "note": "Producer idempotence covers transport retries; deliberate repeated callback records remain in Kafka."
+}

@@ -31,10 +31,9 @@ bảng dưới mô tả cách tạo bằng chứng để giảng viên kiểm tr
 
 Trạng thái mới nhất và thứ tự làm tiếp: xem [PLAN.md](PLAN.md).
 
-Các tiêu chí Spark/Flink optimization, Bronze/Silver/Gold, warehouse modeling,
-Airflow pipelines, DataHub, SCD2, feature store, ML/LLM platforms và ý tưởng mới
-vẫn cần triển khai riêng. Validator dùng SQL để kiểm tra source không thay thế
-cho các pipeline Spark/Flink mà rubric yêu cầu.
+Các tiêu chí ngoài generator (Spark/Flink optimization, Bronze/Silver/Gold, warehouse, Airflow, DataHub, SCD2,
+feature table, novel ideas) đã có code riêng và đã chạy thật; danh sách và tài liệu ở
+[validation_status.md](validation_status.md). Validator dùng SQL để kiểm tra source không thay thế cho các pipeline
+Spark/Flink mà rubric yêu cầu. Feast và các nền tảng ML/LLM thuộc final coursework và edai-2, chưa làm.
 
-Gói có hai Dockerfile để thực hành multi-stage, nhưng kích thước image trước/sau
-phải đo từ image thực tế trên máy chạy. Không có số đo image giả trong tài liệu.
+Kích thước image trước/sau được đo từ image thực tế ngày 08/12/2026: [docker_optimization.md](docker_optimization.md).

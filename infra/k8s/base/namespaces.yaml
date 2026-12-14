@@ -1,0 +1,23 @@
+# Namespace theo nhóm chức năng (docs/edai2_infrastructure_design.md mục 5.1).
+# Chart Helm cài vào các namespace này với --namespace, không tự tạo namespace riêng.
+apiVersion: v1
+kind: List
+items:
+  - {apiVersion: v1, kind: Namespace, metadata: {name: ingress}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: cert-manager}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: external-secrets}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: keda}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: monitoring}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: logging}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: tracing}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: data}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: airflow}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: datahub}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: feature-store}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: ml}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: kubeflow}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: kserve-models}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: llm}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: agentgateway-system}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: kagent}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: agents, labels: {edai.dev/agents: "true"}}}

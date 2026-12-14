@@ -11,13 +11,15 @@ import argparse
 import json
 import os
 import sys
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from pyspark.sql import functions as F
 
-from spark_jobs.snapshot_store import S3Store, digest, encode_json, required_read, validate_version
+from spark_jobs.snapshot_store import (S3Store, digest, encode_json, read_published, required_read,
+                                      validate_version)
 
 
 def feature_names(window_days):
@@ -93,13 +95,48 @@ def quality_checks(feat_df, n_customers, n_snapshots, window_days):
     return [{"check": c, "ok": bool(ok), "detail": d} for c, ok, d in checks]
 
 
-def default_as_of(max_order_ts):
-    """Nửa đêm UTC ngay sau ngày có đơn cuối, để mọi đơn đều nằm trong mốc as_of cuối."""
-    day = max_order_ts.date() + timedelta(days=1)
+def default_as_of(max_order_day):
+    """Nửa đêm UTC ngay sau ngày có đơn cuối, để mọi đơn đều nằm trong mốc as_of cuối.
+
+    Nhận date hoặc datetime; trả về datetime naive biểu diễn giờ UTC.
+    """
+    if isinstance(max_order_day, datetime):
+        max_order_day = max_order_day.date()
+    day = max_order_day + timedelta(days=1)
     return datetime(day.year, day.month, day.day)
 
 
+def parse_as_of(value):
+    """Chuyển --as-of (ISO, có hoặc không có múi giờ) thành datetime naive theo UTC."""
+    parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed
+
+
+def use_utc_process_clock():
+    """PySpark đổi datetime naive theo múi giờ của tiến trình Python; cố định UTC cho job này."""
+    os.environ["TZ"] = "UTC"
+    if hasattr(time, "tzset"):
+        time.tzset()
+
+
+def reuse_existing(store, marker_key, args):
+    """Nếu feat-version đã công bố cùng Gold/cửa sổ và report còn nguyên thì trả về marker."""
+    existing = store.read(marker_key)
+    if not existing:
+        return None
+    marker = json.loads(existing)
+    if marker.get("gold_version") != args.gold_version or marker.get("window_days") != args.window_days:
+        raise ValueError("feat-version đã công bố với Gold/cửa sổ khác; chọn --feat-version mới")
+    data = required_read(store, marker["report_key"])
+    if digest(data) != marker.get("report_sha256") or json.loads(data).get("passed") is not True:
+        raise ValueError("Report của feat-version đã công bố bị thay đổi hoặc không passed")
+    return marker
+
+
 def main():
+    """CLI: dựng bảng feature từ Gold đã công bố; luôn ghi feat_report.json, exit 1 nếu lỗi."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gold-version", required=True)
     parser.add_argument("--feat-version", required=True)
@@ -111,46 +148,49 @@ def main():
     parser.add_argument("--endpoint", default=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"))
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
-    validate_version(args.gold_version)
-    validate_version(args.feat_version)
-    if not 1 <= args.snapshots <= 400:
-        raise ValueError("--snapshots phải trong khoảng 1..400")
-
-    store = S3Store(args.endpoint, args.gold_bucket)
-    store.ensure()
-    marker_key = f"_features/{args.feat_version}/_SUCCESS.json"
-    existing = store.read(marker_key)
-    if existing:
-        marker = json.loads(existing)
-        if marker.get("gold_version") != args.gold_version or marker.get("window_days") != args.window_days:
-            raise ValueError("feat-version đã công bố với Gold/cửa sổ khác; chọn --feat-version mới")
-        print(json.dumps({"passed": True, "reused": True, "run_id": marker["run_id"]}, indent=2))
-        return 0
-
-    gold_marker = json.loads(required_read(store, f"{args.gold_version}/_SUCCESS.json"))
-    gold_report = json.loads(required_read(store, gold_marker["report_key"]))
-    if gold_report.get("passed") is not True:
-        raise ValueError("Gold report chưa passed")
-    tables = gold_report["tables"]
-
-    from spark_jobs.dp3_silver_to_gold import make_spark
-    spark = make_spark(args.endpoint, args.shuffle_partitions)
-    spark.sparkContext.setLogLevel("WARN")
-    spark.conf.set("spark.sql.session.timeZone", "UTC")
+    use_utc_process_clock()
     run_id = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:12]}"
     started = datetime.now(timezone.utc)
     report = {"passed": False, "run_id": run_id, "feat_version": args.feat_version,
-              "gold_version": args.gold_version, "gold_run_id": gold_marker["run_id"],
-              "window_days": args.window_days, "started_at": started.isoformat()}
+              "gold_version": args.gold_version, "window_days": args.window_days,
+              "started_at": started.isoformat()}
+    spark = None
     try:
+        validate_version(args.gold_version)
+        validate_version(args.feat_version)
+        if not 1 <= args.snapshots <= 400:
+            raise ValueError("--snapshots phải trong khoảng 1..400")
+        if args.window_days < 1:
+            raise ValueError("--window-days phải >= 1")
+
+        store = S3Store(args.endpoint, args.gold_bucket)
+        store.ensure()
+        marker_key = f"_features/{args.feat_version}/_SUCCESS.json"
+        reused = reuse_existing(store, marker_key, args)
+        if reused is not None:
+            report.update(passed=True, status="already_published", reused_run_id=reused["run_id"],
+                          rows=reused.get("rows"), finished_at=datetime.now(timezone.utc).isoformat())
+            return 0
+
+        # Chỉ đọc Gold đã công bố, đúng checksum và chưa bị sửa file.
+        gold_marker, gold_report = read_published(store, args.gold_version)
+        report["gold_run_id"] = gold_marker["run_id"]
+        tables = gold_report["tables"]
+
+        from spark_jobs.dp3_silver_to_gold import make_spark
+        spark = make_spark(args.endpoint, args.shuffle_partitions)
+        spark.sparkContext.setLogLevel("WARN")
+        spark.conf.set("spark.sql.session.timeZone", "UTC")
+
         fact = spark.read.parquet(tables["fact_orders"]["path"])
         dim = spark.read.parquet(tables["dim_customer"]["path"])
         orders = (fact.join(dim.select("customer_sk", "customer_id"), "customer_sk")
                   .select("customer_id", "order_ts", "is_completed", "total_amount"))
-        max_ts = fact.agg(F.max("order_ts")).first()[0]
-        if max_ts is None:
+        # Tính ngày cuối trong Spark (session UTC) để không phụ thuộc múi giờ của driver.
+        max_day = fact.agg(F.max(F.to_date("order_ts"))).first()[0]
+        if max_day is None:
             raise ValueError("fact_orders rỗng")
-        last = datetime.fromisoformat(args.as_of.replace("Z", "")) if args.as_of else default_as_of(max_ts)
+        last = parse_as_of(args.as_of) if args.as_of else default_as_of(max_day)
         as_of_list = sorted(last - timedelta(days=k) for k in range(args.snapshots))
         customers = dim.select("customer_id").distinct()
         n_customers = customers.count()
@@ -178,7 +218,7 @@ def main():
         if not store.write(marker_key, encode_json(marker), if_absent=True):
             raise ValueError("Job khác đã công bố feat-version này")
     except Exception as exc:
-        report["error"] = f"{type(exc).__name__}: {exc}"
+        report.update(passed=False, error=f"{type(exc).__name__}: {exc}")
         print(report["error"], file=sys.stderr)
     finally:
         out = Path(args.out) / run_id
@@ -186,7 +226,8 @@ def main():
         (out / "feat_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str),
                                               encoding="utf-8")
         print(json.dumps(report, indent=2, ensure_ascii=False, default=str))
-        spark.stop()
+        if spark is not None:
+            spark.stop()
     return 0 if report["passed"] else 1
 
 

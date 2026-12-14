@@ -36,6 +36,21 @@ class Config:
 
     def validate(self):
         """Reject impossible counts/rates before writing any files."""
+        if type(self.seed) is not int:
+            raise ValueError("seed must be an integer")
+        for name in ("late_min_seconds", "late_max_seconds"):
+            if type(getattr(self, name)) is not int:
+                raise ValueError(f"{name} must be an integer")
+        for name in ("order_interval_seconds", "offline_duplicate_fraction", "stream_duplicate_fraction",
+                     "late_mobile_fraction", "customer_change_fraction", "min_free_gb"):
+            value = getattr(self, name)
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise ValueError(f"{name} must be a finite number")
+        if self.target_gb is not None and (type(self.target_gb) not in (int, float)
+                                           or not math.isfinite(self.target_gb)):
+            raise ValueError("target_gb must be a finite number or null")
+        if not isinstance(self.start_ts, str) or not isinstance(self.compression, str):
+            raise ValueError("start_ts and compression must be strings")
         for name in ("customers", "products", "orders", "batch_orders", "dimension_batch",
                      "history_days", "schema_change_after_order"):
             value = getattr(self, name)
