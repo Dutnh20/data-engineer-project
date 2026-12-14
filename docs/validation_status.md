@@ -7,7 +7,8 @@
 | Docker multi-stage | Build image baseline và tối ưu, đo kích thước (−70,56%) | [docker_optimization.md](docker_optimization.md) |
 | Generator → MinIO (Silo) | Bộ `smoke` và `ml_history` sinh, validate, upload | [pipeline_01_bronze.md](pipeline_01_bronze.md) |
 | Airflow DP1 → DP2 → DP3 | Chuỗi 3 DAG chạy thành công, có validate từng zone | [pipeline_04_airflow.md](pipeline_04_airflow.md) |
-| Kafka + DP4 Spark Streaming | Replay sự kiện, DP4 khử trùng callback, `passed: true` | [pipeline_05_stream.md](pipeline_05_stream.md) |
+| Kafka + DP4 Spark Streaming | Replay sự kiện, DP4 khử trùng callback, `passed: true`; thử watermark 1 phút mất 434 event (14/12) | [pipeline_05_stream.md](pipeline_05_stream.md) |
+| Spark schema evolution, duplicate | Demo trên `ml_history` với plan trên History Server (14/12) | [spark_offline_problems.md](spark_offline_problems.md) |
 | Flink | Baseline và bản tối ưu, đối chiếu với Kafka | [pipeline_07_flink.md](pipeline_07_flink.md) |
 | Spark benchmark skew | 5 mode trên `ml_gold_v1`, cùng checksum | [spark_optimization.md](spark_optimization.md) |
 | Lakehouse, warehouse | Compaction/partition trên `ml_gold_v1`; index PostgreSQL trên bộ `smoke` | [data_storage.md](data_storage.md) |

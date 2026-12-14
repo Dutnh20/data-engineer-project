@@ -45,6 +45,35 @@ Get-ChildItem .\output\stream\stream_v2 -Recurse -Filter stream_report.json | So
 Thử `--watermark "1 minutes"` với `--stream-version stream_late` để thấy `dropped_as_too_late > 0`: đây là bằng chứng
 watermark thật sự có tác dụng.
 
+## Kết quả và Spark UI (chạy 14/12/2026)
+
+Kafka chứa đúng một lần replay của bộ `smoke` (producer nhận ACK 14.042 clickstream và 2.302 callback,
+[evidence/kafka_delivery_report.json](../evidence/kafka_delivery_report.json)). Chạy DP4 hai lần trên cùng dữ liệu đó:
+
+| Topic | Kafka | Trùng trong Kafka | Ghi sạch | Trùng còn sót | Đến trễ (out-of-order) | Bị bỏ vì quá muộn |
+|---|---:|---:|---:|---:|---|---:|
+| clickstream, watermark 15 phút | 14.042 | 0 | 14.042 | 0 | 4.061 dòng, tối đa 599 s | **0** |
+| payment_callbacks, watermark 15 phút | 2.302 | 34 (1,48%) | 2.268 | 0 | 104 dòng, tối đa 1 s | 0 |
+| clickstream, watermark **1 phút** | 14.042 | 0 | 13.608 | 0 | 3.627 dòng | **434** |
+
+Watermark 15 phút: `passed: true` ([evidence/dp4_stream_report.json](../evidence/dp4_stream_report.json)).
+Watermark 1 phút nhỏ hơn độ trễ 5–10 phút của mobile nên 434 event bị bỏ; quality gate "không mất event hợp lệ do quá muộn"
+báo lỗi và job dừng với `passed: false` ([evidence/dp4_stream_late_report.json](../evidence/dp4_stream_late_report.json)).
+Vì vậy 15 phút là mức đúng: lớn hơn độ trễ tối đa của nguồn, và state chỉ giữ 15 phút event.
+
+Trên Spark History Server (http://localhost:18081), tab **Structured Streaming** cho thấy hai query của app `EDAI-DP4-Kafka-to-Silver`
+đã chạy hết dữ liệu (`availableNow`) và dừng:
+
+![Tab Structured Streaming: hai query FINISHED, batch id cuối của clickstream là 7, của payment_callbacks là 2](images/stream/01_streaming_queries.png)
+
+Cột Latest Batch là batch id tính từ 0: clickstream chạy 8 micro-batch (khoảng 2.000 record mỗi batch), `payment_callbacks` chạy 3
+(batch cuối không có dữ liệu, chỉ để đẩy watermark). Mở micro-batch đầu của `payment_callbacks` ở tab SQL: `MicroBatchScan` đọc 1.999
+record → `EventTimeWatermark` → `StreamingDeduplicateWithinWatermark` với **number of duplicates dropped: 29**, còn 1.970 record.
+Batch thứ hai đọc 303, bỏ thêm 5, còn 298; tổng 34 bản trùng và 2.268 record sạch, khớp report. State dedup chỉ giữ `event_id` trong
+cửa sổ watermark nên không phình vô hạn.
+
+![Plan micro-batch payment_callbacks: EventTimeWatermark và StreamingDeduplicateWithinWatermark bỏ 29 bản trùng](images/stream/02_callback_dedup_plan.png)
+
 ## Trong Airflow
 
 DAG `edai_dp4_stream_kafka` (task `stream_kafka_to_silver`). Tham số `stream_version`, `topic_prefix`, `kafka_bootstrap`
