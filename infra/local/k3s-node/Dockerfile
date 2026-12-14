@@ -39,6 +39,7 @@ COPY --chmod=0755 k3d-entrypoint-cdi.sh /usr/bin/k3d-entrypoint-cdi.sh
 RUN ln -s /k3s/bin/k3s /usr/bin/k3s && ln -sf /k3s/bin/busybox /usr/bin/sh
 ENV PATH=/var/lib/rancher/k3s/data/cni:/k3s/bin:/k3s/bin/aux:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     CRI_CONFIG_FILE=/var/lib/rancher/k3s/agent/etc/crictl.yaml
-VOLUME /var/lib/kubelet /var/lib/rancher/k3s /var/lib/cni /var/log
+# /var/lib/ate (Agent Substrate image cache) must not sit on the node's overlay rootfs: overlayfs refuses whiteout mknod.
+VOLUME /var/lib/kubelet /var/lib/rancher/k3s /var/lib/cni /var/log /var/lib/ate
 ENTRYPOINT ["/k3s/bin/k3s"]
 CMD ["agent"]

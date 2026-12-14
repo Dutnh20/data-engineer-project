@@ -1,0 +1,10 @@
+# Cluster tooling in a container: helm.exe is blocked by Windows Application Control on this machine.
+FROM alpine:3.22
+ARG KAGENT_VERSION=1.0.1
+RUN apk add --no-cache ca-certificates curl \
+ && base=https://github.com/kagent-dev/kagent/releases/download/v${KAGENT_VERSION} \
+ && curl -fsSLo /usr/local/bin/kagent "$base/kagent-linux-amd64" \
+ && echo "$(curl -fsSL "$base/kagent-linux-amd64.sha256" | cut -d' ' -f1)  /usr/local/bin/kagent" | sha256sum -c - \
+ && chmod 0755 /usr/local/bin/kagent
+COPY --from=alpine/helm:3.22.2 /usr/bin/helm /usr/local/bin/helm
+COPY --from=registry.k8s.io/kubectl:v1.37.3 /bin/kubectl /usr/local/bin/kubectl
