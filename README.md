@@ -103,6 +103,8 @@ Số đo thật, chạy trên Docker Desktop (Windows); chi tiết, cách chạy
 |---|---|---|
 | Pipeline DP1 → DP2 → DP3 | 3 DAG Airflow chạy thành công, nối tiếp nhau | [pipeline_04_airflow.md](docs/pipeline_04_airflow.md) |
 | Spark tối ưu skew | 200.000 đơn: baseline 6,57 s → broadcast 1,18 s (−82%), cùng checksum ở cả 5 mode | [spark_optimization.md](docs/spark_optimization.md) |
+| Spark schema evolution, duplicate | Đọc mặc định mất cột `failure_reason` (22.820 lý do); DP2 bỏ 10.208 dòng trùng, tránh thừa 162 tỷ VND | [spark_offline_problems.md](docs/spark_offline_problems.md) |
+| Spark Structured Streaming (DP4) | Bỏ 34/2.302 callback trùng; clickstream trễ tới 599 s không mất event (watermark 1 phút làm mất 434) | [pipeline_05_stream.md](docs/pipeline_05_stream.md) |
 | Flink | Baseline và bản tối ưu (late arrival, khử trùng callback, window), đối chiếu từng cửa sổ với Kafka | [pipeline_07_flink.md](docs/pipeline_07_flink.md) |
 | Lakehouse | 200 → 1 file Parquet, quét toàn bảng 1,321 → 0,183 s | [data_storage.md](docs/data_storage.md) |
 | Warehouse | Index PostgreSQL: Seq Scan → Index Scan / Index Only Scan cho 4 truy vấn | [data_storage.md](docs/data_storage.md) |

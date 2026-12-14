@@ -1,0 +1,14 @@
+{
+  "baseline": {
+    "rows": 510418,
+    "line_amount_vnd": 8170786576000
+  },
+  "dp2": {
+    "rows": 500210,
+    "line_amount_vnd": 8008621030000
+  },
+  "duplicate_rows": 10208,
+  "duplicate_fraction_of_raw_rows": 0.02,
+  "overcount_vnd": 162165546000,
+  "dp2_rows_equal_distinct_ids": true
+}

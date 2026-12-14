@@ -1,0 +1,4 @@
+# demo_schema_evolution.py --payments-dir /data/ml_history/source/offline/payments (14/12/2026, Spark app local-1797233757266)
+default {'has_failure_reason': False, 'rows': 225533, 'failed': 45561, 'failure_reason_non_null': None, 'seconds': 6.89}
+mergeSchema {'has_failure_reason': True, 'rows': 225533, 'failed': 45561, 'failure_reason_non_null': 22820, 'seconds': 2.35}
+explicit {'has_failure_reason': True, 'rows': 225533, 'failed': 45561, 'failure_reason_non_null': 22820, 'seconds': 1.78}

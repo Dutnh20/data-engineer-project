@@ -45,6 +45,7 @@ def main():
     dup, evo = m["offline_duplicates"], m["schema_evolution"]
     amt = v["duplicate_amount_effect_vnd"]
     gb = m["physical_source_gb"]
+    met = v.get("rubric_100gb_met", m.get("rubric_100gb_met"))  # validator đo byte trên file, ưu tiên hơn bộ đếm generator
     lines = [
         "# Đặc tính dữ liệu sau khi sinh", "",
         f"Nguồn: `{run.as_posix()}` (config `{m.get('config_fingerprint', '')[:12]}…`, generator {m.get('generator_version')}). "
@@ -52,8 +53,8 @@ def main():
         f"validator độc lập báo `passed = {v['passed']}`.", "",
         "## Dung lượng", "",
         f"- Dung lượng Parquet thực tế trên đĩa: **{m['physical_source_bytes']:,} byte ({gb:.4f} GB)**.",
-        f"- Mốc rubric 100 GB: **{'đạt' if m.get('rubric_100gb_met') else 'chưa đạt'}** ở lần chạy này"
-        f" (target_gb = {cfg.get('target_gb')}). Để đạt phải dùng `configs/full_100gb.json` (xem `docs/large_data.md`).", "",
+        f"- Mốc rubric 100 GB: **{'đạt' if met else 'chưa đạt'}** ở lần chạy này (target_gb = {cfg.get('target_gb')})."
+        + ("" if met else " Để đạt phải dùng `configs/full_100gb.json` (xem `docs/large_data.md`)."), "",
         "| Bảng | Số dòng |", "|---|---:|", *[f"| `{t}` | {n:,} |" for t, n in v["rows"].items()], "",
         f"Khoảng thời gian đơn hàng: {v['order_time_range']['start']} → {v['order_time_range']['end']} "
         f"({v['order_time_range']['span_days']:.1f} ngày).", "",

@@ -1,0 +1,76 @@
+{
+  "stream_version": "stream_late",
+  "topic_prefix": "edai",
+  "watermark": "1 minutes",
+  "started_at": "2026-12-14T07:43:41.081458+00:00",
+  "passed": false,
+  "topics": {
+    "clickstream": {
+      "topic": "edai.clickstream",
+      "kafka_rows": 14042,
+      "unparseable_rows": 0,
+      "duplicate_rows_in_kafka": 0,
+      "distinct_event_ids_in_kafka": 14042,
+      "clean_rows_written": 13608,
+      "clean_distinct_event_ids": 13608,
+      "dropped_as_too_late": 434,
+      "duplicates_in_clean_output": 0,
+      "out_of_order_rows": 3627,
+      "out_of_order_lateness_seconds": {
+        "min": 1,
+        "p50": 1,
+        "max": 599
+      },
+      "schema_versions": {
+        "1": 13608
+      }
+    },
+    "payment_callbacks": {
+      "topic": "edai.payment_callbacks",
+      "kafka_rows": 2302,
+      "unparseable_rows": 0,
+      "duplicate_rows_in_kafka": 34,
+      "distinct_event_ids_in_kafka": 2268,
+      "clean_rows_written": 2268,
+      "clean_distinct_event_ids": 2268,
+      "dropped_as_too_late": 0,
+      "duplicates_in_clean_output": 0,
+      "out_of_order_rows": 104,
+      "out_of_order_lateness_seconds": {
+        "min": 1,
+        "p50": 1,
+        "max": 1
+      },
+      "schema_versions": {
+        "1": 2268
+      }
+    }
+  },
+  "checks": [
+    {
+      "check": "clickstream: không còn trùng event_id trong bảng sạch",
+      "ok": true
+    },
+    {
+      "check": "clickstream: có dữ liệu sạch",
+      "ok": true
+    },
+    {
+      "check": "clickstream: không mất event hợp lệ do quá muộn",
+      "ok": false
+    },
+    {
+      "check": "payment_callbacks: không còn trùng event_id trong bảng sạch",
+      "ok": true
+    },
+    {
+      "check": "payment_callbacks: có dữ liệu sạch",
+      "ok": true
+    },
+    {
+      "check": "payment_callbacks: không mất event hợp lệ do quá muộn",
+      "ok": true
+    }
+  ],
+  "finished_at": "2026-12-14T07:45:12.641296+00:00"
+}
