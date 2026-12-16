@@ -13,3 +13,4 @@ dbt/.user.yml
 *.tfstate
 *.tfstate.backup
 infra/terraform/common.tfvars
+infra/aws/common.tfvars

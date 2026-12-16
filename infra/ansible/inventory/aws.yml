@@ -1,0 +1,15 @@
+# VM edai-ops trên AWS (infra/aws/vm). SSH thẳng vào IP public; security group chỉ mở cổng 22 cho authorized_cidrs.
+# Dùng: cd infra/ansible && EDAI_OPS_HOST=<output ops_public_ip của infra/aws/vm> \
+#         ansible-playbook -i inventory/aws.yml playbooks/ops.yml
+# Biến chung (base_dir, image, secrets_dir...) vẫn lấy từ group_vars/ops.yml; các biến dưới đây ghi đè phần GCP.
+ops:
+  hosts:
+    edai-ops:
+      ansible_host: "{{ lookup('ansible.builtin.env', 'EDAI_OPS_HOST') }}"
+      ansible_user: ubuntu
+      ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new
+      cloud: aws
+      region: ap-southeast-2
+      ops_ip: 10.10.0.10 # trùng biến ops_ip của infra/aws/vm
+      vault_kms:
+        kms_key_id: alias/edai-vault-unseal # alias tạo ở infra/aws/iam
