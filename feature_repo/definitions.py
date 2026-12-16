@@ -1,20 +1,37 @@
 """Định nghĩa Feast của EDAI-2: entity, nguồn, feature view và feature service (docs/plan/05 §3).
 
 Đường dẫn dữ liệu đọc từ biến môi trường lúc `feast apply`, nên mỗi lần apply ghi đường dẫn đã chọn vào registry.
-DAG materialize (T19) lấy FEAST_CUSTOMER_FEATURES_PATH từ `_SUCCESS.json` của DP3 rồi apply lại khi có snapshot mới.
+Airflow truyền FEAST_FEAT_VERSION (Variable edai_feat_version) cho mọi task chạy `feast apply`, nên DAG RAG và DAG
+materialize (T19) luôn trỏ nguồn khách hàng vào cùng một bản DP3 đã công bố; FEAST_CUSTOMER_FEATURES_PATH ghi đè thẳng.
 """
 
+import json
 import os
+import re
 from datetime import timedelta
 
 from feast import Entity, FeatureService, FeatureView, Field, FileSource, PushSource, ValueType
 from feast.types import Array, Float32, Float64, Int32, Int64, String
 
 S3_ENDPOINT = os.environ.get("FEAST_S3_ENDPOINT", "http://minio:9000")
-CUSTOMER_FEATURES_PATH = os.environ.get(
-    "FEAST_CUSTOMER_FEATURES_PATH",
-    "s3://gold/_features/feat_v3/runs/20261206T094102Z-e95c15ebcc1e/feat_customer_orders_90d/",
-)
+
+
+def published_features_path(feat_version: str) -> str:
+    """s3:// của feat_customer_orders_90d mà DP3 công bố cho feat_version (marker _SUCCESS.json ghi một lần)."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", feat_version):
+        raise ValueError(f"feat_version không hợp lệ: {feat_version!r}")
+    import s3fs
+
+    fs = s3fs.S3FileSystem(client_kwargs={"endpoint_url": S3_ENDPOINT})
+    marker = json.loads(fs.cat(f"gold/_features/{feat_version}/_SUCCESS.json"))
+    return marker["tables"]["feat_customer_orders_90d"].replace("s3a://", "s3://", 1)  # Spark ghi s3a://
+
+
+CUSTOMER_FEATURES_PATH = os.environ.get("FEAST_CUSTOMER_FEATURES_PATH")
+if not CUSTOMER_FEATURES_PATH:
+    _feat_version = os.environ.get("FEAST_FEAT_VERSION")
+    CUSTOMER_FEATURES_PATH = (published_features_path(_feat_version) if _feat_version else
+                              "s3://gold/_features/feat_v3/runs/20261206T094102Z-e95c15ebcc1e/feat_customer_orders_90d/")
 OFFLINE_BUCKET = os.environ.get("FEAST_OFFLINE_BUCKET", "feast-offline")
 EMBEDDING_DIM = 384  # intfloat/multilingual-e5-small
 

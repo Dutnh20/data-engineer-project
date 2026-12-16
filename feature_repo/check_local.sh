@@ -22,7 +22,7 @@ docker run --rm --network "$net" --env-file ../.env \
     set -e
     export AWS_ACCESS_KEY_ID="$MINIO_ROOT_USER" AWS_SECRET_ACCESS_KEY="$MINIO_ROOT_PASSWORD"
     pip install -q --user --disable-pip-version-check pytest >/dev/null
-    python -m pytest -q -p no:cacheprovider tests/test_definitions.py
+    python -m pytest -q -p no:cacheprovider tests
     feast apply
     echo "== feast plan (sau apply phải không còn thay đổi)"; feast plan
     python init_offline.py

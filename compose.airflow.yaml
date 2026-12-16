@@ -23,6 +23,7 @@ services:
       EDAI_GENERATOR_IMAGE: edai-synthetic-generator:1.1.0
       EDAI_SPARK_IMAGE: edai-spark-lab:3.5.6
       EDAI_RAG_IMAGE: edai/rag-tasks:dev
+      EDAI_FEAST_IMAGE: edai/feature-repo:dev
       # Connection và Variables được nạp vào DB của Airflow lúc khởi động (lệnh bên dưới), nên hiện ở Admin > Connections / Variables.
       # Không dùng AIRFLOW_CONN_*/AIRFLOW_VAR_*: Airflow đọc được nhưng không hiện trên UI. Sửa trên UI có hiệu lực tới lần khởi động lại.
       EDAI_MINIO_CONN: '{"conn_type":"generic","login":"${MINIO_ROOT_USER:-labadmin}","password":"${MINIO_ROOT_PASSWORD:-local_demo_change_this_2026}","extra":{"endpoint_url":"http://minio:9000"}}'

@@ -109,12 +109,15 @@ DATAHUB_ENV = {
 
 # Feast (EDAI-2): PostgreSQL của registry + online store lấy từ Connection `edai_feast_pg` (compose.feast.yaml),
 # MinIO cho offline store lấy từ `edai_minio`. Postgres trong Compose không bật TLS.
+# FEAST_FEAT_VERSION: mọi `feast apply` trỏ nguồn khách hàng vào bản DP3 của Variable edai_feat_version (không lấy
+# Param: DAG nào apply cũng phải ra cùng một đường dẫn, nếu không registry đổi qua đổi lại giữa các DAG).
 FEAST_ENV = {
     "FEAST_PG_HOST": "{{ conn.edai_feast_pg.host }}",
     "FEAST_PG_USER": "{{ conn.edai_feast_pg.login }}",
     "FEAST_PG_PASSWORD": "{{ conn.edai_feast_pg.password }}",
     "FEAST_PG_SSLMODE": "disable",
     "FEAST_S3_ENDPOINT": "{{ conn.edai_minio.extra_dejson.endpoint_url }}",
+    "FEAST_FEAT_VERSION": "{{ var.value.get('edai_feat_version', '%s') }}" % DEFAULTS["feat_version"],
 }
 
 

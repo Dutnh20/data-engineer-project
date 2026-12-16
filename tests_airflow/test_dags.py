@@ -55,7 +55,7 @@ def validate(dag, values):
 def test_no_import_errors():
     assert not bag().import_errors, bag().import_errors
     assert {"edai_dp1_ingest_bronze", "edai_dp2_bronze_to_gold", "edai_dp3_feature_table",
-            "edai_dp4_stream_kafka", "edai_rag_pipeline"} <= set(bag().dag_ids)
+            "edai_dp4_stream_kafka", "edai_rag_pipeline", "edai_feast_materialize"} <= set(bag().dag_ids)
 
 
 def _chain(dag):
@@ -76,9 +76,11 @@ def test_task_order():
         "ingest_silver", "validate_silver", "ingest_gold", "validate_gold", "should_trigger_dp3", "trigger_dp3"]
     assert _chain(bag().get_dag("edai_dp3_feature_table")) == ["build_features", "validate_features"]
     assert _chain(bag().get_dag("edai_rag_pipeline")) == ["feast_apply", "chunk", "embed", "write_online", "validate"]
+    assert _chain(bag().get_dag("edai_feast_materialize")) == ["feast_apply", "materialize"]
+    scheduled = {"edai_feast_materialize": "@hourly"}  # các DAG khác chỉ chạy khi Trigger
     for dag_id in bag().dag_ids:
         dag = bag().get_dag(dag_id)
-        assert dag.schedule_interval is None and not dag.catchup and dag.max_active_runs == 1
+        assert dag.schedule_interval == scheduled.get(dag_id) and not dag.catchup and dag.max_active_runs == 1
 
 
 def test_triggers_point_to_next_dag():
@@ -153,6 +155,19 @@ def test_rag_commands_and_params():
         except Exception:
             continue
         raise AssertionError(f"Param chấp nhận corpus_version sai: {bad!r}")
+
+
+def test_feast_tasks_apply_the_same_feature_version():
+    materialize = bag().get_dag("edai_feast_materialize")
+    assert materialize.get_task("feast_apply").command == ["apply"]
+    assert materialize.get_task("materialize").command == [
+        "materialize.py", "--end", "{{ data_interval_end.isoformat() }}",
+        "--report", "/data/feast/materialize/{{ ts_nodash }}.json"]
+    # Mọi task `feast apply` (RAG và materialize) phải trỏ cùng một bản DP3, lấy từ Variable chứ không từ Param.
+    for dag_id in ("edai_feast_materialize", "edai_rag_pipeline"):
+        env = bag().get_dag(dag_id).get_task("feast_apply").environment
+        assert render(env["FEAST_FEAT_VERSION"]) == "feat_v3"
+        assert render(env["FEAST_FEAT_VERSION"], {"feat_version": "x"}, {"edai_feat_version": "feat_v4"}) == "feat_v4"
 
 
 def test_secret_comes_from_connection():

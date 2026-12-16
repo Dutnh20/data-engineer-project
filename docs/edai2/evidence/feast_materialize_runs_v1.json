@@ -1,0 +1,92 @@
+{
+  "dag": "edai_feast_materialize",
+  "date": "2026-12-16",
+  "runs": [
+    {
+      "run_id": "scheduled__2026-12-16T12:00:00+00:00",
+      "feature_view": "customer_orders_90d",
+      "source": "s3://gold/_features/feat_v3/runs/20261206T094102Z-e95c15ebcc1e/feat_customer_orders_90d",
+      "mode": "initial",
+      "window": {
+        "start": "2025-01-02T00:00:00+00:00",
+        "end": "2025-01-02T00:00:00+00:00"
+      },
+      "source_rows": 2000,
+      "rows_loaded": 2000,
+      "entities_loaded": 2000,
+      "online_entities_at_end": 2000,
+      "expected_entities_at_end": 2000,
+      "passed": true
+    },
+    {
+      "run_id": "scheduled__2026-12-16T13:00:00+00:00",
+      "feature_view": "customer_orders_90d",
+      "source": "s3://gold/_features/feat_v3/runs/20261206T094102Z-e95c15ebcc1e/feat_customer_orders_90d",
+      "mode": "up_to_date",
+      "window": {
+        "start": "2025-01-02T00:00:00+00:00",
+        "end": "2025-01-02T00:00:00+00:00"
+      },
+      "source_rows": 2000,
+      "rows_loaded": 0,
+      "entities_loaded": 0,
+      "online_entities_at_end": null,
+      "expected_entities_at_end": 2000,
+      "passed": true
+    },
+    {
+      "run_id": "manual__t19_1 (sau khi đổi Variable sang feat_v4)",
+      "feature_view": "customer_orders_90d",
+      "source": "s3://gold/_features/feat_v4/runs/20261216T140531Z-78974b60fc0d/feat_customer_orders_90d",
+      "mode": "incremental",
+      "window": {
+        "start": "2025-01-02T00:00:00+00:00",
+        "end": "2025-01-04T00:00:00+00:00"
+      },
+      "source_rows": 6000,
+      "rows_loaded": 4000,
+      "entities_loaded": 2000,
+      "online_entities_at_end": 2000,
+      "expected_entities_at_end": 2000,
+      "passed": true
+    },
+    {
+      "run_id": "manual__t19_2",
+      "feature_view": "customer_orders_90d",
+      "source": "s3://gold/_features/feat_v4/runs/20261216T140531Z-78974b60fc0d/feat_customer_orders_90d",
+      "mode": "up_to_date",
+      "window": {
+        "start": "2025-01-04T00:00:00+00:00",
+        "end": "2025-01-04T00:00:00+00:00"
+      },
+      "source_rows": 6000,
+      "rows_loaded": 0,
+      "entities_loaded": 0,
+      "online_entities_at_end": null,
+      "expected_entities_at_end": 2000,
+      "passed": true
+    }
+  ],
+  "online_customer_2": {
+    "before_feat_v4": {
+      "f_customer_total_orders_90d": 23,
+      "f_customer_days_since_last_order": 1,
+      "event_ts": "2025-01-02"
+    },
+    "after_feat_v4": {
+      "f_customer_total_orders_90d": 23,
+      "f_customer_days_since_last_order": 3,
+      "event_ts": "2025-01-04"
+    }
+  },
+  "feat_v4": {
+    "gold_version": "gold_v4",
+    "rows": 6000,
+    "customers": 2000,
+    "as_of": [
+      "2025-01-02",
+      "2025-01-03",
+      "2025-01-04"
+    ]
+  }
+}

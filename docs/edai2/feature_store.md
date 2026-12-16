@@ -1,0 +1,61 @@
+# Feature store: materialize tăng dần (T19, R11)
+
+## Tóm tắt kết quả
+
+DAG `edai_feast_materialize` (mỗi giờ) đưa `feat_customer_orders_90d` của DP3 từ offline store (Parquet trên MinIO)
+vào online store (PostgreSQL). Chạy thật ngày 16/12/2026 trên Compose local
+([bằng chứng](evidence/feast_materialize_runs_v1.json)):
+
+| Lần chạy | Nguồn | Kiểu | Cửa sổ | Dòng nạp / dòng nguồn | Khách online ở mốc cuối |
+|---|---|---|---|---|---|
+| Theo lịch 12:00 | `feat_v3` (1 snapshot 2025-01-02) | `initial` | [01-02, 01-02] | 2 000 / 2 000 | 2 000 / 2 000 |
+| Theo lịch 13:00 | `feat_v3` | `up_to_date` | — | 0 | — |
+| Sau khi DP3 công bố `feat_v4` (3 snapshot đến 2025-01-04) | `feat_v4` | `incremental` | (01-02, 01-04] | **4 000 / 6 000** | 2 000 / 2 000 |
+| Chạy lại ngay | `feat_v4` | `up_to_date` | — | 0 | — |
+
+Lần thứ ba chỉ đọc 2 snapshot mới, không đọc lại snapshot 01-02. Giá trị online đổi theo: khách 2 có
+`f_customer_days_since_last_order` từ 1 lên 3, `event_ts` từ 2025-01-02 sang 2025-01-04.
+
+## 1. Luồng
+
+```
+DP3 feat_customer_orders.py ──> s3://gold/_features/<feat_version>/_SUCCESS.json (ghi một lần) + runs/<run>/feat_customer_orders_90d/
+Variable edai_feat_version ──> feast_apply: definitions.py đọc marker, trỏ FileSource customer_orders_90d vào bản đó
+                           ──> materialize: materialize.py --end {{ data_interval_end }}
+                                 lần đầu  : FeatureStore.materialize(start = snapshot cũ nhất, end)
+                                 lần sau  : FeatureStore.materialize_incremental(end)   (start = mốc Feast giữ trong registry)
+                                 kiểm     : số khách trong online store có event_ts = end phải bằng số khách của snapshot đó
+                               ──> /data/feast/materialize/<ts>.json
+```
+
+## 2. Quyết định
+
+- **Mốc là thời gian của dữ liệu:** `end = min(data_interval_end, event_timestamp mới nhất của nguồn)`. Dữ liệu giả lập nằm ở 2025;
+  nếu lấy giờ thật (2026) làm `end`, mốc của Feast sẽ vượt qua mọi snapshot đến sau và chúng không bao giờ được nạp.
+- **Lần đầu dùng `materialize()`, không dùng `materialize_incremental()`:** khi chưa có mốc, Feast 0.69 lấy
+  `start = giờ thật − TTL` (2 ngày), bỏ qua toàn bộ dữ liệu cũ hơn (đã đọc mã nguồn). Từ lần thứ hai mới dùng cơ chế tăng dần của Feast.
+- **Nguồn theo `feat_version`, chung cho mọi DAG:** Airflow truyền `FEAST_FEAT_VERSION` (Variable `edai_feat_version`) cho mọi task
+  `feast apply`, gồm cả DAG RAG. Nếu không, mỗi lần DAG RAG apply sẽ trả nguồn khách hàng về đường dẫn mặc định. Đã kiểm:
+  chạy `feast_apply` của DAG RAG sau khi đổi sang `feat_v4`, registry vẫn trỏ `feat_v4`. Giá trị Variable được kiểm bằng regex
+  trước khi ghép vào đường dẫn S3.
+- Cửa sổ của Dask offline store gồm cả hai đầu `[start, end]`. Ở lần tăng dần, snapshot đúng mốc `start` bị đọc lại nhưng upsert
+  cho kết quả y hệt, nên báo cáo chỉ đếm dòng `> start`.
+- Chỉ materialize `customer_orders_90d`: `customer_clickstream_live` ghi online qua push (T20), `document_chunks` do DAG RAG ghi.
+
+## 3. Chạy
+
+```bash
+# Có snapshot mới: chạy DP3 với feat_version mới, rồi trỏ Variable sang bản đó; lần chạy theo lịch kế tiếp chỉ nạp phần mới.
+docker exec edai-synthetic-airflow-1 airflow variables set edai_feat_version feat_v4
+docker exec edai-synthetic-airflow-1 airflow dags trigger edai_feast_materialize
+```
+
+Khởi động lại container Airflow sẽ nạp lại Variables từ `compose.airflow.yaml` (`feat_v3`). Lúc đó lần chạy kế tiếp báo
+`up_to_date` (mốc 01-04 vẫn mới hơn), online giữ nguyên, nhưng registry trỏ nguồn về `feat_v3` cho tới khi đổi Variable lại.
+
+## 4. Test
+
+- `feature_repo/tests/test_materialize.py`: 8 ca EP/BVA cho cửa sổ (lần đầu, snapshot đơn, trước dữ liệu, chênh 1 µs, không có gì mới,
+  nguồn cũ hơn mốc, interval kết thúc trước snapshot mới nhất); đọc marker DP3; từ chối `feat_version` không an toàn
+  (`../`, khoảng trắng, `;`, `/`, rỗng). Chạy cùng `bash feature_repo/check_local.sh` (21 test + kiểm tích hợp).
+- `tests_airflow/test_dags.py`: thứ tự task, lịch `@hourly`, lệnh render, và hai DAG RAG/materialize apply cùng `feat_version`.
