@@ -75,7 +75,8 @@ def test_task_order():
     assert _chain(bag().get_dag("edai_dp2_bronze_to_gold")) == [
         "ingest_silver", "validate_silver", "ingest_gold", "validate_gold", "should_trigger_dp3", "trigger_dp3"]
     assert _chain(bag().get_dag("edai_dp3_feature_table")) == ["build_features", "validate_features"]
-    assert _chain(bag().get_dag("edai_rag_pipeline")) == ["feast_apply", "chunk", "embed", "write_online", "validate"]
+    assert _chain(bag().get_dag("edai_rag_pipeline")) == [
+        "feast_apply", "chunk", "embed", "write_online", "validate", "emit_datahub"]
     assert _chain(bag().get_dag("edai_feast_materialize")) == ["feast_apply", "materialize"]
     scheduled = {"edai_feast_materialize": "@hourly"}  # các DAG khác chỉ chạy khi Trigger
     for dag_id in bag().dag_ids:
@@ -146,6 +147,10 @@ def test_rag_commands_and_params():
     assert render(dag.get_task("write_online").command, None, {"edai_corpus_version": "v3"}) == (
         "write-online --corpus-version v3")
     assert render(dag.get_task("validate").command, {"corpus_version": "v2"}) == "validate --corpus-version v2"
+    emit = dag.get_task("emit_datahub")
+    # Chạy cả khi validate lỗi để assertion FAILURE lên DataHub; tự fail theo report nên DAG không xanh nhầm.
+    assert emit.trigger_rule == "all_done" and render(emit.command) == "emit-datahub --corpus-version v1"
+    assert render(emit.environment["DATAHUB_GMS_URL"], None, {"edai_datahub_gms": "http://gms:8080"}) == "http://gms:8080"
     apply = dag.get_task("feast_apply")
     assert apply.entrypoint == ["sh", "-c"] and apply.command == ["feast apply && python init_offline.py"]
     validate(dag, {"corpus_version": "v1.2-b_c"})

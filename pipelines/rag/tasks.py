@@ -4,6 +4,7 @@ chunk        : corpus đã công bố ở s3://rag-raw/<v>/ (kiểm _READY + SHA
 embed        : embedding "passage:" chuẩn hóa -> s3://feast-offline/document_chunks/corpus_version=<v>/chunks.parquet
 write-online : bản offline của version -> online store qua Feast; xóa chunk của các lần chạy/version cũ
 validate     : số lượng, chiều vector, trùng id, offline = online, golden questions trong top-5 -> rag_report.json
+emit-datahub : lineage, schema, owner, tag, glossary và assertion của các check lên DataHub (T21, governance.py)
 
 Dùng: python -m pipelines.rag.tasks <lệnh> --corpus-version v1. Lỗi kiểm tra thì thoát mã 1 để task Airflow fail.
 """
@@ -14,6 +15,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -175,7 +177,7 @@ def validate(version):
         "online_reads_back": all(t is not None for t in online["chunk_text"]),
         f"golden_recall_at_5_at_least_{GOLDEN_MIN_RECALL}": recall >= GOLDEN_MIN_RECALL,
     }
-    report = {"corpus_version": version, "corpus_sha256": manifest["corpus_sha256"],
+    report = {"corpus_version": version, "corpus_sha256": manifest["corpus_sha256"], "run_id": run_id(),
               "embedding_model": MODEL_ID,
               "documents": len(manifest["documents"]), "chunks": offline.num_rows, "online_rows": online_rows,
               "golden_questions": len(golden), "golden_recall_at_5": round(recall, 4), "golden_misses": misses,
@@ -184,7 +186,32 @@ def validate(version):
     return report
 
 
-COMMANDS = {"chunk": chunk, "embed": embed, "write-online": write_online, "validate": validate}
+def run_id():
+    return re.sub(r"[^A-Za-z0-9_.:+-]", "_", os.environ.get("EDAI_AIRFLOW_RUN_ID") or "manual")
+
+
+def emit_datahub(version):
+    """Metadata RAG + feature store lên DataHub (T21). Chạy sau validate kể cả khi validate lỗi, để assertion FAILURE
+    cũng lên DataHub; DATAHUB_GMS_URL trống thì bỏ qua. Trả passed của report nên DAG vẫn fail khi validate fail."""
+    report = json.loads((WORK / version / "rag_report.json").read_text(encoding="utf-8"))
+    if report.get("run_id") != run_id():  # validate lần này chết trước khi ghi report: không gửi report cũ
+        raise ValueError(f"rag_report.json thuộc lần chạy {report.get('run_id')!r}, không phải {run_id()!r}")
+    gms = os.environ.get("DATAHUB_GMS_URL", "").strip()
+    if not gms:
+        return {"passed": report["passed"], "datahub": "skipped: DATAHUB_GMS_URL trống"}
+    from pipelines.rag import governance
+
+    store = feature_store()
+    entities = {e.name: (e.join_key, e.value_type.name) for e in store.list_entities()}
+    mcps = governance.build_mcps(store.list_feature_views(), entities, store.project, read_manifest(filesystem(), version),
+                                 report, SCHEMA, RAW_BUCKET, run_id(), int(time.time() * 1000),
+                                 os.environ.get("EDAI_AIRFLOW_BASE_URL", "http://localhost:8085"))
+    governance.emit(mcps, gms, os.environ.get("DATAHUB_GMS_TOKEN"))
+    return {"passed": report["passed"], "datahub": {"gms": gms, "emitted_aspects": len(mcps)}}
+
+
+COMMANDS = {"chunk": chunk, "embed": embed, "write-online": write_online, "validate": validate,
+            "emit-datahub": emit_datahub}
 
 
 def version_arg(value):

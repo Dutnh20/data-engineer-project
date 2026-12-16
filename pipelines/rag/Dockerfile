@@ -12,6 +12,8 @@ ARG EMBEDDING_REVISION=614241f622f53c4eeff9890bdc4f31cfecc418b3
 ENV HF_HOME=/opt/hf EMBEDDING_REVISION=${EMBEDDING_REVISION}
 RUN python -c "from sentence_transformers import SentenceTransformer as S; S('intfloat/multilingual-e5-small', revision='${EMBEDDING_REVISION}')" \
  && chmod -R a+rX /opt/hf
+# SDK DataHub cho task emit_datahub (T21), cùng bản với EDAI-1 (infra/spark/requirements.lock).
+RUN pip install --no-cache-dir acryl-datahub==1.9.0.3
 ENV HF_HUB_OFFLINE=1 PYTHONPATH=/app:/repo
 COPY --chown=feast:feast __init__.py /app/pipelines/__init__.py
 COPY --chown=feast:feast rag/*.py /app/pipelines/rag/

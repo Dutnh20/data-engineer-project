@@ -1,0 +1,262 @@
+{
+  "task": "T21",
+  "requirements": [
+    "R09",
+    "R10"
+  ],
+  "date": "2026-12-16",
+  "datahub": "v1.9.1 (compose.datahub.yaml), SDK acryl-datahub 1.9.0.3",
+  "airflow_run": {
+    "dag_id": "edai_rag_pipeline",
+    "run_id": "manual__t21_1",
+    "tasks": {
+      "feast_apply": "success",
+      "chunk": "success",
+      "embed": "success",
+      "write_online": "success",
+      "validate": "success",
+      "emit_datahub": "success"
+    },
+    "emit_datahub_result": {
+      "passed": true,
+      "emitted_aspects": 81
+    }
+  },
+  "customer_orders_90d_upstream_lineage": {
+    "entities": 26,
+    "datasets": 22,
+    "max_degree": 6,
+    "buckets": [
+      "gold",
+      "silver",
+      "bronze",
+      "source-department"
+    ]
+  },
+  "graphql_readback": {
+    "documents": {
+      "name": "documents",
+      "platform": "s3",
+      "subtype": [
+        "Folder"
+      ],
+      "owners": [
+        "urn:li:corpGroup:data-platform"
+      ],
+      "tags": [
+        "rag",
+        "synthetic"
+      ],
+      "columns": 4,
+      "customer_term_on": [],
+      "upstream": [],
+      "downstream": [
+        "urn:li:dataJob:(urn:li:dataFlow:(airflow,edai_rag_pipeline,PROD),chunk)",
+        "urn:li:dataJob:(urn:li:dataFlow:(airflow,edai_rag_pipeline,PROD),validate)",
+        "urn:li:dataset:(urn:li:dataPlatform:s3,feast-offline/document_chunks,PROD)"
+      ],
+      "assertions": {}
+    },
+    "chunks": {
+      "name": "document_chunks",
+      "platform": "s3",
+      "subtype": [
+        "Table"
+      ],
+      "owners": [
+        "urn:li:corpGroup:data-platform"
+      ],
+      "tags": [
+        "feature-store",
+        "rag",
+        "synthetic"
+      ],
+      "columns": 9,
+      "customer_term_on": [],
+      "upstream": [
+        "urn:li:dataJob:(urn:li:dataFlow:(airflow,edai_rag_pipeline,PROD),embed)",
+        "urn:li:dataset:(urn:li:dataPlatform:s3,rag-raw/documents,PROD)"
+      ],
+      "downstream": [
+        "urn:li:dataJob:(urn:li:dataFlow:(airflow,edai_rag_pipeline,PROD),validate)",
+        "urn:li:dataJob:(urn:li:dataFlow:(airflow,edai_rag_pipeline,PROD),write_online)",
+        "urn:li:dataset:(urn:li:dataPlatform:feast,edai.document_chunks,PROD)"
+      ],
+      "assertions": {
+        "validate: every_document_chunked": [
+          "SUCCESS",
+          "manual__t21_1"
+        ],
+        "validate: chunk_ids_unique": [
+          "SUCCESS",
+          "manual__t21_1"
+        ],
+        "validate: no_empty_text": [
+          "SUCCESS",
+          "manual__t21_1"
+        ],
+        "validate: embedding_dimension": [
+          "SUCCESS",
+          "manual__t21_1"
+        ],
+        "validate: embeddings_normalized": [
+          "SUCCESS",
+          "manual__t21_1"
+        ],
+        "validate: offline_equals_chunk_step": [
+          "SUCCESS",
+          "manual__t21_1"
+        ]
+      }
+    },
+    "fv_document_chunks": {
+      "name": "document_chunks",
+      "platform": "feast",
+      "subtype": [
+        "Feature View"
+      ],
+      "owners": [
+        "urn:li:corpGroup:data-platform"
+      ],
+      "tags": [
+        "feature-store",
+        "rag",
+        "synthetic"
+      ],
+      "columns": 5,
+      "customer_term_on": [],
+      "upstream": [
+        "urn:li:dataJob:(urn:li:dataFlow:(airflow,edai_rag_pipeline,PROD),write_online)",
+        "urn:li:dataset:(urn:li:dataPlatform:s3,feast-offline/document_chunks,PROD)"
+      ],
+      "downstream": [
+        "urn:li:dataJob:(urn:li:dataFlow:(airflow,edai_rag_pipeline,PROD),validate)"
+      ],
+      "assertions": {
+        "validate: online_rows_equal_offline": [
+          "SUCCESS",
+          "manual__t21_1"
+        ],
+        "validate: online_reads_back": [
+          "SUCCESS",
+          "manual__t21_1"
+        ],
+        "validate: golden_recall_at_5_at_least_0.9": [
+          "SUCCESS",
+          "manual__t21_1"
+        ]
+      }
+    },
+    "fv_customer_orders_90d": {
+      "name": "customer_orders_90d",
+      "platform": "feast",
+      "subtype": [
+        "Feature View"
+      ],
+      "owners": [
+        "urn:li:corpGroup:data-platform"
+      ],
+      "tags": [
+        "feature-store",
+        "synthetic"
+      ],
+      "columns": 6,
+      "customer_term_on": [
+        "customer_id"
+      ],
+      "upstream": [
+        "urn:li:dataset:(urn:li:dataPlatform:s3,gold/feat_customer_orders_90d,PROD)"
+      ],
+      "downstream": [],
+      "assertions": {}
+    },
+    "fv_customer_clickstream_live": {
+      "name": "customer_clickstream_live",
+      "platform": "feast",
+      "subtype": [
+        "Feature View"
+      ],
+      "owners": [
+        "urn:li:corpGroup:data-platform"
+      ],
+      "tags": [
+        "feature-store",
+        "synthetic"
+      ],
+      "columns": 5,
+      "customer_term_on": [
+        "customer_id"
+      ],
+      "upstream": [
+        "urn:li:dataJob:(urn:li:dataFlow:(spark,edai_stream_features_push,PROD),clickstream_feature_push)",
+        "urn:li:dataset:(urn:li:dataPlatform:s3,feast-offline/clickstream_features,PROD)"
+      ],
+      "downstream": [],
+      "assertions": {}
+    },
+    "clickstream_offline": {
+      "name": "clickstream_features",
+      "platform": "s3",
+      "subtype": [
+        "Table"
+      ],
+      "owners": [
+        "urn:li:corpGroup:data-platform"
+      ],
+      "tags": [
+        "feature-store",
+        "stream",
+        "synthetic"
+      ],
+      "columns": 7,
+      "customer_term_on": [
+        "customer_id"
+      ],
+      "upstream": [
+        "urn:li:dataJob:(urn:li:dataFlow:(spark,edai_stream_features_push,PROD),clickstream_feature_push)",
+        "urn:li:dataset:(urn:li:dataPlatform:kafka,edai.clickstream,PROD)"
+      ],
+      "downstream": [
+        "urn:li:dataset:(urn:li:dataPlatform:feast,edai.customer_clickstream_live,PROD)"
+      ],
+      "assertions": {}
+    },
+    "kafka_clickstream": {
+      "name": "edai.clickstream",
+      "platform": "kafka",
+      "subtype": [
+        "Topic"
+      ],
+      "owners": [
+        "urn:li:corpGroup:data-platform"
+      ],
+      "tags": [
+        "stream",
+        "synthetic"
+      ],
+      "columns": 0,
+      "customer_term_on": [],
+      "upstream": [],
+      "downstream": [
+        "urn:li:dataJob:(urn:li:dataFlow:(spark,edai_stream_features_push,PROD),clickstream_feature_push)",
+        "urn:li:dataset:(urn:li:dataPlatform:s3,feast-offline/clickstream_features,PROD)"
+      ],
+      "assertions": {}
+    },
+    "glossary_term_customer": {
+      "name": "Customer",
+      "definition": "Khách hàng của sàn thương mại điện tử, khóa customer_id (dim_customer của EDAI-1)."
+    },
+    "checks": {
+      "lineage_documents_to_chunks": true,
+      "lineage_chunks_to_feature_view": true,
+      "lineage_gold_feat_to_customer_orders_90d": true,
+      "lineage_kafka_to_clickstream_offline": true,
+      "lineage_clickstream_offline_to_feature_view": true,
+      "owner_on_all": true,
+      "customer_term_on_customer_id": true,
+      "rag_assertions_all_success": true
+    },
+    "passed": true
+  }
+}

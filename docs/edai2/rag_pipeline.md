@@ -1,4 +1,4 @@
-# Pipeline RAG (T18, R09)
+# Pipeline RAG (T18, R09) và governance trên DataHub (T21, R10)
 
 ## Tóm tắt kết quả
 
@@ -12,7 +12,7 @@
 | Dọn chunk cũ | Cài thử một chunk có timestamp cũ rồi chạy `write-online`: chunk đó bị xóa, online về 444 | `deleted_feature_rows: 4` (4 feature của chunk đó) |
 | Test | 17 test chunking (EP/BVA 255/256/257/480/481 token, Hypothesis), 10 test DAG | Mục 4 |
 
-DataHub (lineage, assertion, owner) cho các dataset RAG thuộc T21.
+Lineage, schema, owner, tag, glossary và assertion trên DataHub (T21): xem mục 5.
 
 ## 1. Luồng
 
@@ -26,6 +26,7 @@ s3://rag-raw/<v>/ (T16: docs/*.md, manifest.json, golden_qa.jsonl, _READY.json)
   └─ write_online  FeatureStore.write_to_online_store("document_chunks") → PostgreSQL + pgvector
                    → xóa dòng online có event_ts cũ hơn lần chạy này (chunk đã bỏ, version cũ)
   └─ validate      9 kiểm tra → /data/rag/<v>/rag_report.json; sai thì task fail
+  └─ emit_datahub  (trigger_rule all_done) lineage + assertion của report lên DataHub; fail theo validate (mục 5)
 ```
 
 Code: [pipelines/rag/](../../pipelines/rag/), DAG: [airflow/dags/edai_rag_pipeline.py](../../airflow/dags/edai_rag_pipeline.py),
@@ -64,10 +65,65 @@ Corpus phải có sẵn trên MinIO (T16): `python -m edai_generator rag-corpus 
 ## 4. Test
 
 ```bash
-# Chunking (cần pytest + hypothesis, cài tạm vào image)
-docker run --rm -v "$PWD:/src:ro" -w /src -e PYTHONPATH=/src --entrypoint sh edai/rag-tasks:dev \
-  -c 'pip install -q --user pytest hypothesis && python -m pytest -q -p no:cacheprovider tests/test_rag_chunk.py'
+# Chunking + governance (cần pytest + hypothesis, cài tạm vào image)
+docker run --rm -v "$PWD:/src:ro" -w /src -e PYTHONPATH=/src:/repo --entrypoint sh edai/rag-tasks:dev \
+  -c 'pip install -q --user pytest hypothesis && python -m pytest -q -p no:cacheprovider tests/test_rag_chunk.py tests/test_rag_governance.py'
 # DAG (container Airflow tạm, DB SQLite)
 docker run --rm -v "$PWD/airflow/dags:/opt/airflow/dags:ro" -v "$PWD/tests_airflow:/t:ro" --entrypoint bash \
   edai-airflow-lab:2.10.5 -c 'airflow db migrate >/dev/null && python /t/test_dags.py'
 ```
+
+## 5. Governance trên DataHub (T21, R10)
+
+Run `manual__t21_1` ngày 16/12/2026: 6/6 task thành công, `emit_datahub` gửi 81 aspect. Đọc lại bằng GraphQL thì cả
+8 kiểm tra đều đạt ([bằng chứng](evidence/datahub_rag_governance_v1.json)).
+
+| Nội dung | Trên DataHub |
+|---|---|
+| Lineage RAG | `s3 rag-raw/documents` → task `embed` → `s3 feast-offline/document_chunks` → task `write_online` → `feast edai.document_chunks` |
+| Lineage feature store | `gold/feat_customer_orders_90d` (dataset EDAI-1) → `edai.customer_orders_90d`; Kafka `edai.clickstream` → job Spark `clickstream_feature_push` (T20) → `feast-offline/clickstream_features` → `edai.customer_clickstream_live` |
+| Nối với EDAI-1 | Truy ngược `edai.customer_orders_90d` qua 6 bậc ra 22 dataset: gold, silver, bronze, source-department |
+| Schema | Feature view: join key + feature (kiểu Feast). Chunk: schema Parquet cố định. Corpus: các trường của manifest |
+| Assertion | 9 check của `rag_report.json` (tiền tố `validate:`) kèm runId Airflow: 6 trên bảng chunk, 3 (`online_*`, `golden_*`) trên feature view |
+| Owner, tag, glossary | Owner nhóm `data-platform` trên cả 7 dataset; tag `rag`, `feature-store`, `stream`, `synthetic`; term `Customer` trên cột `customer_id` |
+| Pipeline | DataFlow `airflow edai_rag_pipeline` (có link sang Airflow UI), 4 DataJob nối theo thứ tự task; DataFlow `spark edai_stream_features_push` |
+
+**Cách làm** ([pipelines/rag/governance.py](../../pipelines/rag/governance.py)) giống EDAI-1
+([docs/data_governance.md](../data_governance.md)):
+- URN dataset S3 là tên logic không gắn version. Nhờ vậy `gold/feat_customer_orders_90d` trùng đúng entity EDAI-1 đã
+  đưa lên, và lineage nối liền tới tận nguồn.
+- URN của assertion cố định theo tên check, nên mỗi lần chạy thêm một điểm vào lịch sử của cùng assertion.
+- Feature view được mô hình hóa là dataset platform `feast`, đúng như plan 05 §6. Dataset có tab Quality để gắn
+  assertion, và cách này không cần cài thêm plugin ingest Feast của DataHub (plugin đó chưa thử với Feast 0.69).
+- Lineage của feature view đọc từ registry Feast (`list_feature_views`), nên thêm feature view mới thì tự có lineage tới
+  nguồn offline. Job đẩy vào push source khai báo trong `PUSH_JOBS`.
+
+**Hành vi của task `emit_datahub`:**
+- Variable `edai_datahub_gms` trống thì bỏ qua, pipeline chạy như cũ.
+- Chạy cả khi `validate` lỗi (`trigger_rule="all_done"`), để assertion FAILURE vẫn lên DataHub. Sau đó task trả lỗi
+  theo `passed` của report, nên DAG không xanh nhầm.
+- Từ chối `rag_report.json` của lần chạy khác (so `run_id`), để không gửi kết quả cũ khi `validate` chết giữa chừng.
+- GMS lỗi thì task fail.
+
+**Chạy:** bật DataHub như [docs/data_governance.md](../data_governance.md) (khoảng 4 GB RAM; tạm dừng `stream-push`,
+`feast-server`, `kafka` nếu Docker chỉ có 8 GB). Sau đó:
+
+```bash
+docker exec edai-synthetic-airflow-1 airflow variables set edai_datahub_gms http://datahub-gms:8080
+docker exec edai-synthetic-airflow-1 airflow dags trigger edai_rag_pipeline
+```
+
+Variable đặt bằng lệnh sẽ mất khi tạo lại container Airflow. Để giữ lâu dài, đặt `EDAI_DATAHUB_GMS` trong `.env`.
+
+**Test:** `tests/test_rag_governance.py` (20 ca, không cần GMS) kiểm:
+- chuỗi lineage RAG và lineage của từng feature view (gồm URN trùng dataset EDAI-1);
+- thứ tự DataJob;
+- mỗi check thành một assertion với đúng kết quả và đúng dataset;
+- owner, tag và glossary term;
+- ánh xạ kiểu Arrow/Feast sang DataHub, và cách bỏ version khỏi đường dẫn;
+- hành vi bỏ qua khi không có GMS, và từ chối report của lần chạy khác.
+
+**Chưa làm:**
+- Ảnh chụp UI DataHub (lineage, Quality) cho bài nộp.
+- Assertion cho materialize (T19) và job stream (T20): hai job này chưa có bước validate riêng.
+- Lineage cấp cột.
