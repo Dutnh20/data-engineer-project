@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|kagent|down   (kubectl context: k3d-edai; the default context is left unchanged)
+# Usage: infra/local/cluster.sh up|base|link|ml|kagent|down   (kubectl context: k3d-edai; the default context is left unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -22,6 +22,36 @@ json_field() { # first item if the field is a list (unseal_keys_b64); Windows py
 }
 # Vault command with the root token on stdin (never on a command line or in output); the rest of stdin follows it.
 vault_root() { { json_field root_token; cat; } | vault_exec sh -c "read -r VAULT_TOKEN && export VAULT_TOKEN && $1"; }
+
+# Pods reach the Compose MinIO and feast-pg (the T17-T21 data) as minio.data.svc:9000 and postgres.data.svc:5432:
+# the containers join the k3d network and a selector-less Service + EndpointSlice points at their IP there.
+# Docker can hand out a new IP when a container is recreated: re-run `cluster.sh link` then.
+link_data() {
+  local spec svc port container ip
+  for spec in minio:9000:edai-synthetic-minio-1 postgres:5432:edai-synthetic-feast-pg-1; do
+    IFS=: read -r svc port container <<<"$spec"
+    docker network connect k3d-edai "$container" 2>/dev/null || true # already connected
+    ip=$(docker inspect -f '{{with index .NetworkSettings.Networks "k3d-edai"}}{{.IPAddress}}{{end}}' "$container")
+    [[ -n $ip ]] || { echo "$container is not on the k3d-edai network" >&2; exit 1; }
+    kubectl --context k3d-edai apply -f - <<EOF
+apiVersion: v1
+kind: Service
+metadata: {name: $svc, namespace: data}
+spec:
+  ports: [{name: tcp, port: $port, targetPort: $port}]
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: $svc-compose
+  namespace: data
+  labels: {kubernetes.io/service-name: $svc}
+addressType: IPv4
+ports: [{name: tcp, port: $port}]
+endpoints: [{addresses: ["$ip"]}]
+EOF
+  done
+}
 
 case "${1:-}" in
   up)
@@ -60,6 +90,43 @@ case "${1:-}" in
     kubectl --context k3d-edai label node --all pool=serving --overwrite >/dev/null
     tools bash infra/helm/install.sh base
     ;;
+  link)
+    link_data
+    ;;
+  ml)
+    # T22: MLflow on the Compose Postgres (role + database mlflow) and MinIO (user mlflow, bucket mlflow only).
+    # Passwords are generated once and kept in Vault secret/edai/mlflow; they stay in shell variables, never printed.
+    link_data
+    if vault_root 'vault kv get secret/edai/mlflow >/dev/null 2>&1' </dev/null; then
+      db_pw=$(vault_root 'vault kv get -field=db-password secret/edai/mlflow' </dev/null | tr -d '\r')
+      s3_pw=$(vault_root 'vault kv get -field=s3-secret-key secret/edai/mlflow' </dev/null | tr -d '\r')
+    else
+      db_pw=$(openssl rand -hex 24) s3_pw=$(openssl rand -hex 24)
+      printf '{"db-username":"mlflow","db-password":"%s","s3-access-key":"mlflow","s3-secret-key":"%s"}' \
+        "$db_pw" "$s3_pw" | vault_root 'vault kv put secret/edai/mlflow - >/dev/null'
+    fi
+    docker exec -i edai-synthetic-feast-pg-1 psql -q -U feast -d feast -v ON_ERROR_STOP=1 >/dev/null <<EOF
+SELECT 'CREATE ROLE mlflow LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'mlflow')\gexec
+ALTER ROLE mlflow PASSWORD '$db_pw';
+SELECT 'CREATE DATABASE mlflow OWNER mlflow' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'mlflow')\gexec
+EOF
+    printf '%s\n' "$s3_pw" | MSYS_NO_PATHCONV=1 docker exec -i edai-synthetic-minio-1 sh -c '
+      set -e
+      read -r secret
+      mc alias set edai http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
+      trap "mc alias remove edai >/dev/null" EXIT
+      mc mb --ignore-existing edai/mlflow >/dev/null
+      mc admin user add edai mlflow "$secret" >/dev/null
+      echo "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"s3:*\"],
+        \"Resource\":[\"arn:aws:s3:::mlflow\",\"arn:aws:s3:::mlflow/*\"]}]}" > /tmp/mlflow-rw.json
+      mc admin policy create edai mlflow-rw /tmp/mlflow-rw.json >/dev/null
+      rm -f /tmp/mlflow-rw.json
+      case "$(mc admin user info edai mlflow)" in # the MinIO image has no grep
+        *mlflow-rw*) ;;
+        *) mc admin policy attach edai mlflow-rw --user mlflow >/dev/null ;;
+      esac'
+    tools bash infra/helm/install.sh ml
+    ;;
   kagent)
     # kagent 1.x + Agent Substrate as Helm releases, bundled Postgres, WorkerPool kagent-default on gVisor.
     # shortcut: default ModelConfig uses the host's Ollama (it ignores the key) until the LLM gateway exists.
@@ -75,7 +142,7 @@ case "${1:-}" in
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|kagent|down" >&2
+    echo "usage: $0 up|base|link|ml|kagent|down" >&2
     exit 2
     ;;
 esac

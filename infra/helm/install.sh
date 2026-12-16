@@ -3,8 +3,9 @@
 # Chạy lại được nhiều lần (helm upgrade --install, kubectl apply).
 # Cần: kubectl trỏ vào cluster, helm >= 3.8 (OCI), envsubst; Vault đã có secret ở các file có comment "vault kv put".
 #
-#   install.sh [base|llm|routes|all]   (mặc định all)
+#   install.sh [base|ml|llm|routes|all]   (mặc định all)
 #     base   : bước 1-4, namespace/CRD, ESO + Vault store, cert-manager, monitoring, NGINX (T07)
+#     ml     : MLflow (T22); cần Postgres/MinIO ở Service data/postgres, data/minio và secret/edai/mlflow trong Vault
 #     llm    : bước 5, agentgateway, model server, kagent ModelConfig
 #     routes : bước 6, VirtualServer ra ngoài
 # Cloud:
@@ -15,7 +16,7 @@
 set -euo pipefail
 stage=${1:-all}
 target=${EDAI_TARGET:-cloud}
-case "$stage" in base|llm|routes|all) ;; *) echo "usage: $0 [base|llm|routes|all]" >&2; exit 2 ;; esac
+case "$stage" in base|ml|llm|routes|all) ;; *) echo "usage: $0 [base|ml|llm|routes|all]" >&2; exit 2 ;; esac
 if [[ $target == local ]]; then
   : "${VAULT_SERVER:=http://vault.vault.svc:8200}" "${CLUSTER_ISSUER:=edai-local-ca}" "${INGRESS_IP:=}"
   if [[ $stage == routes || $stage == all ]]; then : "${EDAI_DOMAIN:?}"; fi
@@ -71,6 +72,13 @@ if [[ $stage == base || $stage == all ]]; then
   # 4. Ingress. Cloud: IP tĩnh từ Terraform; local: servicelb của k3s cấp IP của node.
   up nginx-ingress oci://ghcr.io/nginx/charts/nginx-ingress 2.9.2 ingress -f $values/nginx-ingress.yaml \
     ${INGRESS_IP:+--set controller.service.loadBalancerIP="$INGRESS_IP"}
+fi
+
+if [[ $stage == ml || $stage == all ]]; then
+  # ML platform: MLflow (T22). KFP (T23) và KServe (T26) thêm vào đây.
+  kubectl apply -f infra/k8s/ml/mlflow-secret.yaml
+  kubectl -n ml wait --for=condition=Ready externalsecret/mlflow --timeout=2m
+  up mlflow mlflow 1.11.7 ml --repo https://community-charts.github.io/helm-charts -f $values/mlflow.yaml
 fi
 
 if [[ $stage == llm || $stage == all ]]; then
