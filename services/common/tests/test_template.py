@@ -17,7 +17,7 @@ from opentelemetry import trace
 from prometheus_client import REGISTRY
 from pydantic import BaseModel, ValidationError
 
-from edai_service import EdaiMCPServer, ServiceSettings, ToolFailure, create_app, record_fallback
+from edai_service import EdaiMCPServer, ServiceSettings, ToolFailure, create_app, record_fallback, wait_or_abandon
 from edai_service.observability import JsonFormatter
 
 server = EdaiMCPServer("demo-mcp")
@@ -168,6 +168,24 @@ def test_record_fallback():
     before = sample("edai_mcp_tool_errors_total", tool="demo_lookup", error_type="fallback_used")
     record_fallback("demo_lookup")
     assert sample("edai_mcp_tool_errors_total", tool="demo_lookup", error_type="fallback_used") == before + 1
+
+
+async def test_wait_or_abandon_does_not_wait_for_a_slow_cancel():
+    async def hung_query():
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            await asyncio.sleep(1)  # psycopg cancelling a query on a hung server
+            raise ConnectionError("late failure")
+
+    async def fast():
+        return 42
+
+    assert await wait_or_abandon(fast(), 1) == 42
+    start = asyncio.get_running_loop().time()
+    with pytest.raises(TimeoutError):
+        await wait_or_abandon(hung_query(), 0.05)
+    assert asyncio.get_running_loop().time() - start < 0.5
 
 
 def test_json_log_carries_trace_ids_and_extra_fields(svc):

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ml-mcp"
+version = "0.1.0"
+description = "EDAI-2 MCP tool: 7-day purchase propensity from Feast online features and the KServe model"
+requires-python = ">=3.12,<3.14"
+dependencies = ["edai-service", "feast[postgres]==0.69.0"]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0", "pytest-cov==7.1.0", "pytest-asyncio==1.5.0", "respx==0.23.1", "hypothesis==6.173.3",
+        "hypothesis-crosshair==0.0.33", "crosshair-tool==0.0.118"]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "--cov=app --cov-report=term-missing --cov-fail-under=90"

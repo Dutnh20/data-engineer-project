@@ -1,7 +1,9 @@
 """MCP server with per-tool Prometheus metrics (R51): calls by calling agent, typed failures, latency."""
 
+import asyncio
 import re
 import time
+from collections.abc import Awaitable
 from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -21,9 +23,24 @@ TOOL_DURATION = Histogram("edai_mcp_tool_duration_seconds", "MCP tool call laten
 class ToolFailure(ToolError):
     """An anticipated failure the agent can act on. The message reaches the agent; error_type becomes the label."""
 
-    def __init__(self, error_type: Literal["not_found", "upstream_timeout", "upstream_5xx"], message: str):
+    def __init__(self, error_type: Literal["not_found", "upstream_timeout", "upstream_5xx", "model_unavailable"],
+                 message: str):
         super().__init__(message)
         self.error_type = error_type
+
+
+async def wait_or_abandon[T](aw: Awaitable[T], timeout: float) -> T:
+    """Result of `aw`, or TimeoutError after `timeout` seconds; the late call is cancelled but not awaited.
+
+    Not asyncio.wait_for: it awaits the cancellation, and psycopg spends ~10 s cancelling a query on a hung server.
+    """
+    task = asyncio.ensure_future(aw)
+    done, _ = await asyncio.wait({task}, timeout=timeout)
+    if not done:
+        task.cancel()
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())  # consume a late error silently
+        raise TimeoutError
+    return task.result()
 
 
 def record_fallback(tool: str) -> None:

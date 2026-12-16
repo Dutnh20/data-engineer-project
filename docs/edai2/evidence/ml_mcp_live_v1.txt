@@ -1,0 +1,22 @@
+# ml-mcp (edai/ml-mcp:dev) chạy thật 15/12/2026: Postgres tạm (Feast online, customer_orders_90d đã materialize từ
+# feat_v3 trên MinIO) + một predictor giả nói giao thức KServe V1 (model thật là T26). Gọi qua MCP streamable HTTP.
+customer 2, Feast direct: {"f_customer_total_orders_90d": 23, "f_customer_completed_orders_90d": 18, "f_customer_total_spend_vnd_90d": 587028000, "f_customer_avg_order_value_vnd_90d": 32612666.666666668, "f_customer_days_since_last_order": 1}
+normal customer=2 error=False 339ms {'customer_id': 2, 'probability': 0.1234, 'model_version': 'stub-1', 'features_as_of': '2025-01-02T00:00:00Z'}
+normal customer=999999999 error=True 9ms Error executing tool ml_predict_purchase: customer 999999999 has no online features
+normal customer=0 error=True 5ms Error executing tool ml_predict_purchase: 1 validation error for ml_predict_purchaseArguments (customer_id >= 1)
+== predictor nhận được
+REQ /v1/models/purchase-propensity:predict {"instances":[{"f_customer_total_orders_90d":23,"f_customer_completed_orders_90d":18,"f_customer_total_spend_vnd_90d":587028000,"f_customer_avg_order_value_vnd_90d":32612666.666666668,"f_customer_days_since_last_order":1}]} traceparent=True
+instance == Feast direct read: True | order: ['f_customer_total_orders_90d', 'f_customer_completed_orders_90d', 'f_customer_total_spend_vnd_90d', 'f_customer_avg_order_value_vnd_90d', 'f_customer_days_since_last_order']
+== predictor bị pause (treo)
+paused customer=2 error=True 1019ms Error executing tool ml_predict_purchase: purchase model unavailable, no prediction made
+== predictor bị xoá
+removed customer=2 error=True 1015ms Error executing tool ml_predict_purchase: purchase model unavailable, no prediction made
+== Postgres bị pause
+pg-paused customer=2 error=True 512ms Error executing tool ml_predict_purchase: feature store unavailable, retry later
+/readyz: {"status":"ready","checks":{}}
+edai_mcp_tool_calls_total{caller="agent-ml",server="ml-mcp",status="error",tool="ml_predict_purchase"} 5.0
+edai_mcp_tool_calls_total{caller="agent-ml",server="ml-mcp",status="ok",tool="ml_predict_purchase"} 1.0
+edai_mcp_tool_errors_total{error_type="model_unavailable",tool="ml_predict_purchase"} 2.0
+edai_mcp_tool_errors_total{error_type="not_found",tool="ml_predict_purchase"} 1.0
+edai_mcp_tool_errors_total{error_type="upstream_timeout",tool="ml_predict_purchase"} 1.0
+edai_mcp_tool_errors_total{error_type="validation",tool="ml_predict_purchase"} 1.0

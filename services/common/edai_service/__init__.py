@@ -9,6 +9,7 @@ from edai_service.mcp import (
     EdaiMCPServer,
     ToolFailure,
     record_fallback,
+    wait_or_abandon,
 )
 
 __all__ = [
@@ -21,4 +22,5 @@ __all__ = [
     "ToolFailure",
     "create_app",
     "record_fallback",
+    "wait_or_abandon",
 ]

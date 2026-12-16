@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-mcp"
+version = "0.1.0"
+description = "EDAI-2 MCP tool rag_search_chunks: vector search over RAG chunks in the Feast online store"
+requires-python = ">=3.12,<3.14"
+# feast, sentence-transformers and the model come from the edai/rag-tasks base image (same versions as indexing).
+dependencies = ["edai-service"]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0", "pytest-cov==7.1.0", "pytest-asyncio==1.5.0", "hypothesis==6.173.3"]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "--cov=app --cov-report=term-missing --cov-fail-under=90"
