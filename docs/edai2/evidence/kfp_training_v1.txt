@@ -1,0 +1,46 @@
+# T24 pipeline huấn luyện purchase-propensity-training trên KFP 2.18.3 local, 2026-12-16/17. Không chứa mật khẩu hay khóa.
+== Dữ liệu: DP3 ml_feat_v1 (Airflow edai_dp3_feature_table, run manual__t24_ml_feat_v1: build_features + validate_features success)
+gold_version ml_gold_v1 (profile ml_history), 20000 khách x 36 snapshot cách 7 ngày (2025-04-14 -> 2025-12-15) = 720000 dòng, quality checks ok
+== KFP run bf2c5ac6-519f-4dcd-a110-5f96fc19c172 (train-ml_feat_v1), workflow purchase-propensity-training-64lwr
+{"run_id": "bf2c5ac6-519f-4dcd-a110-5f96fc19c172", "state": "SUCCEEDED", "steps": {"split-data": "SUCCEEDED", "evaluate-model": "SUCCEEDED", "load-data": "SUCCEEDED", "register-model": "SUCCEEDED", "train-model": "SUCCEEDED"}}
+step load-data Succeeded 439s | split-data 16s | train-model 14s | evaluate-model 12s | register-model 36s
+workflow Succeeded 2026-12-16T17:42:30Z -> 2026-12-16T17:52:46Z
+== Training frame (tính lại từ artifact dataset/training_frame.parquet của run MLflow; cách chia tất định)
+frame rows 680000, snapshots 34, customers 20000, positive_rate 0.1461, censored rows 40000 (2 snapshot cuối chưa đủ 7 ngày quan sát), digest ff67e898798d7775
+train 460000 rows, 2025-04-14 -> 2025-09-15, positive_rate 0.1462
+validation 100000 rows, 2025-09-22 -> 2025-10-20, positive_rate 0.1457
+test 120000 rows, 2025-10-27 -> 2025-12-01, positive_rate 0.1460
+== MLflow (đọc bằng MlflowClient từ pod trong cluster)
+model version purchase-propensity 1 READY run bafb996294774316b3d608e780072645 aliases [] (alias do T25 gắn)
+  run name kfp-bf2c5ac6 status FINISHED
+  tags {'kfp_run_id': 'bf2c5ac6-519f-4dcd-a110-5f96fc19c172', 'feat_version': 'ml_feat_v1', 'gold_version': 'ml_gold_v1', 'feature_service': 'purchase_model_v1'}
+  params {"horizon_days": "7", "learning_rate": "0.1", "max_iter": "200", "max_leaf_nodes": "31", "random_state": "0", "snapshots": "2025-04-14T00:00:00+00:00..2025-12-01T00:00:00+00:00"}
+  metrics {"test_baseline_log_loss": 0.4157, "test_log_loss": 0.3708, "test_positive_rate": 0.146, "test_pr_auc": 0.3039, "test_roc_auc": 0.6964, "test_rows": 120000.0}
+  dataset purchase_model_v1@ml_feat_v1 digest ff67e898798d7775 source_type s3 context ['training']
+  dataset source {"uri": "s3://gold/_features/ml_feat_v1/runs/20261216T164854Z-e1c7807c0b6c/feat_customer_orders_90d"}
+  artifacts ['dataset/training_frame.parquet']
+  model uri models:/m-d62471e53ca449238dd9f1ddcc43612d
+  signature inputs ['f_customer_total_orders_90d', 'f_customer_completed_orders_90d', 'f_customer_total_spend_vnd_90d', 'f_customer_avg_order_value_vnd_90d', 'f_customer_days_since_last_order']
+  flavors ['python_function', 'sklearn'] serialization skops trusted ['sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor']
+  reload ok, feature_names_in_ ['f_customer_total_orders_90d', 'f_customer_completed_orders_90d', 'f_customer_total_spend_vnd_90d', 'f_customer_avg_order_value_vnd_90d', 'f_customer_days_since_last_order']
+experiment run kfp-bf2c5ac6 FINISHED
+experiment run kfp-36467a0c FAILED
+== Khóa S3 ml-training (Secret kubeflow/ml-training từ Vault secret/edai/ml-training)
+read gold/_features/ml_feat_v1/_SUCCESS.json: allowed
+write gold/_t24_probe: denied (PermissionError)
+list mlflow: denied (PermissionError)
+list feast-offline: denied (PermissionError)
+== Registry Feast dùng chung không đổi (load_data apply vào registry file tạm)
+shared registry project edai | customer_orders_90d source: s3://gold/_features/feat_v4/runs/20261216T140531Z-78974b60fc0d/feat_customer_orders_90d
+== Lịch sử chạy (đã sửa)
+run 36467a0c (lần 1): load..evaluate Succeeded, register-model lỗi ModuleNotFoundError: skops -> thêm skops==0.16.0 + skops_trusted_types.
+  Run kẹt RUNNING trong KFP: persistence agent báo MySQL Error 3988 (emoji của MLflow trong thông báo lỗi, bảng utf8mb3).
+  Đã xóa bản ghi run qua API; image đặt MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT=true. MLflow giữ run kfp-36467a0c FAILED.
+run 6481df31 (lần 2): load-data FAILED: Dask 'No files satisfy parquet_file_extension'; MinIO log 17:37:16 ListObjectsV2(bucket=gold)
+  'cannot allocate memory': Docker VM hết RAM. Đo 3 snapshot: Dask threads peak 1072->1445->1579 MiB, 13-16 s/lần;
+  synchronous peak 903 MiB cố định, ~12.5 s/lần -> scheduler synchronous, limit bước load 2Gi.
+run bf2c5ac6 (lần 3): SUCCEEDED như trên; bước load 439 s (lần 1: ~20 phút, ước tính từ mốc log 17:02 -> ~17:21;
+  workflow lần 1 đã bị Argo TTL xóa nên không còn số đo chính xác).
+== Test
+ml/tests/test_training.py: 13 passed (pytest trong image edai/ml:dev)
+tests_spark/test_features.py: 8 tests OK (thêm test_snapshot_times); tests_airflow/test_dags.py: không FAIL

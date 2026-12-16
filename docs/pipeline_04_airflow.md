@@ -17,7 +17,8 @@ của image đã build (Airflow chỉ điều phối). Mọi kết nối và bi�
 
 - Connection `edai_minio` (Admin → Connections): login, password và `endpoint_url` trong extra. Task lấy qua `{{ conn.edai_minio... }}`.
 - Variables `edai_*` (Admin → Variables): `source_prefix`, `bronze_version`, `silver_version`, `gold_version`, `feat_version`,
-  `feat_window_days`, `feat_snapshots`, `stream_version`, `topic_prefix`, `kafka_bootstrap`.
+  `feat_window_days`, `feat_snapshots`, `feat_snapshot_step_days` (khoảng cách giữa các snapshot, mặc định 1 ngày;
+  chỉ DAG DP3 nhận, chuỗi DP1 → DP3 luôn dùng 1), `stream_version`, `topic_prefix`, `kafka_bootstrap`.
 - Thứ tự ưu tiên: config lúc Trigger > Variable `edai_<tên>` > mặc định trong `edai_common.DEFAULTS`.
   Ví dụ Trigger w/ config `{"gold_version": "gold_v4"}`.
 - Config được kiểm tra theo Param trước khi tạo run: version chỉ gồm `A-Za-z0-9_-`, `source_prefix` dạng `a/b`,

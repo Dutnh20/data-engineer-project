@@ -35,6 +35,7 @@ DEFAULTS = {
     "feat_version": "feat_v3",
     "feat_window_days": "90",
     "feat_snapshots": "1",
+    "feat_snapshot_step_days": "1",
     "stream_version": "stream_v2",  # topic Kafka được tạo lại (--fresh-topics) -> checkpoint mới
     "topic_prefix": "edai",
     "kafka_bootstrap": "kafka:9092",
@@ -49,6 +50,7 @@ PATTERNS = {
     "feat_version": VERSION,
     "feat_window_days": r"^[1-9][0-9]{0,3}$",
     "feat_snapshots": r"^[1-9][0-9]{0,2}$",
+    "feat_snapshot_step_days": r"^[1-9][0-9]?$",
     "stream_version": VERSION,
     "topic_prefix": r"^[A-Za-z0-9._-]+$",
     "kafka_bootstrap": r"^[A-Za-z0-9.-]+:[0-9]{1,5}(,[A-Za-z0-9.-]+:[0-9]{1,5})*$",

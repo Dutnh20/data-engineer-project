@@ -51,7 +51,7 @@ Mọi version dưới đây đã được kiểm là tồn tại vào ngày 2026
 
 | Thành phần | Version | Nguồn |
 |---|---|---|
-| MLflow | chart `community-charts/mlflow` 1.11.7 (server 3.16.0); client `mlflow` 3.18.1 | Artifact Hub, PyPI |
+| MLflow | chart `community-charts/mlflow` 1.11.7 (server 3.16.0); client `mlflow-skinny` 3.16.0 + `skops` 0.16.0 (T24: khớp server thay vì 3.18.1) | Artifact Hub, PyPI |
 | Kubeflow Pipelines | 2.18.3 (kustomize `cluster-scoped-resources` + `env/platform-agnostic`, xem D13); SDK `kfp` 2.18.3 | GitHub, tài liệu cài đặt KFP |
 | KServe | v0.21.0: OCI `oci://ghcr.io/kserve/charts/kserve-crd`, `kserve-resources`, `kserve-runtime-configs`; Python `kserve` 0.21.0 (Python < 3.14) | Tài liệu cài đặt KServe, PyPI |
 | scikit-learn | 1.10.0 (Python ≥ 3.12) | PyPI |

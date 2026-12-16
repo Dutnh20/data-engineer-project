@@ -121,7 +121,10 @@ def test_spark_commands_use_same_versions():
     assert render(dp2.get_task("validate_gold").command) == "--zone gold --version gold_v4 --out /data/validation"
     dp3 = bag().get_dag("edai_dp3_feature_table")
     feat = render(dp3.get_task("build_features").command, {"gold_version": "g9"})
-    assert "--gold-version g9 --feat-version feat_v3 --window-days 90 --snapshots 1" in feat
+    assert "--gold-version g9 --feat-version feat_v3 --window-days 90 --snapshots 1 --snapshot-step-days 1" in feat
+    weekly = render(dp3.get_task("build_features").command, {"feat_snapshots": "36", "feat_snapshot_step_days": "7"})
+    assert "--snapshots 36 --snapshot-step-days 7" in weekly
+    validate(dp3, {"feat_snapshot_step_days": "7"})
     assert render(dp3.get_task("validate_features").command).endswith("--window-days 90")
 
 

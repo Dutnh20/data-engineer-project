@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pyspark.sql import SparkSession  # noqa: E402
 
 from spark_jobs.feat_customer_orders import (build_feat_customer_orders, default_as_of,  # noqa: E402
-                                              feature_names, parse_as_of, quality_checks)
+                                              feature_names, parse_as_of, quality_checks, snapshot_times)
 
 
 class FeatureTests(unittest.TestCase):
@@ -71,6 +71,12 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(default_as_of(datetime(2026, 6, 5, 13, 0)), datetime(2026, 6, 6))
         # main() truyền ngày tính trong Spark (session UTC), không phải datetime của driver.
         self.assertEqual(default_as_of(date(2026, 6, 5)), datetime(2026, 6, 6))
+
+    def test_snapshot_times(self):
+        last = datetime(2026, 6, 1)
+        self.assertEqual(snapshot_times(last, 1), [last])
+        self.assertEqual(snapshot_times(last, 3), [datetime(2026, 5, 30), datetime(2026, 5, 31), last])
+        self.assertEqual(snapshot_times(last, 3, 7), [datetime(2026, 5, 18), datetime(2026, 5, 25), last])
 
     def test_parse_as_of_normalizes_to_utc(self):
         """--as-of có múi giờ được đổi về UTC; không có múi giờ thì hiểu là UTC."""

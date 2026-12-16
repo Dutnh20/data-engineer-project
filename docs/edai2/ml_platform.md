@@ -6,7 +6,8 @@
 |---|---|---|
 | T22: MLflow tracking + registry trên k3d local | Xong ngày 2026-12-16 | Mục 1, [evidence/mlflow_local_v1.txt](evidence/mlflow_local_v1.txt) |
 | T23: Kubeflow Pipelines standalone trên k3d local | Xong ngày 2026-12-16 | Mục 2, [evidence/kfp_local_v1.txt](evidence/kfp_local_v1.txt) |
-| T24 pipeline huấn luyện (R13), T25 alias tự động (R14), T26 KServe model-in-image (R15) | Chưa làm | — |
+| T24: pipeline huấn luyện 5 bước trên KFP (R13), model + dataset có version trong MLflow (một phần R14) | Xong ngày 2026-12-17 | Mục 3, [evidence/kfp_training_v1.txt](evidence/kfp_training_v1.txt) |
+| T25 alias tự động (R14), T26 KServe model-in-image (R15) | Chưa làm | — |
 
 ## 1. T22: MLflow
 
@@ -64,8 +65,7 @@ IP của container trên network đó. Trên cloud, cũng hai tên Service đó 
 - MLflow chạy 1 replica, chưa có auth riêng (chỉ truy cập trong cluster hoặc qua port-forward).
 - `docker network connect` mất khi Compose tạo lại container `feast-pg` hoặc `minio`, và IP có thể đổi. Khi đó chạy
   lại `cluster.sh link`.
-- Client `mlflow` 3.18.1 chốt ở T03 cho pipeline mới hơn server 3.16.0. T24 phải kiểm lại tương thích, hoặc chốt client
-  bằng đúng bản của server.
+- ~~Client `mlflow` 3.18.1 chốt ở T03 mới hơn server 3.16.0~~: T24 chốt client `mlflow-skinny` 3.16.0, đúng bản server.
 
 ## 2. T23: Kubeflow Pipelines
 
@@ -121,3 +121,84 @@ vẫn ghi vào MLflow (mục 1).
 - Cache bước của KFP đang bật mặc định. Pipeline huấn luyện ở T24 cần tắt cache cho bước load để luôn đọc dữ liệu mới.
 - Pod của pipeline chạy trong namespace `kubeflow` (`pod-security` enforce `baseline`). Bước train ở T24 cần đặt
   request/limit RAM vì node local chỉ còn khoảng 3 Gi trống.
+
+## 3. T24: pipeline huấn luyện `purchase-propensity-training` (R13)
+
+```bash
+bash infra/local/cluster.sh ml      # một lần: thêm user MinIO ml-training (chỉ đọc gold) + ExternalSecret
+bash infra/local/cluster.sh train   # build image edai/ml, nạp vào k3d, compile + chạy pipeline từ một pod
+kubectl --context k3d-edai -n kubeflow port-forward svc/ml-pipeline-ui 8080:80   # xem run graph
+```
+
+**Bài toán** (đã chốt ở [docs/plan/06](../plan/06-ml-platform-plan.md)): xác suất một khách có ít nhất một đơn
+`completed` trong `(t, t + 7 ngày]`, tính từ feature 90 ngày của feature service `purchase_model_v1`. `ml-mcp` (T38)
+đọc online đúng feature service này, nên feature lúc dự đoán trùng với lúc huấn luyện.
+
+**Dữ liệu.** Bộ smoke (`feat_v4`: 2 000 khách × 3 snapshot) quá ngắn để có nhãn 7 ngày. Pipeline dùng profile
+`ml_history` (`ml_gold_v1`: 20 000 khách, khoảng 347 ngày đơn hàng). Job feature DP3 có thêm tham số
+`--snapshot-step-days` (DAG: `feat_snapshot_step_days`, mặc định 1 nên hành vi cũ giữ nguyên). `ml_feat_v1` được dựng bằng
+DAG `edai_dp3_feature_table` với 36 snapshot cách 7 ngày (2025-04-14 → 2025-12-15, 720 000 dòng). Cách tuần thay vì
+hằng ngày vì các ngày liền nhau gần như trùng thông tin, mà số dòng lại gấp 7.
+
+**Các bước** ([ml/pipelines/purchase_propensity.py](../../ml/pipelines/purchase_propensity.py), YAML đã compile:
+[purchase_propensity.yaml](../../ml/pipelines/purchase_propensity.yaml)). Logic nằm ở
+[ml/training.py](../../ml/training.py); component KFP chỉ gọi vào đó. Mọi bước chạy image `edai/ml`
+([ml/Dockerfile](../../ml/Dockerfile)), build trên `edai/feature-repo` nên dùng đúng Feast 0.69 và `definitions.py`.
+
+| Bước | Làm gì | Ra |
+|---|---|---|
+| `load-data` | Lấy `(customer_id, event_timestamp)` của `ml_feat_v1`, gắn nhãn từ `fact_orders` (Gold mà DP3 dùng), rồi `get_historical_features(feature_service=purchase_model_v1)` từ Feast offline store (Dask đọc Parquet trên MinIO) | Training frame (Parquet), metadata gồm digest |
+| `split-data` | Chia theo thời gian khoảng 70/15/15 số snapshot. Một dòng chỉ ở lại tập của nó nếu cửa sổ nhãn 7 ngày kết thúc trước mốc đầu của tập sau | train / validation / test |
+| `train-model` | `HistGradientBoostingClassifier` (`random_state=0`), NaN là "chưa có đơn" nên giữ nguyên | Model (joblib), metric validation trên UI KFP |
+| `evaluate-model` | ROC-AUC, PR-AUC, log-loss trên test, so với baseline luôn đoán tỉ lệ dương của tập train | Metric test |
+| `register-model` | MLflow run: tag (`kfp_run_id`, `feat_version`, `gold_version`), params, metric, `log_input` dataset kèm digest, file snapshot `dataset/training_frame.parquet`, model + signature, tạo version mới của `purchase-propensity` | Số version |
+
+Các quyết định khi cài đặt:
+- **Nhãn:** đơn đúng tại `t` không tính (thông tin đã biết lúc dự đoán); đơn đúng tại `t + 7 ngày` có tính. Dòng có
+  `t + 7 ngày` vượt quá đơn cuối cùng trong dữ liệu bị bỏ, không gán 0 (2 snapshot cuối, 40 000 dòng).
+- **Registry tạm:** bước load `apply` định nghĩa Feast vào một registry file tạm, với nguồn trỏ vào `feat_version` của
+  pipeline. Registry SQL dùng chung (online store, `ml-mcp`) không đổi: vẫn trỏ `feat_v4` sau khi chạy.
+- **Join point-in-time từng snapshot một:** Dask ghép mỗi dòng entity với mọi dòng feature cùng khách, nên một lần gọi
+  cho cả 34 snapshot sẽ tạo 34² dòng mỗi khách. Scheduler `synchronous`: xem mục lỗi bên dưới.
+- **Secret:** chỉ bước load cần S3, qua `kfp-kubernetes` `use_secret_as_env` từ Secret `ml-training` (ExternalSecret,
+  Vault `secret/edai/ml-training`). Khóa này đọc được `gold`, không ghi được, không đọc được `mlflow`, `feast-offline`.
+  Bước register chỉ cần `MLFLOW_TRACKING_URI`, vì artifact đi qua proxy của server MLflow.
+- **Không cài gì lúc chạy:** `kfp` có sẵn trong image (`install_kfp_package=False`), pod không cần Internet.
+- **Cache KFP tắt khi submit:** image giữ tag `edai/ml:dev` khi code đổi, nên cache sẽ trả output cũ.
+- **Lưu model bằng skops:** flavor sklearn của MLflow 3.16 lưu bằng skops thay pickle. skops chặn `TreePredictor` của
+  HistGradientBoosting vì chỉ số node không được kiểm biên. File do chính pipeline ghi vào MLflow nội bộ, nên chỉ tin
+  đúng một kiểu đó; `MLmodel` ghi lại để predictor ở T26 load được.
+
+**Kết quả nghiệm thu** ([evidence/kfp_training_v1.txt](evidence/kfp_training_v1.txt)):
+
+| Tiêu chí | Kết quả |
+|---|---|
+| Run KFP ≥ 4 bước load / split / train / evaluate (R13) | Run `bf2c5ac6` `SUCCEEDED`, 5 bước: load 439 s, split 16 s, train 14 s, evaluate 12 s, register 36 s |
+| Dữ liệu | 680 000 dòng (20 000 khách × 34 snapshot), tỉ lệ dương 14,6 %. Train 460 000 dòng (2025-04-14 → 09-15), validation 100 000 (09-22 → 10-20), test 120 000 (10-27 → 12-01) |
+| Chất lượng trên test | ROC-AUC 0,696, PR-AUC 0,304 (tỉ lệ dương 0,146), log-loss 0,371 so với baseline 0,416 |
+| Model và data có version trong MLflow | `purchase-propensity` version 1 `READY`. Run `kfp-bf2c5ac6` có dataset `purchase_model_v1@ml_feat_v1` (nguồn S3 của DP3, digest `ff67e898798d7775`) và file `dataset/training_frame.parquet`; digest tính lại từ file đó khớp. Signature đủ 5 feature, `feature_names_in_` đúng thứ tự `ml-mcp` gửi; load lại model được |
+| Test | `ml/tests/test_training.py` 13 ca: biên cửa sổ nhãn (BVA), bỏ dòng chưa quan sát đủ, khoảng cách giữa các tập, train/evaluate với NaN, digest. `tests_spark/test_features.py` thêm `test_snapshot_times` (8/8). Test DAG Airflow qua |
+
+Kết quả này đến từ một bộ dữ liệu tổng hợp. Hành vi mua được sinh theo nhóm ID khách, nên AUC 0,70 chỉ cho thấy pipeline
+hoạt động đúng, không phải giá trị kinh doanh.
+
+**Lỗi gặp khi chạy và cách sửa:**
+- Lần 1: bước register lỗi `No module named 'skops'`, vì `mlflow-skinny` không kéo theo skops. Đã thêm `skops==0.16.0` và
+  `skops_trusted_types`.
+- Run lần 1 kẹt `RUNNING` trên UI KFP dù Argo đã `Failed`. Khi bước lỗi, Argo chép stderr vào thông báo, trong đó có dòng
+  "🏃 View run" của MLflow. Bảng MySQL của KFP dùng `utf8mb3`, không lưu được emoji (`Error 3988`), nên persistence
+  agent thử lại mãi. Đã xóa bản ghi run đó qua API (MLflow vẫn giữ run `kfp-36467a0c` `FAILED`). Image đặt
+  `MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT=true`.
+- Lần 2: bước load lỗi giữa chừng, Dask báo không thấy file Parquet. Log MinIO cùng giây ghi `ListObjectsV2(bucket=gold)`
+  → `cannot allocate memory`: Docker VM hết RAM. Đo trên 3 snapshot: Dask đa luồng có đỉnh RAM tăng dần 1072 → 1579 MiB,
+  13–16 s mỗi lần và chiếm khoảng 7 core; `synchronous` đứng yên ở 903 MiB, khoảng 12,5 s mỗi lần. Đã chuyển sang
+  `synchronous` và hạ limit bước load từ 3 Gi xuống 2 Gi. Bước load giảm từ khoảng 20 phút (lần 1, ước tính
+  từ mốc log 17:02 → ~17:21 vì Argo đã xóa workflow) xuống 7,3 phút.
+
+**Chưa làm hoặc để task sau:**
+- Alias `latest` / `production` và cổng so AUC thuộc T25; version 1 hiện chưa có alias.
+- Online store vẫn phục vụ `feat_v4` (bộ smoke 2 000 khách), trong khi model học trên `ml_feat_v1`. Feature cùng nghĩa
+  nên dự đoán vẫn hợp lệ, nhưng khi làm T26 nên materialize `ml_feat_v1` để online và training cùng tập khách.
+- Ảnh chụp run graph (R13) và trang MLflow cần người dùng chụp qua port-forward.
+- Jenkins chưa compile/submit pipeline (T52–T56). Image `edai/ml` đang build tay qua `cluster.sh train`.
+- Cloud: image phải push lên registry và đổi `EDAI_ML_IMAGE` trước khi compile.

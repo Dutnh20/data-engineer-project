@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|ml|kagent|down   (kubectl context: k3d-edai; the default context is left unchanged)
+# Usage: infra/local/cluster.sh up|base|link|ml|train|kagent|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -26,6 +26,24 @@ vault_root() { { json_field root_token; cat; } | vault_exec sh -c "read -r VAULT
 # Pods reach the Compose MinIO and feast-pg (the T17-T21 data) as minio.data.svc:9000 and postgres.data.svc:5432:
 # the containers join the k3d network and a selector-less Service + EndpointSlice points at their IP there.
 # Docker can hand out a new IP when a container is recreated: re-run `cluster.sh link` then.
+minio_user() { # bucket, user, policy, actions on that bucket (JSON items); the user's secret on stdin, never printed
+  MSYS_NO_PATHCONV=1 docker exec -i edai-synthetic-minio-1 sh -c '
+    set -e
+    read -r secret
+    mc alias set edai http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
+    trap "mc alias remove edai >/dev/null" EXIT
+    mc mb --ignore-existing "edai/$1" >/dev/null
+    mc admin user add edai "$2" "$secret" >/dev/null
+    printf "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[%s],\"Resource\":[%s]}]}" \
+      "$4" "\"arn:aws:s3:::$1\",\"arn:aws:s3:::$1/*\"" > /tmp/policy.json
+    mc admin policy create edai "$3" /tmp/policy.json >/dev/null
+    rm -f /tmp/policy.json
+    case "$(mc admin user info edai "$2")" in # the MinIO image has no grep
+      *"$3"*) ;;
+      *) mc admin policy attach edai "$3" --user "$2" >/dev/null ;;
+    esac' sh "$@"
+}
+
 link_data() {
   local spec svc port container ip
   for spec in minio:9000:edai-synthetic-minio-1 postgres:5432:edai-synthetic-feast-pg-1; do
@@ -112,22 +130,28 @@ SELECT 'CREATE ROLE mlflow LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE r
 ALTER ROLE mlflow PASSWORD '$db_pw';
 SELECT 'CREATE DATABASE mlflow OWNER mlflow' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'mlflow')\gexec
 EOF
-    printf '%s\n' "$s3_pw" | MSYS_NO_PATHCONV=1 docker exec -i edai-synthetic-minio-1 sh -c '
-      set -e
-      read -r secret
-      mc alias set edai http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
-      trap "mc alias remove edai >/dev/null" EXIT
-      mc mb --ignore-existing edai/mlflow >/dev/null
-      mc admin user add edai mlflow "$secret" >/dev/null
-      echo "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"s3:*\"],
-        \"Resource\":[\"arn:aws:s3:::mlflow\",\"arn:aws:s3:::mlflow/*\"]}]}" > /tmp/mlflow-rw.json
-      mc admin policy create edai mlflow-rw /tmp/mlflow-rw.json >/dev/null
-      rm -f /tmp/mlflow-rw.json
-      case "$(mc admin user info edai mlflow)" in # the MinIO image has no grep
-        *mlflow-rw*) ;;
-        *) mc admin policy attach edai mlflow-rw --user mlflow >/dev/null ;;
-      esac'
+    printf '%s\n' "$s3_pw" | minio_user mlflow mlflow mlflow-rw '"s3:*"'
+    # T24: the KFP load step reads Gold (DP3 features, fact_orders) with a read-only key, secret/edai/ml-training.
+    if vault_root 'vault kv get secret/edai/ml-training >/dev/null 2>&1' </dev/null; then
+      train_pw=$(vault_root 'vault kv get -field=s3-secret-key secret/edai/ml-training' </dev/null | tr -d '\r')
+    else
+      train_pw=$(openssl rand -hex 24)
+      printf '{"s3-access-key":"ml-training","s3-secret-key":"%s"}' "$train_pw" |
+        vault_root 'vault kv put secret/edai/ml-training - >/dev/null'
+    fi
+    printf '%s\n' "$train_pw" |
+      minio_user gold ml-training ml-training-ro '"s3:GetObject","s3:ListBucket","s3:GetBucketLocation"'
     tools bash infra/helm/install.sh ml
+    ;;
+  train)
+    # T24: image edai/ml (on edai/feature-repo, so it carries the same Feast definitions) into k3d, then compile and run
+    # the KFP pipeline purchase-propensity-training from a pod; extra args go to `submit` (e.g. --feat-version).
+    docker build -q -t edai/feature-repo:dev ../../feature_repo >/dev/null
+    docker build -q -t edai/ml:dev ../../ml >/dev/null
+    k3d image import edai/ml:dev -c edai
+    MSYS_NO_PATHCONV=1 kubectl --context k3d-edai -n kubeflow run "train-submit-$(date +%s)" --rm -i --restart=Never \
+      --quiet --image=edai/ml:dev --image-pull-policy=Never --command -- \
+      python -m ml.pipelines.purchase_propensity submit "${@:2}"
     ;;
   kagent)
     # kagent 1.x + Agent Substrate as Helm releases, bundled Postgres, WorkerPool kagent-default on gVisor.
@@ -144,7 +168,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|ml|kagent|down" >&2
+    echo "usage: $0 up|base|link|ml|train|kagent|down" >&2
     exit 2
     ;;
 esac

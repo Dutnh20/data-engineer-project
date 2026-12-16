@@ -6,7 +6,7 @@
 #   install.sh [base|ml|llm|routes|all]   (mặc định all)
 #     base   : bước 1-4, namespace/CRD, ESO + Vault store, cert-manager, monitoring, NGINX (T07)
 #     ml     : MLflow (T22), Kubeflow Pipelines (T23); MLflow cần Postgres/MinIO ở Service data/postgres, data/minio
-#              và secret/edai/mlflow trong Vault
+#              và secret/edai/mlflow, pipeline huấn luyện (T24) cần secret/edai/ml-training trong Vault
 #     llm    : bước 5, agentgateway, model server, kagent ModelConfig
 #     routes : bước 6, VirtualServer ra ngoài
 # Cloud:
@@ -87,6 +87,9 @@ if [[ $stage == ml || $stage == all ]]; then
   kubectl wait --for=condition=Established --timeout=1m crd/workflows.argoproj.io crd/scheduledworkflows.kubeflow.org
   kubectl apply --server-side -k "$kfp/env/platform-agnostic?ref=2.18.3"
   kubectl -n kubeflow wait --for=condition=Available deploy --all --timeout=15m
+  # Khóa S3 chỉ đọc Gold cho bước load của pipeline huấn luyện (T24).
+  kubectl apply -f infra/k8s/ml/ml-training-secret.yaml
+  kubectl -n kubeflow wait --for=condition=Ready externalsecret/ml-training --timeout=2m
 fi
 
 if [[ $stage == llm || $stage == all ]]; then
