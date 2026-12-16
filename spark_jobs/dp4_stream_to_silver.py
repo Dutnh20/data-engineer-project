@@ -36,9 +36,9 @@ CALLBACK_SCHEMA = T.StructType([
 TOPICS = {"clickstream": CLICK_SCHEMA, "payment_callbacks": CALLBACK_SCHEMA}
 
 
-def make_spark(endpoint):
+def make_spark(endpoint, app_name="EDAI-DP4-Kafka-to-Silver"):
     """SparkSession cho Structured Streaming: state store HDFS, S3A tới MinIO, event log nếu có."""
-    builder = (SparkSession.builder.appName("EDAI-DP4-Kafka-to-Silver")
+    builder = (SparkSession.builder.appName(app_name)
             .config("spark.sql.shuffle.partitions", "4")
             .config("spark.sql.streaming.stateStore.providerClass",
                     "org.apache.spark.sql.execution.streaming.state.HDFSBackedStateStoreProvider")

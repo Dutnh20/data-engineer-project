@@ -68,10 +68,12 @@ customer_orders_90d = FeatureView(
 # Streaming: job Spark gom clickstream theo cửa sổ 1 giờ rồi push ONLINE_AND_OFFLINE; batch source là bản offline.
 # shortcut: Dask ghi push offline bằng cách viết lại cả một file (init_offline.py tạo file rỗng), không an toàn khi
 # nhiều writer cùng lúc; đủ cho một job push tuần tự cỡ bài tập, lớn hơn thì đổi offline store (DuckDB/Iceberg).
+# created: cửa sổ đang mở được push lại mỗi micro-batch với cùng event_timestamp; join point-in-time lấy bản mới nhất.
 clickstream_offline = FileSource(
     name="clickstream_features_offline",
     path=f"s3://{OFFLINE_BUCKET}/clickstream_features.parquet",
     timestamp_field="event_timestamp",
+    created_timestamp_column="created",
     s3_endpoint_override=S3_ENDPOINT,
 )
 clickstream_push = PushSource(name="clickstream_push", batch_source=clickstream_offline)

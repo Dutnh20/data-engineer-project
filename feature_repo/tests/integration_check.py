@@ -38,8 +38,8 @@ checks["online_matches_source"] = (online["f_customer_total_orders_90d"][0]
 report["customer_rows"] = len(latest)
 
 # 2. Push ONLINE_AND_OFFLINE: online đọc được ngay, offline có thêm Parquet ở bucket feast-offline.
-pushed = pd.DataFrame([{"customer_id": customer_id, "event_timestamp": now, "views_1h": 7, "add_to_cart_1h": 2,
-                        "checkouts_1h": 1, "distinct_products_1h": 5}])
+pushed = pd.DataFrame([{"customer_id": customer_id, "event_timestamp": now, "created": now, "views_1h": 7,
+                        "add_to_cart_1h": 2, "checkouts_1h": 1, "distinct_products_1h": 5}])
 store.push("clickstream_push", pushed, to=PushMode.ONLINE_AND_OFFLINE)
 live = store.get_online_features(features=["customer_clickstream_live:views_1h"],
                                  entity_rows=[{"customer_id": customer_id}]).to_dict()
