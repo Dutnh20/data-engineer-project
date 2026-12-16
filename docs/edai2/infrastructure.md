@@ -6,7 +6,8 @@
 |---|---|---|
 | T03: chốt version, kiểm tương thích | Xong ngày 2026-12-11 | Mục 1–3: số liệu lấy trực tiếp từ registry (Artifact Hub, PyPI, GitHub Releases, OCI `helm show chart`, Hugging Face, Jenkins plugins), tài liệu chính thức và mã nguồn Feast 0.69.0 |
 | T01: truy cập GCP, quota 2 × L4, domain | Chờ người dùng | Mục 4: các bước cần làm |
-| T04–T10 (Terraform, Ansible, Vault, nền cluster) | Chưa chạy | — |
+| T07: nền cluster trên k3d local | Xong ngày 2026-12-16 | Mục 5, [evidence/cluster_base_local_v1.txt](evidence/cluster_base_local_v1.txt) |
+| T04–T06, T08–T10 trên cloud (Terraform, Ansible, Vault, DNS/TLS, logs, traces) | Chưa chạy | — |
 
 Kế hoạch đầy đủ nằm ở [docs/plan/](../plan/00-executive-summary.md). File này sẽ được bổ sung phần Terraform, Ansible và Vault (R44, R45, R54) khi T04–T06 chạy xong.
 
@@ -148,3 +149,61 @@ gcloud container get-server-config --zone asia-southeast1-b --format="yaml(chann
 gcloud compute accelerator-types list --filter="name=nvidia-l4 AND zone~asia-southeast1"
 gcloud compute regions describe asia-southeast1 --format="table(quotas.metric,quotas.limit)" | grep -i -E "L4|GPUS"
 ```
+
+## 5. T07: nền cluster trên k3d local
+
+Cluster local là k3d + k3s 1.37 (gVisor, GPU qua CDI; `infra/local/cluster.sh up`). Một lệnh cài lớp nền:
+
+```bash
+k3d cluster start edai            # nếu cluster đang dừng
+bash infra/local/cluster.sh base  # Vault + install.sh base, chạy lại nhiều lần được (sau mỗi lần start để unseal Vault)
+```
+
+`cluster.sh base` làm hai việc:
+
+1. **Vault trong cluster** (chart `hashicorp/vault` 0.35.0, Vault 2.2.2, namespace `vault`), thay VM ops của cloud
+   (T05). Cấu hình giống role Ansible `vault`: KV v2 ở `secret/`, policy `external-secrets` (cùng file
+   `infra/ansible/roles/vault/files/external-secrets.hcl`), Kubernetes auth với role `external-secrets`.
+   - Init bằng 1 key share. Root token và unseal key lưu ở `~/.edai/vault-local-init.json`, ngoài repo. Script đưa
+     token vào pod qua stdin, nên không bao giờ nằm trên dòng lệnh hay trong output.
+   - Mật khẩu admin Grafana được sinh ngẫu nhiên ngay trong pod Vault (`secret/edai/grafana`), chỉ sinh lần đầu.
+     Muốn xem thì đọc secret `monitoring/grafana-admin`.
+2. **`infra/helm/install.sh base`** chạy trong container `edai/local-tools` (helm, kubectl, envsubst), với
+   `EDAI_TARGET=local`:
+
+| Bước | Cloud | Local |
+|---|---|---|
+| StorageClass `standard-rwo-retain` | `infra/k8s/base/storageclass.yaml` | `infra/local/k8s/storageclass.yaml` (local-path, Retain) |
+| ClusterSecretStore `vault` | `VAULT_SERVER=http://<ops_private_ip>:8200` | `http://vault.vault.svc:8200` |
+| ClusterIssuer | Let's Encrypt staging/prod (HTTP-01) | CA tự ký `edai-local-ca` (chưa có domain; không gửi email lên Let's Encrypt) |
+| kube-prometheus-stack | values chung | thêm `infra/local/values/kube-prometheus-stack.yaml`: tắt scrape etcd/scheduler/controller-manager/kube-proxy (k3s không mở), retention 3 ngày, PVC 5 Gi |
+| NGINX Ingress | IP tĩnh, node pool `serving` | 1 replica (`infra/local/values/nginx-ingress.yaml`); node k3d được gắn nhãn `pool=serving` vì chart có JSON schema, không xóa được nodeSelector bằng `null`; IP do servicelb của k3s cấp |
+
+Release nào có file `infra/local/values/<release>.yaml` thì được thêm file đó sau values chung. `install.sh` không tham số
+vẫn chạy đủ cả 6 bước như trước. Thêm `base`, `llm` hoặc `routes` để chạy từng phần.
+
+**Kết quả nghiệm thu** ([evidence/cluster_base_local_v1.txt](evidence/cluster_base_local_v1.txt)):
+
+| Tiêu chí T07 | Kết quả |
+|---|---|
+| Mọi release `deployed` | vault 0.35.0, external-secrets 2.15.0, cert-manager v1.21.3, kube-prometheus-stack 95.0.0, prometheus-pushgateway 3.11.2, nginx-ingress 2.9.2 (controller 5.8.2); các release kagent/Substrate của T44 vẫn `deployed` |
+| ClusterSecretStore `vault` | `Ready=True` (`Valid`) |
+| ExternalSecret | `monitoring/grafana-admin` `SecretSynced`, có đủ key `admin-user`, `admin-password` |
+| ClusterIssuer | `selfsigned`, `edai-local-ca` đều Ready |
+| Pod | Mọi pod trong `vault`, `external-secrets`, `cert-manager`, `monitoring`, `ingress` đều Ready |
+| Prometheus | 16 job, mọi target `up`, gồm apiserver, kubelet, node-exporter, kube-state-metrics, cert-manager, ESO, PushGateway |
+| Grafana dùng secret từ Vault | Đăng nhập bằng secret đã đồng bộ trả 200, mật khẩu sai trả 401. Kiểm từ pod curl tạm lấy secret qua `secretKeyRef`, mật khẩu không ra khỏi cluster |
+| NGINX | Service LoadBalancer `172.24.0.3:80/443`; `GET /` trả 404 vì chưa có route (route Grafana và TLS thuộc T08) |
+
+Hai lỗi gặp khi chạy và cách sửa:
+- Python trên Windows in token kèm `\r`, Vault báo "non-printable characters": `json_field` bỏ `\r`.
+- `kagent install` (T44) đã cài Gateway API v1.7.0 bằng Helm release `gateway-api-crd`. Apply đè bằng server-side
+  apply thì tranh field với Helm. Nay `install.sh` chỉ apply khi cluster chưa có đúng bản v1.7.0.
+- Chart NGINX có JSON schema nên từ chối `nodeSelector: null`: gắn nhãn `pool=serving` cho node k3d thay vì xóa key.
+
+**Chưa làm hoặc để task sau:**
+- Prometheus chưa scrape NGINX: chart mới mở cổng metrics, chưa tạo ServiceMonitor. Làm cùng dashboard ở T58.
+- Cổng 80/443 của NGINX chưa map ra máy host (k3d loadbalancer mới chỉ có 6443). Domain local, TLS, basic auth và
+  rate limit thuộc T08.
+- Bản cloud: `infra/k8s/base/storageclass.yaml` vẫn là StorageClass của GKE. Khi apply EKS (T04) phải đổi sang
+  `ebs.csi.aws.com` gp3.

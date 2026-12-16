@@ -1,0 +1,10 @@
+# Vault cho cluster k3d local (chart hashicorp/vault 0.35.0, Vault 2.2.2), thay VM ops của cloud (T05).
+# Chart mặc định: standalone, storage file trên PVC, không TLS. Init/unseal và cấu hình do infra/local/cluster.sh base làm.
+injector:
+  enabled: false # secret vào cluster qua External Secrets, không dùng agent injector
+server:
+  dataStorage:
+    size: 1Gi
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}

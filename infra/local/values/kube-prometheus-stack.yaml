@@ -1,0 +1,19 @@
+# Ghi đè cho k3d (EDAI_TARGET=local). k3s gộp etcd, scheduler, controller-manager và kube-proxy vào một tiến trình,
+# không mở các endpoint metrics riêng: để bật thì target luôn down và alert báo giả.
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          resources:
+            requests:
+              storage: 5Gi
