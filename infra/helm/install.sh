@@ -5,7 +5,8 @@
 #
 #   install.sh [base|ml|llm|routes|all]   (mặc định all)
 #     base   : bước 1-4, namespace/CRD, ESO + Vault store, cert-manager, monitoring, NGINX (T07)
-#     ml     : MLflow (T22); cần Postgres/MinIO ở Service data/postgres, data/minio và secret/edai/mlflow trong Vault
+#     ml     : MLflow (T22), Kubeflow Pipelines (T23); MLflow cần Postgres/MinIO ở Service data/postgres, data/minio
+#              và secret/edai/mlflow trong Vault
 #     llm    : bước 5, agentgateway, model server, kagent ModelConfig
 #     routes : bước 6, VirtualServer ra ngoài
 # Cloud:
@@ -75,10 +76,17 @@ if [[ $stage == base || $stage == all ]]; then
 fi
 
 if [[ $stage == ml || $stage == all ]]; then
-  # ML platform: MLflow (T22). KFP (T23) và KServe (T26) thêm vào đây.
+  # ML platform: MLflow (T22), Kubeflow Pipelines (T23). KServe (T26) thêm vào đây.
   kubectl apply -f infra/k8s/ml/mlflow-secret.yaml
   kubectl -n ml wait --for=condition=Ready externalsecret/mlflow --timeout=2m
   up mlflow mlflow 1.11.7 ml --repo https://community-charts.github.io/helm-charts -f $values/mlflow.yaml
+  # KFP standalone. env/platform-agnostic cố định image ở đúng release (env/dev dùng tag master và proxy-agent của GCP).
+  # Server-side apply vì CRD workflowtasksets của Argo (~650 KB) vượt giới hạn annotation của apply thường.
+  kfp=github.com/kubeflow/pipelines/manifests/kustomize
+  kubectl apply --server-side -k "$kfp/cluster-scoped-resources?ref=2.18.3"
+  kubectl wait --for=condition=Established --timeout=1m crd/workflows.argoproj.io crd/scheduledworkflows.kubeflow.org
+  kubectl apply --server-side -k "$kfp/env/platform-agnostic?ref=2.18.3"
+  kubectl -n kubeflow wait --for=condition=Available deploy --all --timeout=15m
 fi
 
 if [[ $stage == llm || $stage == all ]]; then

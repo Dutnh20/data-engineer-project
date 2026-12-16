@@ -5,7 +5,8 @@
 | Task | Trạng thái | Bằng chứng |
 |---|---|---|
 | T22: MLflow tracking + registry trên k3d local | Xong ngày 2026-12-16 | Mục 1, [evidence/mlflow_local_v1.txt](evidence/mlflow_local_v1.txt) |
-| T23 KFP, T24 pipeline huấn luyện (R13), T25 alias tự động (R14), T26 KServe model-in-image (R15) | Chưa làm | — |
+| T23: Kubeflow Pipelines standalone trên k3d local | Xong ngày 2026-12-16 | Mục 2, [evidence/kfp_local_v1.txt](evidence/kfp_local_v1.txt) |
+| T24 pipeline huấn luyện (R13), T25 alias tự động (R14), T26 KServe model-in-image (R15) | Chưa làm | — |
 
 ## 1. T22: MLflow
 
@@ -65,3 +66,58 @@ IP của container trên network đó. Trên cloud, cũng hai tên Service đó 
   lại `cluster.sh link`.
 - Client `mlflow` 3.18.1 chốt ở T03 cho pipeline mới hơn server 3.16.0. T24 phải kiểm lại tương thích, hoặc chốt client
   bằng đúng bản của server.
+
+## 2. T23: Kubeflow Pipelines
+
+```bash
+bash infra/local/cluster.sh ml     # MLflow + KFP; chạy lại nhiều lần được
+kubectl --context k3d-edai -n kubeflow port-forward svc/ml-pipeline-ui 8080:80   # UI: http://127.0.0.1:8080
+```
+
+**Cách cài.** KFP 2.18.3 standalone (single-user, không cần Istio hay Dex), namespace `kubeflow`, nằm trong stage `ml`
+của `install.sh`:
+
+1. `kubectl apply --server-side -k github.com/kubeflow/pipelines/manifests/kustomize/cluster-scoped-resources?ref=2.18.3`:
+   11 CRD (Argo Workflows, ScheduledWorkflow, Viewer, Application). Phải dùng server-side apply vì CRD
+   `workflowtasksets.argoproj.io` nặng khoảng 650 KB, vượt giới hạn 256 KB của annotation khi apply thường.
+2. Đợi CRD `Established`, rồi apply `env/platform-agnostic?ref=2.18.3` và đợi mọi deployment `Available`.
+
+Không dùng `env/dev` như ghi ở T03, vì overlay đó dùng image tag `:master` và kèm `proxy-agent` chỉ chạy trên GCP
+(quyết định D13 trong [infrastructure.md](infrastructure.md)). Image tools có thêm `git` để `kubectl` đọc kustomize từ
+GitHub.
+
+| Thành phần | Vai trò |
+|---|---|
+| `ml-pipeline` (API server), `ml-pipeline-ui` | API v2beta1 cổng 8888, UI cổng 80 |
+| `workflow-controller` (Argo Workflows v4.1.7) | Chạy mỗi run thành một Workflow; mỗi bước gồm pod driver và pod executor |
+| `mysql` 8.4.13 | DB của KFP: `mlpipeline`, `cachedb`, `metadb` (ML Metadata) |
+| `seaweedfs` 4.54 (API S3) | Artifact và log của các bước, bucket `mlpipeline`, đường dẫn `v2/artifacts/<pipeline>/<run_id>/<bước>/...` |
+| `cache-server`, `metadata-*`, `persistenceagent`, `scheduledworkflow`, `viewer-crd`, `visualizationserver` | Cache bước, ghi metadata, đồng bộ trạng thái run, lịch chạy |
+
+Theo D12, MySQL và SeaweedFS chỉ chứa dữ liệu nội bộ của KFP. Model, metric và dataset của pipeline huấn luyện (T24)
+vẫn ghi vào MLflow (mục 1).
+
+**Kết quả nghiệm thu** ([evidence/kfp_local_v1.txt](evidence/kfp_local_v1.txt)):
+
+| Tiêu chí T23 | Kết quả |
+|---|---|
+| Cài đặt | 14 deployment `Available`, mọi image đúng tag `2.18.3` (trừ MySQL, SeaweedFS, Argo, ML Metadata có version riêng do manifest chốt); tổng RAM namespace khoảng 1,3 Gi |
+| Pipeline hello chạy được | Pipeline 2 bước `say_hello` → `write_message` (truyền tham số string, bước 2 ghi một artifact `Dataset`), compile và submit bằng SDK `kfp` 2.18.3 từ pod trong cluster tới `ml-pipeline.kubeflow:8888`. Run `t23-hello` `SUCCEEDED`, mọi task driver/executor `SUCCEEDED` |
+| Artifact lưu đúng chỗ | SeaweedFS `mlpipeline/v2/artifacts/t23-hello/<run_id>/` có `write-message/.../out` và log executor của cả hai bước |
+| UI qua port-forward | `GET /` 200; `/apis/v2beta1/healthz` báo API server và frontend `2.18.3`, `multi_user: False`; danh sách run có `t23-hello SUCCEEDED` |
+
+**Lỗi và hiện tượng gặp khi chạy:**
+- Component lightweight của KFP lấy mã nguồn hàm bằng `inspect.getsource`, nên script định nghĩa pipeline phải là file.
+  Chạy `python -` từ stdin báo "could not get source code". T24 để pipeline trong file `ml/pipelines/` nên không gặp.
+- Lúc 15 pod cùng khởi động và kéo image, `kubectl` từ máy host gặp 2 lần "TLS handshake timeout". Đo lại sau khi ổn
+  định: 20/20 lệnh thành công. Cũng trong lúc đó `workflow-controller` restart 1 lần (Argo panic
+  `listen tcp :9090: address already in use` khi bật lại metrics server), sau đó chạy ổn định.
+
+**Chưa làm hoặc để task sau:**
+- MySQL (root không mật khẩu) và SeaweedFS (khóa mặc định của manifest) giữ credential mặc định của KFP. Chúng chỉ có
+  Service trong cluster, SeaweedFS có NetworkPolicy riêng của KFP. Bản cloud (T04–T06) phải thay bằng secret từ Vault
+  qua overlay kustomize.
+- Chưa có route Ingress cho UI KFP (T08), chưa có ServiceMonitor (T58).
+- Cache bước của KFP đang bật mặc định. Pipeline huấn luyện ở T24 cần tắt cache cho bước load để luôn đọc dữ liệu mới.
+- Pod của pipeline chạy trong namespace `kubeflow` (`pod-security` enforce `baseline`). Bước train ở T24 cần đặt
+  request/limit RAM vì node local chỉ còn khoảng 3 Gi trống.

@@ -1,0 +1,69 @@
+# T23 Kubeflow Pipelines 2.18.3 standalone trên k3d local, 2026-12-16. Sinh bằng kubectl/curl; không chứa mật khẩu hay khóa.
+== deployment (namespace kubeflow): Available / image
+cache-deployer-deployment 1/1 ghcr.io/kubeflow/kfp-cache-deployer:2.18.3
+cache-server 1/1 ghcr.io/kubeflow/kfp-cache-server:2.18.3
+metadata-envoy-deployment 1/1 ghcr.io/kubeflow/kfp-metadata-envoy:2.18.3
+metadata-grpc-deployment 1/1 gcr.io/tfx-oss-public/ml_metadata_store_server:1.14.0
+metadata-writer 1/1 ghcr.io/kubeflow/kfp-metadata-writer:2.18.3
+ml-pipeline 1/1 ghcr.io/kubeflow/kfp-api-server:2.18.3
+ml-pipeline-persistenceagent 1/1 ghcr.io/kubeflow/kfp-persistence-agent:2.18.3
+ml-pipeline-scheduledworkflow 1/1 ghcr.io/kubeflow/kfp-scheduled-workflow-controller:2.18.3
+ml-pipeline-ui 1/1 ghcr.io/kubeflow/kfp-frontend:2.18.3
+ml-pipeline-viewer-crd 1/1 ghcr.io/kubeflow/kfp-viewer-crd-controller:2.18.3
+ml-pipeline-visualizationserver 1/1 ghcr.io/kubeflow/kfp-visualization-server:2.18.3
+mysql 1/1 mysql:8.4.13
+seaweedfs 1/1 ghcr.io/chrislusf/seaweedfs:4.54
+workflow-controller 1/1 quay.io/argoproj/workflow-controller:v4.1.7
+== pod
+cache-deployer-deployment-55df87f49c-kf2rd 1/1 Running restarts=0
+cache-server-56cbb6967b-q9kbz 1/1 Running restarts=0
+metadata-envoy-deployment-f7bf57fd6-9fm42 1/1 Running restarts=0
+metadata-grpc-deployment-5575b58f94-dp2lx 1/1 Running restarts=0
+metadata-writer-659475bcf8-bmhwh 1/1 Running restarts=0
+ml-pipeline-7765fdf94b-5gdp4 1/1 Running restarts=0
+ml-pipeline-persistenceagent-6dcb7f8966-8bvq8 1/1 Running restarts=0
+ml-pipeline-scheduledworkflow-744c5644dc-jxwvg 1/1 Running restarts=0
+ml-pipeline-ui-59c79599d4-gqrvv 1/1 Running restarts=0
+ml-pipeline-ui-signing-key-init-2c6fdh72hm-zhmnd 0/1 Completed restarts=0
+ml-pipeline-viewer-crd-76b46bf555-qvb9d 1/1 Running restarts=0
+ml-pipeline-visualizationserver-77c87f45d5-bcrzg 1/1 Running restarts=0
+mysql-66fbc68cd6-r456b 1/1 Running restarts=0
+seaweedfs-5bcc67dbfd-pb8mk 1/1 Running restarts=0
+workflow-controller-5f94ff9757-6kptb 1/1 Running restarts=1
+RAM tổng namespace kubeflow: 1327Mi
+== hello pipeline (2 bước, submit từ pod trong cluster bằng SDK kfp 2.18.3)
+kfp server {'multi_user': False, 'pipeline_store': 'database'}
+Experiment details: http://ml-pipeline.kubeflow.svc.cluster.local:8888/#/experiments/details/5dccc683-b686-414e-a743-2e0c04fe6c76
+Run details: http://ml-pipeline.kubeflow.svc.cluster.local:8888/#/runs/details/943a51a0-fb6a-47ac-a983-f5946a0de444
+run_id 943a51a0-fb6a-47ac-a983-f5946a0de444 state SUCCEEDED
+task root(0) SUCCEEDED
+task executor(0) SUCCEEDED
+task say-hello(0) SUCCEEDED
+task write-message(0) SUCCEEDED
+task write-message-driver(0) SUCCEEDED
+task write-message SUCCEEDED
+task t23-hello-869v2(0) SUCCEEDED
+task root SUCCEEDED
+task executor(0) SUCCEEDED
+task write-message-driver SUCCEEDED
+task say-hello-driver(0) SUCCEEDED
+task say-hello SUCCEEDED
+task executor SUCCEEDED
+task executor SUCCEEDED
+task root-driver SUCCEEDED
+task root-driver(0) SUCCEEDED
+task say-hello-driver SUCCEEDED
+task t23-hello-869v2 SUCCEEDED
+== artifact trong SeaweedFS (bucket mlpipeline)
+├──say-hello
+│   └──72807aa8-d086-483c-a89e-9ba19e6bf7fd
+│       └──executor-logs-0
+└──write-message
+    └──123b6918-70e6-4e60-b183-dba02d8f03e1
+        ├──executor-logs-0
+        └──out
+5 directories, 3 files
+== UI qua port-forward svc/ml-pipeline-ui
+GET / -> 200
+healthz apiServerReady True api 2.18.3 frontend 2.18.3 multi_user False
+run t23-hello SUCCEEDED 943a51a0-fb6a-47ac-a983-f5946a0de444

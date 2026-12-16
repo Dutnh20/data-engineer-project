@@ -96,6 +96,8 @@ case "${1:-}" in
   ml)
     # T22: MLflow on the Compose Postgres (role + database mlflow) and MinIO (user mlflow, bucket mlflow only).
     # Passwords are generated once and kept in Vault secret/edai/mlflow; they stay in shell variables, never printed.
+    # T23: Kubeflow Pipelines comes with install.sh ml (its own MySQL + SeaweedFS in namespace kubeflow).
+    docker build -q -t edai/local-tools:dev tools >/dev/null
     link_data
     if vault_root 'vault kv get secret/edai/mlflow >/dev/null 2>&1' </dev/null; then
       db_pw=$(vault_root 'vault kv get -field=db-password secret/edai/mlflow' </dev/null | tr -d '\r')

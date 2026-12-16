@@ -52,7 +52,7 @@ Mọi version dưới đây đã được kiểm là tồn tại vào ngày 2026
 | Thành phần | Version | Nguồn |
 |---|---|---|
 | MLflow | chart `community-charts/mlflow` 1.11.7 (server 3.16.0); client `mlflow` 3.18.1 | Artifact Hub, PyPI |
-| Kubeflow Pipelines | 2.18.3 (kustomize `cluster-scoped-resources` + `env/dev`); SDK `kfp` 2.18.3 | GitHub, tài liệu cài đặt KFP |
+| Kubeflow Pipelines | 2.18.3 (kustomize `cluster-scoped-resources` + `env/platform-agnostic`, xem D13); SDK `kfp` 2.18.3 | GitHub, tài liệu cài đặt KFP |
 | KServe | v0.21.0: OCI `oci://ghcr.io/kserve/charts/kserve-crd`, `kserve-resources`, `kserve-runtime-configs`; Python `kserve` 0.21.0 (Python < 3.14) | Tài liệu cài đặt KServe, PyPI |
 | scikit-learn | 1.10.0 (Python ≥ 3.12) | PyPI |
 
@@ -107,6 +107,7 @@ Mọi version dưới đây đã được kiểm là tồn tại vào ngày 2026
 | D10 | Tên metric của agentgateway trong tài liệu khớp với dashboard `edai-llm`. Có thêm `agentgateway_mcp_requests_total{server,resource,method,outcome}`. Metrics ở cổng 15020 `/metrics`; tracing cấu hình bằng `AgentgatewayPolicy.spec.frontend.tracing`. Tài liệu không nói việc chia trọng số giữa hai backend A2A | Dùng `agentgateway_mcp_requests_total{method="tools/call"}` để đối chiếu R51. Chia trọng số A2A vẫn là `TO VERIFY` ở T62, dự phòng là chia traffic trong Job eval (K-13) |
 | D11 | KServe 0.21 đổi tên chế độ "RawDeployment" thành **"Standard"** (`kserve.controller.deploymentMode=Standard`), không cần Istio và Knative | Dùng chế độ Standard. Cài bằng 3 chart OCI ở mục 1 |
 | D12 | KFP 2.18 mặc định dùng SeaweedFS (không phải MinIO) cho object store và MySQL cho metadata | Giữ object store và DB đi kèm KFP cho artifact của chính KFP. MLflow vẫn lưu artifact trên MinIO |
+| D13 | (T23, 2026-12-16) Overlay `env/dev` của KFP 2.18.3 dùng image tag `:master` và có `proxy-agent` (inverse proxy chỉ chạy trên GCP). `env/platform-agnostic` cùng ref cố định mọi image ở `2.18.3` và bỏ proxy-agent | Dùng `env/platform-agnostic` |
 
 ## 3. Chưa kiểm được và cách xử lý
 
