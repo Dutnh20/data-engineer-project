@@ -22,16 +22,19 @@ services:
       EDAI_DOCKER_NETWORK: edai-synthetic_default
       EDAI_GENERATOR_IMAGE: edai-synthetic-generator:1.1.0
       EDAI_SPARK_IMAGE: edai-spark-lab:3.5.6
+      EDAI_RAG_IMAGE: edai/rag-tasks:dev
       # Connection và Variables được nạp vào DB của Airflow lúc khởi động (lệnh bên dưới), nên hiện ở Admin > Connections / Variables.
       # Không dùng AIRFLOW_CONN_*/AIRFLOW_VAR_*: Airflow đọc được nhưng không hiện trên UI. Sửa trên UI có hiệu lực tới lần khởi động lại.
       EDAI_MINIO_CONN: '{"conn_type":"generic","login":"${MINIO_ROOT_USER:-labadmin}","password":"${MINIO_ROOT_PASSWORD:-local_demo_change_this_2026}","extra":{"endpoint_url":"http://minio:9000"}}'
+      # PostgreSQL của Feast (compose.feast.yaml), dùng cho DAG EDAI-2.
+      EDAI_FEAST_PG_CONN: '{"conn_type":"postgres","host":"feast-pg","port":5432,"login":"feast","password":"${FEAST_PG_PASSWORD:-local_demo_change_this_2026}","schema":"feast"}'
       # Code DP2/DP3 đổi -> code_sha256 đổi -> phải dùng silver/gold/feat version mới (đã dùng: smoke_v1/v2, gold_v2/v3, feat_v1/v2).
       # DataHub (compose.datahub.yaml): đặt EDAI_DATAHUB_GMS=http://datahub-gms:8080 trong .env để bật; trống = tắt.
       EDAI_VARIABLES: >-
         {"edai_source_prefix": "synthetic/smoke", "edai_bronze_version": "smoke_v1", "edai_silver_version": "smoke_v3",
         "edai_gold_version": "gold_v4", "edai_feat_version": "feat_v3", "edai_feat_window_days": "90", "edai_feat_snapshots": "1",
         "edai_stream_version": "stream_v2", "edai_topic_prefix": "edai", "edai_kafka_bootstrap": "kafka:9092",
-        "edai_datahub_gms": "${EDAI_DATAHUB_GMS:-}"}
+        "edai_corpus_version": "v1", "edai_datahub_gms": "${EDAI_DATAHUB_GMS:-}"}
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
@@ -39,6 +42,8 @@ services:
         airflow db migrate
         airflow connections delete edai_minio > /dev/null 2>&1 || true
         airflow connections add edai_minio --conn-json "$$EDAI_MINIO_CONN"
+        airflow connections delete edai_feast_pg > /dev/null 2>&1 || true
+        airflow connections add edai_feast_pg --conn-json "$$EDAI_FEAST_PG_CONN"
         echo "$$EDAI_VARIABLES" > /tmp/edai_variables.json
         airflow variables import /tmp/edai_variables.json
         # Variable rỗng hiện "Invalid" trên UI: DataHub tắt thì xóa hẳn, DAG tự dùng mặc định rỗng (= không gửi DataHub).

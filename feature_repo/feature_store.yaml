@@ -1,0 +1,28 @@
+# Feast của EDAI-2 (docs/plan/05 §3). Các giá trị ${...} lấy từ biến môi trường (ExternalSecret trên cluster),
+# không có secret trong file. FEAST_PG_PASSWORD nằm trong URL của registry nên phải là chuỗi an toàn cho URL (hex).
+project: edai
+provider: local
+registry:
+  registry_type: sql
+  path: postgresql+psycopg://${FEAST_PG_USER}:${FEAST_PG_PASSWORD}@${FEAST_PG_HOST}:5432/feast
+  cache_ttl_seconds: 60
+  sqlalchemy_config_kwargs:
+    pool_pre_ping: true
+# Một PostgreSQL cho cả feature khách hàng và vector của chunk RAG (pgvector, cosine).
+online_store:
+  type: postgres
+  host: ${FEAST_PG_HOST}
+  port: 5432
+  database: feast
+  user: ${FEAST_PG_USER}
+  password: ${FEAST_PG_PASSWORD}
+  sslmode: ${FEAST_PG_SSLMODE} # Feast mặc định "require"; Postgres local/in-cluster không bật TLS thì đặt disable
+  # Mặc định singleton: một connection cho mọi request, và khi nó bị đóng (Postgres treo) thì không bao giờ mở lại.
+  conn_type: pool
+  vector_enabled: true
+  similarity: cosine
+# Dask đọc/ghi Parquet trên MinIO qua s3_endpoint_override của từng FileSource; có offline_write_batch cho push
+# ONLINE_AND_OFFLINE (quyết định D5). Credential S3 lấy từ AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
+offline_store:
+  type: dask
+entity_key_serialization_version: 3

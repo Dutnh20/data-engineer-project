@@ -38,6 +38,7 @@ DEFAULTS = {
     "stream_version": "stream_v2",  # topic Kafka được tạo lại (--fresh-topics) -> checkpoint mới
     "topic_prefix": "edai",
     "kafka_bootstrap": "kafka:9092",
+    "corpus_version": "v1",  # corpus RAG trên s3://rag-raw/<version>/ (edai_generator rag-corpus)
 }
 # Ràng buộc giá trị lúc Trigger: giá trị đi thẳng vào dòng lệnh của task nên chỉ cho phép ký tự an toàn.
 PATTERNS = {
@@ -51,6 +52,7 @@ PATTERNS = {
     "stream_version": VERSION,
     "topic_prefix": r"^[A-Za-z0-9._-]+$",
     "kafka_bootstrap": r"^[A-Za-z0-9.-]+:[0-9]{1,5}(,[A-Za-z0-9.-]+:[0-9]{1,5})*$",
+    "corpus_version": r"^[a-z0-9][a-z0-9._-]{0,62}$",
 }
 
 
@@ -102,6 +104,17 @@ DATAHUB_ENV = {
     "DATAHUB_GMS_URL": "{{ var.value.get('edai_datahub_gms', '') }}",
     "EDAI_AIRFLOW_RUN_ID": "{{ run_id }}",
     "EDAI_AIRFLOW_BASE_URL": "{{ var.value.get('edai_airflow_base_url', 'http://localhost:8085') }}",
+}
+
+
+# Feast (EDAI-2): PostgreSQL của registry + online store lấy từ Connection `edai_feast_pg` (compose.feast.yaml),
+# MinIO cho offline store lấy từ `edai_minio`. Postgres trong Compose không bật TLS.
+FEAST_ENV = {
+    "FEAST_PG_HOST": "{{ conn.edai_feast_pg.host }}",
+    "FEAST_PG_USER": "{{ conn.edai_feast_pg.login }}",
+    "FEAST_PG_PASSWORD": "{{ conn.edai_feast_pg.password }}",
+    "FEAST_PG_SSLMODE": "disable",
+    "FEAST_S3_ENDPOINT": "{{ conn.edai_minio.extra_dejson.endpoint_url }}",
 }
 
 

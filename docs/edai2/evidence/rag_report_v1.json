@@ -1,0 +1,23 @@
+{
+  "corpus_version": "v1",
+  "corpus_sha256": "9eb8a5ab1fff47f0a5fe432d30e844435bae0ae653b67ae5b527a46d473f0ea3",
+  "embedding_model": "intfloat/multilingual-e5-small@614241f622f53c4eeff9890bdc4f31cfecc418b3",
+  "documents": 210,
+  "chunks": 444,
+  "online_rows": 444,
+  "golden_questions": 50,
+  "golden_recall_at_5": 1.0,
+  "golden_misses": [],
+  "checks": {
+    "every_document_chunked": true,
+    "offline_equals_chunk_step": true,
+    "chunk_ids_unique": true,
+    "no_empty_text": true,
+    "embedding_dimension": true,
+    "embeddings_normalized": true,
+    "online_rows_equal_offline": true,
+    "online_reads_back": true,
+    "golden_recall_at_5_at_least_0.9": true
+  },
+  "passed": true
+}

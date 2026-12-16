@@ -1,0 +1,25 @@
+# Overlay: docker compose -f compose.yaml -f compose.feast.yaml up -d feast-pg
+# PostgreSQL + pgvector cho Feast (SQL registry + online store, database feast), EDAI-2 T17/T18.
+# Mật khẩu lấy từ FEAST_PG_PASSWORD trong .env; chỉ áp dụng lúc tạo volume lần đầu (giống warehouse).
+services:
+  feast-pg:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: feast
+      POSTGRES_PASSWORD: ${FEAST_PG_PASSWORD:-local_demo_change_this_2026}
+      POSTGRES_DB: feast
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - feast_pg_data:/var/lib/postgresql/data
+      # Feast không tự tạo extension vector; initdb chạy file này một lần khi volume còn trống.
+      - ./feature_repo/pg_init.sql:/docker-entrypoint-initdb.d/pg_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U feast -d feast"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  feast_pg_data:

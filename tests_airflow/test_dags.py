@@ -55,7 +55,7 @@ def validate(dag, values):
 def test_no_import_errors():
     assert not bag().import_errors, bag().import_errors
     assert {"edai_dp1_ingest_bronze", "edai_dp2_bronze_to_gold", "edai_dp3_feature_table",
-            "edai_dp4_stream_kafka"} <= set(bag().dag_ids)
+            "edai_dp4_stream_kafka", "edai_rag_pipeline"} <= set(bag().dag_ids)
 
 
 def _chain(dag):
@@ -75,6 +75,7 @@ def test_task_order():
     assert _chain(bag().get_dag("edai_dp2_bronze_to_gold")) == [
         "ingest_silver", "validate_silver", "ingest_gold", "validate_gold", "should_trigger_dp3", "trigger_dp3"]
     assert _chain(bag().get_dag("edai_dp3_feature_table")) == ["build_features", "validate_features"]
+    assert _chain(bag().get_dag("edai_rag_pipeline")) == ["feast_apply", "chunk", "embed", "write_online", "validate"]
     for dag_id in bag().dag_ids:
         dag = bag().get_dag(dag_id)
         assert dag.schedule_interval is None and not dag.catchup and dag.max_active_runs == 1
@@ -137,12 +138,31 @@ def test_gate_follows_run_next():
     assert gate.python_callable(run_next="false") is False
 
 
+def test_rag_commands_and_params():
+    dag = bag().get_dag("edai_rag_pipeline")
+    assert render(dag.get_task("embed").command) == "embed --corpus-version v1"
+    assert render(dag.get_task("write_online").command, None, {"edai_corpus_version": "v3"}) == (
+        "write-online --corpus-version v3")
+    assert render(dag.get_task("validate").command, {"corpus_version": "v2"}) == "validate --corpus-version v2"
+    apply = dag.get_task("feast_apply")
+    assert apply.entrypoint == ["sh", "-c"] and apply.command == ["feast apply && python init_offline.py"]
+    validate(dag, {"corpus_version": "v1.2-b_c"})
+    for bad in ["V1", "../v1", "v1;id", "", "-v1"]:
+        try:
+            validate(dag, {"corpus_version": bad})
+        except Exception:
+            continue
+        raise AssertionError(f"Param chấp nhận corpus_version sai: {bad!r}")
+
+
 def test_secret_comes_from_connection():
     for dag_id in bag().dag_ids:
         for task in bag().get_dag(dag_id).tasks:
             env = getattr(task, "environment", None) or {}
             if "AWS_SECRET_ACCESS_KEY" in env:
                 assert env["AWS_SECRET_ACCESS_KEY"] == "{{ conn.edai_minio.password }}", task.task_id
+            if "FEAST_PG_PASSWORD" in env:
+                assert env["FEAST_PG_PASSWORD"] == "{{ conn.edai_feast_pg.password }}", task.task_id
 
 
 if __name__ == "__main__":
