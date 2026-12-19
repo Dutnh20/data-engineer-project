@@ -7,7 +7,8 @@
 | T22: MLflow tracking + registry trên k3d local | Xong ngày 2026-12-16 | Mục 1, [evidence/mlflow_local_v1.txt](evidence/mlflow_local_v1.txt) |
 | T23: Kubeflow Pipelines standalone trên k3d local | Xong ngày 2026-12-16 | Mục 2, [evidence/kfp_local_v1.txt](evidence/kfp_local_v1.txt) |
 | T24: pipeline huấn luyện 5 bước trên KFP (R13), model + dataset có version trong MLflow (một phần R14) | Xong ngày 2026-12-17 | Mục 3, [evidence/kfp_training_v1.txt](evidence/kfp_training_v1.txt) |
-| T25 alias tự động (R14), T26 KServe model-in-image (R15) | Chưa làm | — |
+| T25: cổng promotion, `latest` / `production` do pipeline tự gắn (R14) | Xong ngày 2026-12-19 | Mục 4, [evidence/mlflow_promotion_v1.txt](evidence/mlflow_promotion_v1.txt) |
+| T26: KServe chế độ Standard, model nằm trong image (R15) | Xong ngày 2026-12-19 | Mục 5, [evidence/kserve_serving_v1.txt](evidence/kserve_serving_v1.txt) |
 
 ## 1. T22: MLflow
 
@@ -196,9 +197,112 @@ hoạt động đúng, không phải giá trị kinh doanh.
   từ mốc log 17:02 → ~17:21 vì Argo đã xóa workflow) xuống 7,3 phút.
 
 **Chưa làm hoặc để task sau:**
-- Alias `latest` / `production` và cổng so AUC thuộc T25; version 1 hiện chưa có alias.
+- ~~Alias `latest` / `production` và cổng so AUC thuộc T25; version 1 hiện chưa có alias.~~ Xong ở T25 (mục 4).
+  Version 1 vẫn không có alias, vì nó được đăng ký trước khi có cổng.
 - Online store vẫn phục vụ `feat_v4` (bộ smoke 2 000 khách), trong khi model học trên `ml_feat_v1`. Feature cùng nghĩa
   nên dự đoán vẫn hợp lệ, nhưng khi làm T26 nên materialize `ml_feat_v1` để online và training cùng tập khách.
 - Ảnh chụp run graph (R13) và trang MLflow cần người dùng chụp qua port-forward.
 - Jenkins chưa compile/submit pipeline (T52–T56). Image `edai/ml` đang build tay qua `cluster.sh train`.
 - Cloud: image phải push lên registry và đổi `EDAI_ML_IMAGE` trước khi compile.
+
+## 4. T25: cổng promotion và alias tự động (R14)
+
+```bash
+bash infra/local/cluster.sh train                  # pipeline 6 bước, min_auc mặc định 0,65
+bash infra/local/cluster.sh train --max-iter 3     # model 3 cây: AUC nhỉnh hơn, xác suất kém hơn -> chỉ nhận latest
+```
+
+Pipeline có thêm bước thứ 6 `promote-model`, chạy ngay sau `register-model`. Logic nằm ở
+[ml/promotion.py](../../ml/promotion.py); component chỉ gọi `promotion.promote(MlflowClient(), ...)`.
+
+| Nhãn | Loại trong MLflow | Khi nào chuyển sang version mới |
+|---|---|---|
+| `latest` | Tag của version (`latest=true`), có di chuyển: gỡ khỏi version đang giữ | Luôn luôn |
+| `production` | Alias của registered model (`models:/purchase-propensity@production`) | Khi cả ba điều kiện trên tập test đều đạt: ROC-AUC ≥ `min_auc`; log-loss < log-loss của baseline (luôn đoán tỉ lệ dương của tập train); log-loss ≤ log-loss của version đang giữ `production` (chưa có `production` thì bỏ qua điều kiện này) |
+
+**Vì sao log-loss quyết định chứ không phải AUC.** Kế hoạch ban đầu ([docs/plan/06](../plan/06-ml-platform-plan.md))
+chỉ so ROC-AUC. Chạy thật với cổng đó, AUC tăng ở mức nhiễu nhưng xác suất xấu đi rõ:
+
+| Version | Số cây (`max_iter`) | ROC-AUC | PR-AUC | Log-loss (baseline 0,4157) | Cổng chỉ dùng AUC |
+|---|---|---|---|---|---|
+| 3 | 200 | 0,6964 | 0,304 | 0,371 | lên `production` (chưa có bản trước) |
+| 4 | 3 | 0,6970 | 0,287 | 0,392 | lên `production` |
+| 5 | 1 | 0,6971 | 0,286 | 0,405 | lên `production` |
+
+Model 1 cây xếp hạng khách gần như tốt bằng 200 cây, nhưng xác suất bị nén sát tỉ lệ nền (log-loss gần bằng baseline).
+`ml-mcp` trả chính xác suất đó cho agent, nên log-loss, một proper scoring rule, mới đo đúng thứ được dùng. AUC chỉ còn là
+ngưỡng tối thiểu về khả năng xếp hạng.
+
+Các quyết định khi cài đặt:
+- **Đọc metric từ registry, không lấy từ output bước trước:** metric của version mới và của version `production` đều lấy
+  từ MLflow run đã tạo ra version đó. Hai bên được so bằng cùng một nguồn.
+- **Bằng nhau thì vẫn promote:** chạy lại đúng dữ liệu và tham số (`random_state=0`) cho cùng metric, nên `production`
+  chuyển sang bản build mới nhất. Chạy lại cổng trên chính version `production` không đổi gì.
+- **NaN không bao giờ qua cổng:** mọi phép so với NaN đều sai.
+- **`min_auc` = 0,65** (tham số pipeline): đoán ngẫu nhiên là 0,5, run đầu tiên ở T24 đạt 0,696.
+- **Các version so trên tập test riêng của run mình:** cùng `feat_version` thì tập test trùng nhau. Đổi `feat_version` thì
+  phép so chỉ mang tính tương đối; khi đó nên chạy lại version `production` trên dữ liệu mới trước khi so.
+- **`production` là alias, `latest` là tag:** từ MLflow 2.9, alias thay cho stage (đã deprecated), và việc deploy
+  (T26) lấy model qua `@production`. MLflow cấm alias tên `latest`, vì `models:/<tên>/latest` vốn đã trỏ tới version
+  mới nhất. Run đầu tiên lỗi đúng chỗ này (`'latest' alias name (case insensitive) is reserved`), nên `latest` được
+  làm thành tag của version. Mỗi version còn có tag `gate` (`passed`/`failed`) và `gate_detail`, ghi metric và mốc so
+  sánh, để biết vì sao version đó có hoặc không có `production`.
+- **Không sửa version cũ bằng tay:** version 1 có trước khi có cổng; version 2 do run `f5ee628a` (lỗi ở bước gate) đăng
+  ký; version 3–5 qua cổng AUC cũ. Rubric yêu cầu pipeline tự gắn nhãn, nên các version này giữ nguyên tag lúc đó.
+
+**Kết quả nghiệm thu** ([evidence/mlflow_promotion_v1.txt](evidence/mlflow_promotion_v1.txt)):
+
+| Tiêu chí R14 | Kết quả |
+|---|---|
+| Model tốt lên `production` tự động | Run `4b444261` (mặc định, 6 bước SUCCEEDED, 7 phút 51 giây): version 6, log-loss 0,3708 < baseline 0,4157 và < production v5 0,4054 → `gate: passed`, alias `production` = 6, tag `latest` chuyển sang v6 |
+| Model kém chỉ nhận `latest` | Run `d67db279` (`--max-iter 3`): version 7, ROC-AUC 0,6970 cao hơn v6 nhưng log-loss 0,3922 > 0,3708 → `gate: failed`, `latest` chuyển sang v7, `production` vẫn là 6 |
+| Không sửa tay | Toàn bộ alias và tag do bước `promote-model` gắn; `gate_detail` ghi lại metric và mốc so sánh của từng version |
+| Test | `ml/tests/test_promotion.py` 16 ca: 12 ca EP/BVA cho `should_promote` (đúng ngưỡng, sát dưới ngưỡng, bằng production, NaN) và 4 ca `promote()` với client giả (version đầu, version kém, version tốt, chạy lại idempotent). Toàn bộ `ml/tests`: 29 passed |
+
+## 5. T26: KServe phục vụ model, model nằm trong image (R15)
+
+```bash
+bash infra/local/cluster.sh ml      # thêm KServe v0.21.0 (chart kserve-crd + kserve-resources, chế độ Standard)
+bash infra/local/cluster.sh serve   # model @production -> image edai/purchase-model:<version> -> InferenceService
+```
+
+**Luồng.** `cluster.sh serve` chạy một pod `edai/ml` trong cluster, lấy version đang giữ alias `production` và tải model
+MLflow của version đó về, rồi stream ra máy dưới dạng tar vào `ml/serving/model/` (không commit). Sau đó build image
+`edai/purchase-model:<version>` ([ml/serving/Dockerfile](../../ml/serving/Dockerfile)) và nạp vào k3d. Cuối cùng apply
+[purchase-propensity-isvc.yaml](../../infra/k8s/ml/purchase-propensity-isvc.yaml) với đúng tag đó. Tag image chính là
+version trong registry, nên mỗi image ứng với đúng một version.
+
+**Predictor** ([ml/serving/predictor.py](../../ml/serving/predictor.py)) là lớp con `kserve.Model`, giao thức V1 đúng
+hợp đồng `ml-mcp` đang gọi:
+- nạp model bằng `mlflow.sklearn.load_model`, đọc `MLmodel` nên dùng lại đúng `skops_trusted_types` ghi lúc train;
+- xếp feature theo `feature_names_in_` của model; `null` hoặc thiếu feature thì thành NaN như lúc train;
+- feature lạ, chuỗi, bool, NaN/inf, số nguyên vượt khoảng float, hoặc 0 / quá 1 000 instance thì trả 400. Nhờ vậy
+  nếu tên feature giữa `ml-mcp` và model bị lệch thì lỗi hiện ra ngay, thay vì âm thầm dự đoán trên toàn NaN;
+- response có `model_version` để agent biết model nào đã trả lời.
+
+Các quyết định khi cài đặt:
+- **Chế độ Standard** (tên mới của RawDeployment): mỗi InferenceService là Deployment + Service thường, không cần
+  Knative hay Istio. Không tạo Ingress (`disableIngressCreation`), vì `ml-mcp` gọi trong cluster.
+- **Không cài `kserve-runtime-configs`**: `helm template` cho thấy với cấu hình mặc định chart này không tạo object nào,
+  và predictor là container riêng, không dùng ServingRuntime.
+- **Lấy model trong cluster thay vì port-forward:** MLflow chỉ nhận các Host header trong allowlist (T22), nên pod
+  trong cluster gọi bằng tên service là cách không phải nới cấu hình bảo mật.
+- **Image predictor riêng, nhẹ** (`python:3.12-slim` + `kserve`, `scikit-learn`, `skops`, `mlflow-skinny`), không dựng
+  trên `edai/ml` (có Feast và KFP). scikit-learn, numpy, pandas, scipy và skops trùng bản với image train.
+- **Resource tự đặt** (100m / 256 Mi request, 768 Mi limit): mặc định của KServe xin 1 CPU / 2 Gi cho mỗi pod.
+
+**Kết quả nghiệm thu** ([evidence/kserve_serving_v1.txt](evidence/kserve_serving_v1.txt)):
+
+| Tiêu chí R15 | Kết quả |
+|---|---|
+| InferenceService `Ready` | `purchase-propensity` `READY True`, Deployment `purchase-propensity-predictor` 2/2, HPA CPU 70 % (2–3 replica). Controller `kserve-controller:v0.21.0`, chế độ `Standard`, không tạo Ingress |
+| Tag image = version MLflow | Lần đầu cả 2 pod chạy `edai/purchase-model:3`. Sau khi T25 promote version 6, `cluster.sh serve` rolling update sang `edai/purchase-model:6` (33 giây) |
+| Gọi `:predict` thành công | 200 `{"predictions": [0.4165, 0.0843], "model_version": "6"}` cho một khách nhiều đơn và một khách không có dữ liệu; feature lạ hoặc chuỗi trả 400 kèm danh sách feature model cần |
+| Model trong image đúng là model trong registry | 200 dòng của training frame (38 dòng có NaN): KServe và `models:/purchase-propensity@production` chênh lệch tối đa 0,0, ở cả version 3 và version 6 |
+| Test | `ml/tests/test_predictor.py` 19 ca (EP/BVA cho input V1, khớp model đã train, idempotent), chạy trong image predictor |
+
+**Chưa làm hoặc để task sau:**
+- Gọi qua `ml-mcp` trên cluster (tiêu chí còn lại của T38) cần `ml-mcp` được deploy (T39).
+- Online store vẫn là `feat_v4` (2 000 khách), model học trên `ml_feat_v1`; dự đoán vẫn hợp lệ vì cùng định nghĩa feature.
+- Cloud: image phải push lên registry; Jenkins build image khi alias `production` đổi (T57, `OPTIONAL`).
+- Ảnh chụp `kubectl get isvc,pods` và lệnh gọi thử (R15) cần người dùng chụp.

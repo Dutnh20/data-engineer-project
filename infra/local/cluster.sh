@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|ml|train|kagent|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|kagent|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -153,6 +153,34 @@ EOF
       --quiet --image=edai/ml:dev --image-pull-policy=Never --command -- \
       python -m ml.pipelines.purchase_propensity submit "${@:2}"
     ;;
+  serve)
+    # T26: model-inside-image. A pod with edai/ml (loaded by `train`) downloads the MLflow model version that holds the
+    # alias (default production) and streams it out as tar. The predictor image is tagged with that registry version,
+    # loaded into k3d, and the InferenceService is applied with that tag.
+    alias=${2:-production} pod="model-fetch-$(date +%s)" model=../../ml/serving/model
+    k() { MSYS_NO_PATHCONV=1 kubectl --context k3d-edai -n kubeflow "$@"; }
+    k run "$pod" --restart=Never --image=edai/ml:dev --image-pull-policy=Never \
+      --env=MLFLOW_TRACKING_URI=http://mlflow.ml.svc.cluster.local --command -- sleep 600 >/dev/null
+    trap 'k delete pod "$pod" --wait=false >/dev/null' EXIT
+    k wait --for=condition=Ready "pod/$pod" --timeout=2m >/dev/null
+    fetch='import sys, mlflow; name, alias = sys.argv[1:]; '
+    fetch+='v = mlflow.MlflowClient().get_model_version_by_alias(name, alias).version; '
+    fetch+='mlflow.artifacts.download_artifacts(f"models:/{name}/{v}", dst_path="/tmp/model"); print(v)'
+    version=$(k exec "$pod" -- python -c "$fetch" purchase-propensity "$alias" | tr -d '\r')
+    [[ $version =~ ^[0-9]+$ ]] || { echo "no model version for alias $alias" >&2; exit 1; }
+    rm -rf "$model" && mkdir -p "$model"
+    k exec "$pod" -- tar -C /tmp/model -cf - . | tar -C "$model" -xf -
+    docker build -q -t "edai/purchase-model:$version" --build-arg MODEL_VERSION="$version" ../../ml/serving >/dev/null
+    k3d image import "edai/purchase-model:$version" -c edai
+    sed "s#edai/purchase-model:MODEL_VERSION#edai/purchase-model:$version#" ../k8s/ml/purchase-propensity-isvc.yaml |
+      kubectl --context k3d-edai apply -f -
+    kubectl --context k3d-edai -n kserve-models wait --for=condition=Ready isvc/purchase-propensity --timeout=5m
+    # On update the isvc stays Ready on the old pods: wait for the controller to set the new image, then the rollout.
+    kubectl --context k3d-edai -n kserve-models wait deploy/purchase-propensity-predictor --timeout=2m \
+      --for=jsonpath='{.spec.template.spec.containers[0].image}'="edai/purchase-model:$version"
+    kubectl --context k3d-edai -n kserve-models rollout status deploy/purchase-propensity-predictor --timeout=5m
+    echo "purchase-propensity: model version $version (alias $alias) served"
+    ;;
   kagent)
     # kagent 1.x + Agent Substrate as Helm releases, bundled Postgres, WorkerPool kagent-default on gVisor.
     # shortcut: default ModelConfig uses the host's Ollama (it ignores the key) until the LLM gateway exists.
@@ -168,7 +196,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|ml|train|kagent|down" >&2
+    echo "usage: $0 up|base|link|ml|train|serve|kagent|down" >&2
     exit 2
     ;;
 esac

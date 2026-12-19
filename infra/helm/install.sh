@@ -6,7 +6,8 @@
 #   install.sh [base|ml|llm|routes|all]   (mặc định all)
 #     base   : bước 1-4, namespace/CRD, ESO + Vault store, cert-manager, monitoring, NGINX (T07)
 #     ml     : MLflow (T22), Kubeflow Pipelines (T23); MLflow cần Postgres/MinIO ở Service data/postgres, data/minio
-#              và secret/edai/mlflow, pipeline huấn luyện (T24) cần secret/edai/ml-training trong Vault
+#              và secret/edai/mlflow, pipeline huấn luyện (T24) cần secret/edai/ml-training trong Vault;
+#              KServe (T26) chế độ Standard
 #     llm    : bước 5, agentgateway, model server, kagent ModelConfig
 #     routes : bước 6, VirtualServer ra ngoài
 # Cloud:
@@ -76,7 +77,7 @@ if [[ $stage == base || $stage == all ]]; then
 fi
 
 if [[ $stage == ml || $stage == all ]]; then
-  # ML platform: MLflow (T22), Kubeflow Pipelines (T23). KServe (T26) thêm vào đây.
+  # ML platform: MLflow (T22), Kubeflow Pipelines (T23), KServe (T26).
   kubectl apply -f infra/k8s/ml/mlflow-secret.yaml
   kubectl -n ml wait --for=condition=Ready externalsecret/mlflow --timeout=2m
   up mlflow mlflow 1.11.7 ml --repo https://community-charts.github.io/helm-charts -f $values/mlflow.yaml
@@ -90,6 +91,12 @@ if [[ $stage == ml || $stage == all ]]; then
   # Khóa S3 chỉ đọc Gold cho bước load của pipeline huấn luyện (T24).
   kubectl apply -f infra/k8s/ml/ml-training-secret.yaml
   kubectl -n kubeflow wait --for=condition=Ready externalsecret/ml-training --timeout=2m
+  # KServe chế độ Standard; webhook lấy chứng chỉ từ cert-manager (stage base). Không cài kserve-runtime-configs:
+  # predictor là container riêng có model bên trong (infra/k8s/ml/purchase-propensity-isvc.yaml), không dùng
+  # ServingRuntime. InferenceService được apply bởi `cluster.sh serve` (local) hoặc CI, vì tag image = version model.
+  kubectl apply -f infra/k8s/base/namespaces.yaml
+  up kserve-crd oci://ghcr.io/kserve/charts/kserve-crd v0.21.0 kserve
+  up kserve oci://ghcr.io/kserve/charts/kserve-resources v0.21.0 kserve -f $values/kserve.yaml
 fi
 
 if [[ $stage == llm || $stage == all ]]; then

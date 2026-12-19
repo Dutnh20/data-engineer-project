@@ -60,10 +60,12 @@ See 03 §5. The path from Feast offline store to KServe prediction:
   - `mlflow.log_input` of the training dataset (name, digest, source = feature-service name + entity frame path);
   - the Parquet snapshot of the exact training frame as an artifact. This is the data versioning: the same digest means the same data;
   - tags `feat_version`, `gold_version`, `git_sha`, `kfp_run_id`.
-- **Promotion gate:** alias `production` is set when the test ROC-AUC is ≥ max(threshold, AUC of the current `production` version).
+- **Promotion gate:** alias `production` is set when the test ROC-AUC is ≥ the threshold, the test log-loss beats the
+  base-rate baseline, and it is ≤ the log-loss of the current `production` version. (Changed in T25 from "AUC ≥ max(threshold,
+  production AUC)": AUC alone promoted a 1-tree model with worse probabilities; see `docs/edai2/ml_platform.md` §4.)
   - `ASSUMPTION`: the threshold is fixed after the first baseline run.
-  - The alias `latest` always moves to the new version.
-  - Tags with the same names are set as well, because the rubric literally says "tag".
+  - `latest` always moves to the new version. MLflow reserves `latest` as an alias name, so it is a version tag that
+    moves (T25).
 
 ### KServe (R15)
 

@@ -8,6 +8,8 @@ output/*
 dbt/target/
 dbt/logs/
 dbt/.user.yml
+# Model MLflow tải về để build image predictor (T26); nguồn gốc là registry MLflow
+ml/serving/model/
 # Terraform: provider tải về, state local của bootstrap, biến chứa project/billing thật
 .terraform/
 *.tfstate

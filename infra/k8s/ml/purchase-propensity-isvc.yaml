@@ -1,0 +1,42 @@
+# InferenceService purchase-propensity (T26, R15): KServe chế độ Standard, model nằm trong image
+# (ml/serving/Dockerfile), không storage initializer. MODEL_VERSION trong tag image là version MLflow mang alias
+# production; `infra/local/cluster.sh serve` thay nó bằng version thật rồi apply. ml-mcp gọi
+# http://purchase-propensity-predictor.kserve-models.svc.cluster.local/v1/models/purchase-propensity:predict
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: purchase-propensity
+  namespace: kserve-models
+  annotations:
+    serving.kserve.io/deploymentMode: Standard
+spec:
+  predictor:
+    minReplicas: 2
+    maxReplicas: 3
+    scaleMetric: cpu
+    scaleTarget: 70
+    nodeSelector:
+      pool: serving
+    tolerations:
+      - key: workload
+        operator: Equal
+        value: serving
+        effect: NoSchedule
+    securityContext:
+      runAsNonRoot: true
+      seccompProfile: {type: RuntimeDefault}
+    containers:
+      - name: kserve-container
+        image: edai/purchase-model:MODEL_VERSION
+        imagePullPolicy: IfNotPresent
+        ports:
+          - {containerPort: 8080, protocol: TCP}
+        readinessProbe:
+          httpGet: {path: /v1/models/purchase-propensity, port: 8080}
+          periodSeconds: 5
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {cpu: "1", memory: 768Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}

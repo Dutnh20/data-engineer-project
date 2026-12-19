@@ -1,12 +1,13 @@
 # PIPELINE DEFINITION
 # Name: purchase-propensity-training
-# Description: 7-day purchase propensity: Feast offline store -> time split -> train -> evaluate -> MLflow
+# Description: 7-day purchase propensity: Feast offline store -> time split -> train -> evaluate -> MLflow -> promotion gate
 # Inputs:
 #    feat_version: str [Default: 'ml_feat_v1']
 #    horizon_days: int [Default: 7.0]
 #    learning_rate: float [Default: 0.1]
 #    max_iter: int [Default: 200.0]
 #    max_leaf_nodes: int [Default: 31.0]
+#    min_auc: float [Default: 0.65]
 #    model_name: str [Default: 'purchase-propensity']
 components:
   comp-evaluate-model:
@@ -48,6 +49,20 @@ components:
           artifactType:
             schemaTitle: system.Dataset
             schemaVersion: 0.0.1
+      parameters:
+        Output:
+          parameterType: STRING
+  comp-promote-model:
+    executorLabel: exec-promote-model
+    inputDefinitions:
+      parameters:
+        min_auc:
+          parameterType: NUMBER_DOUBLE
+        model_name:
+          parameterType: STRING
+        version:
+          parameterType: STRING
+    outputDefinitions:
       parameters:
         Output:
           parameterType: STRING
@@ -200,6 +215,42 @@ deploymentSpec:
           memoryRequest: 1.073741824
           resourceMemoryLimit: 2Gi
           resourceMemoryRequest: 1Gi
+    exec-promote-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - promote_model
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef promote_model(model_name: str, version: str, min_auc: float)\
+          \ -> str:\n    \"\"\"Promotion gate (T25, R14): tag latest always; alias\
+          \ production only if test ROC-AUC >= min_auc, test\n    log-loss beats the\
+          \ base-rate baseline and is <= the current production version's. Returns\
+          \ the decision as JSON.\"\"\"\n    import json\n\n    from mlflow import\
+          \ MlflowClient\n\n    from ml import promotion\n\n    decision = json.dumps(promotion.promote(MlflowClient(),\
+          \ model_name, version, min_auc))\n    print(decision)\n    return decision\n\
+          \n"
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow.ml.svc.cluster.local
+        image: edai/ml:dev
+        resources:
+          memoryLimit: 2.147483648
+          memoryRequest: 0.536870912
+          resourceMemoryLimit: 2Gi
+          resourceMemoryRequest: 512Mi
     exec-register-model:
       container:
         args:
@@ -333,7 +384,7 @@ deploymentSpec:
           resourceMemoryRequest: 512Mi
 pipelineInfo:
   description: '7-day purchase propensity: Feast offline store -> time split -> train
-    -> evaluate -> MLflow'
+    -> evaluate -> MLflow -> promotion gate'
   name: purchase-propensity-training
 root:
   dag:
@@ -375,6 +426,25 @@ root:
               componentInputParameter: horizon_days
         taskInfo:
           name: load-data
+      promote-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-promote-model
+        dependentTasks:
+        - register-model
+        inputs:
+          parameters:
+            min_auc:
+              componentInputParameter: min_auc
+            model_name:
+              componentInputParameter: model_name
+            version:
+              taskOutputParameter:
+                outputParameterKey: Output
+                producerTask: register-model
+        taskInfo:
+          name: promote-model
       register-model:
         cachingOptions:
           enableCache: true
@@ -476,6 +546,10 @@ root:
         defaultValue: 31.0
         isOptional: true
         parameterType: NUMBER_INTEGER
+      min_auc:
+        defaultValue: 0.65
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
       model_name:
         defaultValue: purchase-propensity
         isOptional: true

@@ -53,7 +53,7 @@ Mọi version dưới đây đã được kiểm là tồn tại vào ngày 2026
 |---|---|---|
 | MLflow | chart `community-charts/mlflow` 1.11.7 (server 3.16.0); client `mlflow-skinny` 3.16.0 + `skops` 0.16.0 (T24: khớp server thay vì 3.18.1) | Artifact Hub, PyPI |
 | Kubeflow Pipelines | 2.18.3 (kustomize `cluster-scoped-resources` + `env/platform-agnostic`, xem D13); SDK `kfp` 2.18.3 | GitHub, tài liệu cài đặt KFP |
-| KServe | v0.21.0: OCI `oci://ghcr.io/kserve/charts/kserve-crd`, `kserve-resources`, `kserve-runtime-configs`; Python `kserve` 0.21.0 (Python < 3.14) | Tài liệu cài đặt KServe, PyPI |
+| KServe | v0.21.0: OCI `oci://ghcr.io/kserve/charts/kserve-crd`, `kserve-resources` (T26: không cài `kserve-runtime-configs`, vì mặc định chart này không tạo gì và predictor là container riêng, không dùng ServingRuntime); Python `kserve` 0.21.0 (Python < 3.14) | Tài liệu cài đặt KServe, PyPI, `helm template` |
 | scikit-learn | 1.10.0 (Python ≥ 3.12) | PyPI |
 
 **LLM**
@@ -181,8 +181,8 @@ bash infra/local/cluster.sh base  # Vault + install.sh base, chạy lại nhiề
 | NGINX Ingress | IP tĩnh, node pool `serving` | 1 replica (`infra/local/values/nginx-ingress.yaml`); node k3d được gắn nhãn `pool=serving` vì chart có JSON schema, không xóa được nodeSelector bằng `null`; IP do servicelb của k3s cấp |
 
 Release nào có file `infra/local/values/<release>.yaml` thì được thêm file đó sau values chung. `install.sh` không tham số
-vẫn chạy đủ các bước như trước. Thêm `base`, `ml`, `llm` hoặc `routes` để chạy từng phần (`ml` là MLflow, xem
-[ml_platform.md](ml_platform.md)).
+vẫn chạy đủ các bước như trước. Thêm `base`, `ml`, `llm` hoặc `routes` để chạy từng phần (`ml` là MLflow, KFP và
+KServe, xem [ml_platform.md](ml_platform.md)).
 
 **Kết quả nghiệm thu** ([evidence/cluster_base_local_v1.txt](evidence/cluster_base_local_v1.txt)):
 
