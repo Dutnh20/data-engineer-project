@@ -1,0 +1,43 @@
+# T43 (R23): MCP gateway trên agentgateway v1.8.1. k3d local, 2026-12-19.
+# Lệnh: bash infra/local/cluster.sh mcp --set replicas=1   (thêm key agent vào Vault + install.sh mcp)
+# Kiểm: loadtest/mcp_gateway_check.py chạy trong pod ở namespace mcp (MCP SDK client như agent), key lấy từ Secret
+#       mcp-agent-keys qua env, không in ra. URL http://agentgateway-mcp.agentgateway-system.svc.cluster.local/mcp
+
+== Cài đặt
+helm agentgateway-crds v1.8.1, agentgateway v1.8.1 (agentgateway-system) deployed
+pod agentgateway (controller) 68 Mi; agentgateway-mcp x2 (proxy) 29-30 Mi mỗi pod
+gateway agentgateway-mcp PROGRAMMED True, Service ClusterIP agentgateway-mcp:80
+httproute mcp/edai-mcp: Accepted=True, ResolvedRefs=True
+agentgatewaypolicy mcp-auth, mcp-tools: Accepted=True, Attached=True "Attached to all targets"
+externalsecret mcp-agent-keys SecretSynced; Secret có 3 key data-agent, ml-rag-agent, coordinator, mỗi key {key, metadata}
+Prometheus up=1: controller (9092) và 2 proxy agentgateway-mcp (15020)
+
+== mcp_gateway_check.py
+{"case": "no key", "status": 401}
+{"case": "wrong key", "status": 401}
+{"case": "direct feature-mcp", "status": "blocked (ConnectError)"}
+{"agent": "data-agent", "tools_list": ["feature_get_chunk", "feature_get_user_features", "rag_search_chunks"], "calls": {"feature_get_user_features": "ok", "feature_get_chunk": "ok", "rag_search_chunks": "ok", "ml_predict_purchase": "rejected: MCPError: unknown resource"}}
+{"agent": "ml-rag-agent", "tools_list": ["feature_get_user_features", "ml_predict_purchase", "rag_search_chunks"], "calls": {"feature_get_user_features": "ok", "feature_get_chunk": "rejected: MCPError: unknown resource", "rag_search_chunks": "ok", "ml_predict_purchase": "ok"}}
+{"agent": "coordinator", "tools_list": [], "calls": {"feature_get_user_features": "rejected: MCPError: unknown resource", "feature_get_chunk": "rejected: MCPError: unknown resource", "rag_search_chunks": "rejected: MCPError: unknown resource", "ml_predict_purchase": "rejected: MCPError: unknown resource"}}
+{"case": "spoofed x-edai-caller", "call": "ok"}
+{"case": "3000 requests as coordinator in 4.6 s", "statuses": {"405": 1092, "429": 1908}}
+
+== Header caller bị gateway ghi đè (Prometheus, sau 2 lượt chạy)
+sum by (caller, tool) (edai_mcp_tool_calls_total{caller=~"data-agent|ml-rag-agent|coordinator"}):
+  data-agent  feature_get_chunk 4  (2 gọi thường + 2 gọi kèm "x-edai-caller: ml-rag-agent")
+  data-agent  feature_get_user_features 2, rag_search_chunks 2
+  ml-rag-agent feature_get_user_features 2, ml_predict_purchase 2, rag_search_chunks 2
+  không có dòng ml-rag-agent / feature_get_chunk -> header giả không tới được server
+
+== Ghi chú
+Tool bị cấm: gateway trả lỗi JSON-RPC "unknown resource" trong HTTP 200, không phải HTTP 403. Phân quyền MCP của
+agentgateway chạy ở tầng backend MCP: tools/list lọc bớt, tools/call bị từ chối như thể tool không tồn tại.
+Rate limit local tính theo từng replica proxy (token bucket 600, nạp lại 10/s): 2 replica cho qua ~1 200 ngay lập tức.
+Lượt đầu với 650 request initialize (chậm vì toả ra 3 server) không chạm ngưỡng; GET rẻ thì thấy 429.
+
+== Metric của gateway (Prometheus, cộng dồn qua các lượt chạy)
+sum by (method, resource, outcome) (agentgateway_mcp_requests_total{method="tools/call"}):
+  success:       feature_get_user_features 8, feature_get_chunk 8, rag_search_chunks 8, ml_predict_purchase 4
+  gateway_error: feature_get_user_features 3, feature_get_chunk 7, rag_search_chunks 4, ml_predict_purchase 7, _OTHER 3
+  (gateway_error = lời gọi bị phân quyền từ chối; dùng cho dashboard agent ở T61)
+sum by (status) (agentgateway_requests_total): 200 2210, 202 16, 400 24, 401 8, 405 1092, 429 1908

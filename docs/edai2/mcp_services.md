@@ -1,4 +1,4 @@
-# MCP server (T35–T40; R16–R18, R22, R28–R31)
+# MCP server (T35–T40, T43; R16–R18, R22, R23, R28–R31)
 
 ## Tóm tắt kết quả
 
@@ -10,7 +10,7 @@
 | `ml-mcp` (T38) | `ml_predict_purchase(customer_id)` | 58 test (37 ca EP/BVA, property Hypothesis + CrossHair), coverage 100%, mutation 83,5%; chạy thật trên Feast với predictor giả theo giao thức KServe V1: input gửi đi trùng giá trị đọc thẳng Feast, model treo/mất → `model_unavailable` sau 1,0 s; trên cluster gọi KServe thật: `model_version "6"` (T39) | [evidence/ml_mcp_live_v1.txt](evidence/ml_mcp_live_v1.txt), [evidence/mcp_helm_rollout_v1.txt](evidence/mcp_helm_rollout_v1.txt) |
 
 Helm chart, NetworkPolicy, rolling update (R18 tầng Kubernetes): mục 6 (T39). Mutation test (R30): mục 7 (T40). MCP
-gateway thuộc T43.
+gateway (R23): mục 8 (T43).
 
 ## 1. Khung chung
 
@@ -169,7 +169,7 @@ feature-mcp, `rag_search_chunks` và `ml_predict_purchase`:
   chứng minh được trên cụm nhiều node.
 - Network policy controller của k3s chặn nhầm pod mới trong vài giây đầu (xem evidence). Đáng lưu ý khi agentgateway (T43)
   scale out.
-- MCP gateway (T43) sẽ là bên gọi duy nhất được phép, ngoài `ingress` và `monitoring`.
+- MCP gateway (T43, mục 8) là bên gọi duy nhất được phép, ngoài `ingress` và `monitoring`.
 
 ## 7. T40: mutation test trên code đã đổi (R30)
 
@@ -211,3 +211,51 @@ feature-mcp có thêm assert cho log cảnh báo khi fallback, nội dung `detai
 
 **Chưa làm:** chạy script trong Jenkins cho PR (T44–T47, stage 4 của docs/plan/09). Chưa phân tích từng mutant còn sống
 của ml-mcp và rag-mcp, vì cả hai đã trên ngưỡng.
+
+## 8. T43: MCP gateway (R23)
+
+```bash
+bash infra/local/cluster.sh mcp --set replicas=1   # cuối bước: tạo key agent trong Vault (một lần), rồi install.sh mcp
+```
+
+Agent không gọi thẳng 3 MCP server. Chúng gọi một route MCP duy nhất trên agentgateway v1.8.1:
+`http://agentgateway-mcp.agentgateway-system.svc.cluster.local/mcp`. Cấu hình nằm ở
+[infra/k8s/mcp/gateway.yaml](../../infra/k8s/mcp/gateway.yaml).
+
+| Thành phần | Thiết kế |
+|---|---|
+| Proxy | `Gateway agentgateway-mcp`, 2 replica trên pool `serving`, ClusterIP (chỉ trong cluster). Controller dùng chung với gateway LLM (T29); `install.sh` có stage `mcp` |
+| Gộp server | `AgentgatewayBackend edai-mcp` có 3 target `feature`, `rag`, `ml` (StreamableHTTP). `prefixMode: Never` giữ nguyên tên tool (`feature_*`, `rag_*`, `ml_*` vốn đã không trùng). `failureMode: FailOpen`: một server chết thì `tools/list` vẫn trả tool của hai server còn lại. `sessionRouting: Stateless` khớp với server stateless |
+| Danh tính agent | Mỗi agent (`data-agent`, `ml-rag-agent`, `coordinator`) có một API key. `cluster.sh` sinh key một lần vào Vault `secret/edai/mcp-agent-keys` và không in ra. ExternalSecret đồng bộ key vào Secret `mcp-agent-keys`, kèm metadata `agent` |
+| Xác thực | `AgentgatewayPolicy mcp-auth` trên HTTPRoute: `apiKeyAuthentication` chế độ `Strict`. Không có key hoặc sai key thì nhận 401 |
+| Header caller | Cùng policy: gateway ghi đè `x-edai-caller` bằng `apiKey.agent`. Label `caller` trong metric `edai_mcp_tool_calls_total` vì vậy lấy từ key, client không tự khai được |
+| Rate limit | `rateLimit.local`: 600 request/phút cho mỗi agent (key `apiKey.agent`), vượt thì 429 |
+| Phân quyền tool | `AgentgatewayPolicy mcp-tools` trên backend: biểu thức CEL theo `apiKey.agent` và `mcp.tool.name`. `data-agent` dùng `feature_*` và `rag_*`. `ml-rag-agent` dùng `feature_get_user_features`, `ml_predict_purchase`, `rag_search_chunks`. `coordinator` chưa có tool nào: nó giao việc qua A2A (T47); nếu T47 dùng tool `a2a-delegate` thì thêm một rule cho tool đó |
+| Chặn đường tắt | NetworkPolicy của chart (T39) chỉ nhận traffic vào cổng 8080 từ `agentgateway-system`, `ingress`, `monitoring` |
+
+**Nghiệm thu** ([loadtest/mcp_gateway_check.py](../../loadtest/mcp_gateway_check.py) chạy trong pod ở namespace `mcp`
+bằng MCP SDK client như một agent thật; evidence: [evidence/mcp_gateway_v1.txt](evidence/mcp_gateway_v1.txt)):
+
+| Tiêu chí | Kết quả |
+|---|---|
+| Không key / sai key | 401 / 401 |
+| Gọi thẳng `feature-mcp` từ namespace `mcp` | Bị chặn (ConnectError) |
+| `data-agent` | `tools/list` chỉ có 3 tool được phép; gọi được cả 3; `ml_predict_purchase` bị từ chối |
+| `ml-rag-agent` | `tools/list` có `feature_get_user_features`, `ml_predict_purchase`, `rag_search_chunks`; gọi được cả 3; `feature_get_chunk` bị từ chối |
+| `coordinator` | `tools/list` rỗng; cả 4 tool bị từ chối |
+| Giả header `x-edai-caller: ml-rag-agent` bằng key của `data-agent` | Prometheus chỉ ghi `caller="data-agent"` |
+| 3 000 request liên tiếp của `coordinator` trong 4,6 s | 1 092 qua (405, vì là GET), 1 908 bị 429 |
+| Metric gateway | `agentgateway_mcp_requests_total{method="tools/call"}`: lời gọi bị từ chối có `outcome="gateway_error"`, dùng được cho dashboard agent (T61) |
+
+**Khác với tiêu chí trong roadmap.** Roadmap ghi "denied tool returns 403". Thực tế agentgateway phân quyền ở tầng MCP,
+không phải tầng HTTP. Tool bị cấm không xuất hiện trong `tools/list`, còn `tools/call` nhận HTTP 200 kèm lỗi JSON-RPC
+`unknown resource`, như thể tool không tồn tại. Kết quả bảo mật tương đương: agent không biết tool đó có tồn tại hay không.
+
+**Giới hạn:**
+- Rate limit local được tính riêng ở từng replica proxy, theo kiểu token bucket nạp lại 10 request/s. Với 2 replica, một
+  agent qua được khoảng 1 200 request ngay lập tức, sau đó khoảng 20 request/s. Lượt đo đầu với 650 request
+  `initialize` (chậm vì gateway gọi tới cả 3 server) không chạm ngưỡng. Muốn có giới hạn chung cho cả cụm thì cần
+  `rateLimit.global` với một rate-limit service; ngoài phạm vi local.
+- Key là bí mật dùng chung, chưa phải JWT có hạn dùng. Muốn đổi key thì xoá `secret/edai/mcp-agent-keys` rồi chạy lại
+  `cluster.sh mcp`. Agent ở T45 đọc key từ Secret `mcp-agent-keys`.
+- Chưa có TLS giữa agent và gateway: traffic chỉ đi trong cluster. Ingress HTTPS thuộc T42.

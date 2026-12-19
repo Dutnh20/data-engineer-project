@@ -213,6 +213,15 @@ EOF
       tools helm upgrade --install "$svc" helm/mcp-server -n mcp -f "helm/mcp-server/values/$svc.yaml" \
         --set image.tag="$tag" --atomic --wait --timeout 5m "${@:2}"
     done
+    # T43: one gateway API key per agent identity, generated once into Vault (never printed), then the MCP gateway.
+    if ! vault_root 'vault kv get secret/edai/mcp-agent-keys >/dev/null 2>&1' </dev/null; then
+      keys=
+      for agent in data-agent ml-rag-agent coordinator; do
+        keys+="\"$agent\":{\"key\":\"$(openssl rand -hex 24)\",\"metadata\":{\"agent\":\"$agent\"}},"
+      done
+      printf '{%s}' "${keys%,}" | vault_root 'vault kv put secret/edai/mcp-agent-keys - >/dev/null'
+    fi
+    tools bash infra/helm/install.sh mcp
     ;;
   kagent)
     # kagent 1.x + Agent Substrate as Helm releases, bundled Postgres, WorkerPool kagent-default on gVisor.

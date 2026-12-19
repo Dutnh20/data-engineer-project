@@ -1,0 +1,154 @@
+# MCP gateway (T43, R23): agents reach the 3 MCP servers only through agentgateway, as one federated MCP endpoint
+#   http://agentgateway-mcp.agentgateway-system.svc.cluster.local/mcp      (Authorization: Bearer <agent key>)
+# A separate Gateway/proxy from the LLM gateway (infra/k8s/llm/agentgateway.yaml), so the two API-key policies never merge.
+# The MCP servers' NetworkPolicy (helm/mcp-server) admits only agentgateway-system, ingress and monitoring.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata:
+  name: edai-mcp-proxy
+  namespace: agentgateway-system
+spec:
+  service:
+    spec:
+      type: ClusterIP
+  deployment:
+    spec:
+      replicas: 2
+      template:
+        spec:
+          nodeSelector:
+            pool: serving
+          tolerations:
+            - key: workload
+              operator: Equal
+              value: serving
+              effect: NoSchedule
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: agentgateway-mcp
+  namespace: agentgateway-system
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef:
+      group: agentgateway.dev
+      kind: AgentgatewayParameters
+      name: edai-mcp-proxy
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: mcp
+---
+# One virtual MCP server. Tool names are unique across servers (feature_*, rag_*, ml_*), so they stay unprefixed.
+# FailOpen: a server that is down drops its tools from the session instead of failing every agent call.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: edai-mcp
+  namespace: mcp
+spec:
+  mcp:
+    prefixMode: Never
+    failureMode: FailOpen
+    sessionRouting: Stateless
+    targets:
+      - name: feature
+        static: {backendRef: {name: feature-mcp}, port: 80, protocol: StreamableHTTP}
+      - name: rag
+        static: {backendRef: {name: rag-mcp}, port: 80, protocol: StreamableHTTP}
+      - name: ml
+        static: {backendRef: {name: ml-mcp}, port: 80, protocol: StreamableHTTP}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: edai-mcp
+  namespace: mcp
+spec:
+  parentRefs:
+    - name: agentgateway-mcp
+      namespace: agentgateway-system
+      sectionName: http
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /mcp}
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: edai-mcp
+---
+# One key per agent identity. Each Vault field is an object, so ESO writes the JSON agentgateway reads:
+#   vault kv put secret/edai/mcp-agent-keys -      (created by infra/local/cluster.sh mcp; never printed)
+#   {"data-agent": {"key": "<key>", "metadata": {"agent": "data-agent"}}, "ml-rag-agent": {...}, "coordinator": {...}}
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcp-agent-keys
+  namespace: mcp
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  target:
+    name: mcp-agent-keys
+  dataFrom:
+    - extract:
+        key: edai/mcp-agent-keys
+---
+# Who is calling: no valid key -> 401. The caller header the MCP servers count by (edai_mcp_tool_calls_total{caller})
+# is set from the key, replacing whatever the client sent. Rate limit per agent.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: mcp-auth
+  namespace: mcp
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: edai-mcp
+  traffic:
+    apiKeyAuthentication:
+      mode: Strict
+      secretRef:
+        name: mcp-agent-keys
+    transformation:
+      request:
+        set:
+          - name: x-edai-caller
+            value: apiKey.agent
+    rateLimit:
+      local:
+        - requests: 600
+          unit: Minutes
+          key: apiKey.agent
+---
+# What it may call (docs/plan/08): tools/list shows each agent only its tools; tools/call of any other tool is rejected.
+# The coordinator has no rule: it delegates to the agents over A2A (T47) and calls no tool itself.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: mcp-tools
+  namespace: mcp
+spec:
+  targetRefs:
+    - group: agentgateway.dev
+      kind: AgentgatewayBackend
+      name: edai-mcp
+  backend:
+    mcp:
+      authorization:
+        action: Allow
+        policy:
+          matchExpressions:
+            - apiKey.agent == "data-agent" && (mcp.tool.name.startsWith("feature_") || mcp.tool.name.startsWith("rag_"))
+            - apiKey.agent == "ml-rag-agent" && mcp.tool.name in ["feature_get_user_features", "ml_predict_purchase", "rag_search_chunks"]

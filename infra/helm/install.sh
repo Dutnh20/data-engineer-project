@@ -3,11 +3,13 @@
 # Chạy lại được nhiều lần (helm upgrade --install, kubectl apply).
 # Cần: kubectl trỏ vào cluster, helm >= 3.8 (OCI), envsubst; Vault đã có secret ở các file có comment "vault kv put".
 #
-#   install.sh [base|ml|llm|routes|all]   (mặc định all)
+#   install.sh [base|ml|mcp|llm|routes|all]   (mặc định all)
 #     base   : bước 1-4, namespace/CRD, ESO + Vault store, cert-manager, monitoring, NGINX (T07)
 #     ml     : MLflow (T22), Kubeflow Pipelines (T23); MLflow cần Postgres/MinIO ở Service data/postgres, data/minio
 #              và secret/edai/mlflow, pipeline huấn luyện (T24) cần secret/edai/ml-training trong Vault;
 #              KServe (T26) chế độ Standard
+#     mcp    : MCP gateway (T43): agentgateway + infra/k8s/mcp/gateway.yaml, cần secret/edai/mcp-agent-keys trong Vault;
+#              3 MCP server là release Helm do CI / infra/local/cluster.sh mcp deploy (tag image = bản build)
 #     llm    : bước 5, agentgateway, model server, kagent ModelConfig
 #     routes : bước 6, VirtualServer ra ngoài
 # Cloud:
@@ -18,7 +20,7 @@
 set -euo pipefail
 stage=${1:-all}
 target=${EDAI_TARGET:-cloud}
-case "$stage" in base|ml|llm|routes|all) ;; *) echo "usage: $0 [base|ml|llm|routes|all]" >&2; exit 2 ;; esac
+case "$stage" in base|ml|mcp|llm|routes|all) ;; *) echo "usage: $0 [base|ml|mcp|llm|routes|all]" >&2; exit 2 ;; esac
 if [[ $target == local ]]; then
   : "${VAULT_SERVER:=http://vault.vault.svc:8200}" "${CLUSTER_ISSUER:=edai-local-ca}" "${INGRESS_IP:=}"
   if [[ $stage == routes || $stage == all ]]; then : "${EDAI_DOMAIN:?}"; fi
@@ -99,10 +101,19 @@ if [[ $stage == ml || $stage == all ]]; then
   up kserve oci://ghcr.io/kserve/charts/kserve-resources v0.21.0 kserve -f $values/kserve.yaml
 fi
 
-if [[ $stage == llm || $stage == all ]]; then
-  # 5. LLM platform: gateway -> model server -> cấu hình model toàn cục cho agent.
+agentgateway() { # controller shared by the MCP gateway (mcp) and the LLM gateway (llm); each has its own Gateway
   up agentgateway-crds oci://cr.agentgateway.dev/charts/agentgateway-crds v1.8.1 agentgateway-system
   up agentgateway oci://cr.agentgateway.dev/charts/agentgateway v1.8.1 agentgateway-system -f $values/agentgateway.yaml
+}
+
+if [[ $stage == mcp || $stage == all ]]; then
+  agentgateway
+  kubectl apply -f infra/k8s/mcp/gateway.yaml
+fi
+
+if [[ $stage == llm || $stage == all ]]; then
+  # 5. LLM platform: gateway -> model server -> cấu hình model toàn cục cho agent.
+  agentgateway
   kubectl apply -f infra/k8s/llm/agentgateway.yaml
   # vLLM tải model lần đầu khá lâu (startupProbe cho tới 20 phút), node GPU còn phải scale từ 0 lên.
   helm upgrade --install llm-server helm/llm-server -n llm --atomic --wait --timeout 30m
