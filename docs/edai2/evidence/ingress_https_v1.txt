@@ -1,0 +1,59 @@
+# T08 + T42 (R37, R42, R43): HTTPS route qua NGINX trên k3d local, domain edai.localhost, CA tự ký. 2026-12-20.
+# Lệnh: bash infra/local/cluster.sh routes   (map 127.0.0.1:443, sinh mật khẩu basic auth + API key vào Vault, install.sh routes)
+# Kiểm: loadtest/ingress_check.sh từ máy host (curl Git Bash); mật khẩu và key lấy từ Vault qua env, không in ra.
+
+== Tài nguyên
+k3d loadbalancer: 443/tcp -> 127.0.0.1:443;6443/tcp -> 0.0.0.0:54922;
+NAMESPACE             NAME      STATE   HOST                     IP           PORTS      AGE
+agentgateway-system   llm       Valid   llm.edai.localhost       172.24.0.5   [80,443]   102s
+mcp                   api       Valid   api.edai.localhost       172.24.0.5   [80,443]   102s
+monitoring            grafana   Valid   grafana.edai.localhost   172.24.0.5   [80,443]   102s
+
+NAMESPACE             NAME            READY   SECRET                       AGE
+agentgateway-system   llm-tls         True    llm-tls                      101s
+cert-manager          edai-local-ca   True    edai-local-ca                3d2h
+kserve                serving-cert    True    kserve-webhook-server-cert   169m
+mcp                   api-tls         True    api-tls                      101s
+monitoring            grafana-tls     True    grafana-tls                  102s
+
+ingress/basic-auth SecretSynced
+mcp/web-api-keys SecretSynced
+secret mcp/web-api-keys type nginx.org/apikey, client: web-client
+NAMESPACE   NAME            STATE
+ingress     basic-auth      Valid
+ingress     rate-limit      Valid
+ingress     ui-rate-limit   Valid
+mcp         api-key         Valid
+
+== loadtest/ingress_check.sh
+certificate grafana.edai.localhost:
+  subject=
+  issuer=CN=edai-local-ca
+  notAfter=Mar 19 18:17:10 2027 GMT
+  X509v3 Subject Alternative Name: critical
+      DNS:grafana.edai.localhost
+certificate api.edai.localhost:
+  subject=
+  issuer=CN=edai-local-ca
+  notAfter=Mar 19 18:17:10 2027 GMT
+  X509v3 Subject Alternative Name: critical
+      DNS:api.edai.localhost
+no CA given (system trust only): curl: (60) schannel: SEC_E_UNTRUSTED_ROOT (0x80090325) - The certificate chain w
+grafana without credentials: 401
+grafana wrong password: 401
+grafana with credentials, /api/health: 200
+grafana 300 parallel requests:  120 200 180 429 
+api without key: 401
+api wrong key: 403
+api with key, /v1/users/7/features: 200
+api with key, /v1/users/0/features (invalid id): 422
+api with key, /mcp (not exposed): 404
+api with key, /metrics (not exposed): 404
+api with key, /healthz (not exposed): 404
+api with key, /docs (not exposed): 404
+
+== Ghi chú
+- Trang /login của Grafana tham chiếu 9 file tĩnh: burst 100 của ui-rate-limit đủ cho một lần mở trang.
+- 300 request song song: 120 qua (burst 100 + phần nạp lại 20/s trong thời gian chạy), 180 bị 429.
+- NGINX thấy IP của k3d serverlb thay vì IP client thật, nên ở local mọi client dùng chung một bucket rate limit.
+- Không có cổng 80 (chỉ map 443): chuyển hướng HTTP sang HTTPS của VirtualServer chỉ có tác dụng trên cloud.

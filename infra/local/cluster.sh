@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|kagent|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -75,7 +75,7 @@ case "${1:-}" in
   up)
     docker build -t "$IMAGE" k3s-node
     k3d cluster create edai --image "$IMAGE" --gpus all --servers 1 --agents 0 \
-      --k3s-arg "--disable=traefik@server:0" \
+      --k3s-arg "--disable=traefik@server:0" --port "127.0.0.1:443:443@loadbalancer" \
       --kubeconfig-update-default --kubeconfig-switch-context=false --wait --timeout 300s
     kubectl --context k3d-edai -n kube-system rollout status ds/nvidia-device-plugin-daemonset --timeout=180s
     ;;
@@ -223,6 +223,31 @@ EOF
     fi
     tools bash infra/helm/install.sh mcp
     ;;
+  routes)
+    # T08 + T42: HTTPS routes through NGINX on https://<name>.edai.localhost (browsers and curl resolve *.localhost to
+    # this machine), certificates from the local CA. Basic-auth password and Web API key are generated once into Vault
+    # (secret/edai/ingress, secret/edai/web-api-keys) and never printed.
+    domain=${EDAI_DOMAIN:-edai.localhost}
+    docker build -q -t edai/local-tools:dev tools >/dev/null
+    if [[ -z $(docker port k3d-edai-serverlb 443 2>/dev/null) ]]; then # clusters created before T08
+      k3d cluster edit edai --port-add "127.0.0.1:443:443@loadbalancer"
+      k3d kubeconfig merge edai --kubeconfig-merge-default --kubeconfig-switch-context=false >/dev/null
+    fi
+    if ! vault_root 'vault kv get secret/edai/ingress >/dev/null 2>&1' </dev/null; then
+      pw=$(openssl rand -hex 16)
+      printf '{"username":"admin","password":"%s","htpasswd":"admin:%s"}' "$pw" \
+        "$(printf '%s\n' "$pw" | openssl passwd -6 -stdin)" | vault_root 'vault kv put secret/edai/ingress - >/dev/null'
+    fi
+    if ! vault_root 'vault kv get secret/edai/web-api-keys >/dev/null 2>&1' </dev/null; then
+      printf '{"web-client":"%s"}' "$(openssl rand -hex 24)" | vault_root 'vault kv put secret/edai/web-api-keys - >/dev/null'
+    fi
+    tools env EDAI_DOMAIN="$domain" bash infra/helm/install.sh routes
+    kubectl --context k3d-edai -n monitoring wait --for=condition=Ready certificate/grafana-tls --timeout=2m
+    kubectl --context k3d-edai -n mcp wait --for=condition=Ready certificate/api-tls --timeout=2m
+    # The CA certificate (public) for curl --cacert or to trust it in the OS/browser.
+    kubectl --context k3d-edai -n cert-manager get secret edai-local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d \
+      > "$(dirname "$VAULT_INIT")/edai-local-ca.crt"
+    ;;
   kagent)
     # kagent 1.x + Agent Substrate as Helm releases, bundled Postgres, WorkerPool kagent-default on gVisor.
     # shortcut: default ModelConfig uses the host's Ollama (it ignores the key) until the LLM gateway exists.
@@ -238,7 +263,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|ml|train|serve|mcp|kagent|down" >&2
+    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|down" >&2
     exit 2
     ;;
 esac

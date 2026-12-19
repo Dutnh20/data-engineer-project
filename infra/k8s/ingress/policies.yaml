@@ -1,5 +1,6 @@
 # Policy dùng chung của F5 NGINX Ingress Controller, VirtualServer ở namespace khác tham chiếu tới bằng ingress/<tên>.
-# File htpasswd (bcrypt) lấy từ Vault: vault kv put secret/edai/ingress htpasswd="$(htpasswd -nbB admin '<mật khẩu>')"
+# File htpasswd lấy từ Vault: vault kv put secret/edai/ingress htpasswd="$(htpasswd -nbB admin '<mật khẩu>')"
+# (local: infra/local/cluster.sh routes sinh mật khẩu và dòng htpasswd SHA-512 vào Vault, không in ra).
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -44,3 +45,49 @@ spec:
     key: ${binary_remote_addr}
     zoneSize: 10M
     rejectCode: 429
+---
+# Giao diện web (Grafana, sau này Kibana, Jaeger): một lần mở trang tải vài chục file tĩnh cùng lúc, nên burst lớn hơn.
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata:
+  name: ui-rate-limit
+  namespace: ingress
+spec:
+  rateLimit:
+    rate: 20r/s
+    burst: 100
+    noDelay: true
+    key: ${binary_remote_addr}
+    zoneSize: 10M
+    rejectCode: 429
+---
+# Web API (REST của feature-mcp, T42): mỗi client một API key trong header X-API-Key. Vault secret/edai/web-api-keys
+# giữ {"<client>": "<key>"}; Policy và Secret phải cùng namespace với nhau (mcp).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: web-api-keys
+  namespace: mcp
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  target:
+    name: web-api-keys
+    template:
+      type: nginx.org/apikey
+  dataFrom:
+    - extract:
+        key: edai/web-api-keys
+---
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata:
+  name: api-key
+  namespace: mcp
+spec:
+  apiKey:
+    suppliedIn:
+      header: [X-API-Key]
+    clientSecret: web-api-keys

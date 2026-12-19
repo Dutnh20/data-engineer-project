@@ -1,6 +1,6 @@
 # Host public qua NGINX (DNS wildcard *.edai.<domain> -> IP tĩnh của controller). HTTPS do cert-manager cấp.
 # ${EDAI_DOMAIN} và ${CLUSTER_ISSUER} được install.sh thay bằng envsubst (chỉ hai biến này).
-# Grafana: basic auth ở gateway + đăng nhập của chính Grafana.
+# Grafana: basic auth và rate limit ở gateway + đăng nhập của chính Grafana.
 apiVersion: k8s.nginx.org/v1
 kind: VirtualServer
 metadata:
@@ -17,6 +17,8 @@ spec:
       enable: true
   policies:
     - name: basic-auth
+      namespace: ingress
+    - name: ui-rate-limit
       namespace: ingress
   upstreams:
     - name: grafana
@@ -55,3 +57,30 @@ spec:
     - path: /
       action:
         pass: agentgateway
+---
+# Web API (R43): chỉ mở REST /v1/ của feature-mcp. /mcp đi qua MCP gateway trong cluster (T43); /metrics, /healthz,
+# /readyz không ra ngoài. Không giới hạn theo IP ở đây vì Locust (T41) chạy từ một máy; mỗi request phải có API key.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: api
+  namespace: mcp
+spec:
+  ingressClassName: nginx
+  host: api.${EDAI_DOMAIN}
+  tls:
+    secret: api-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: api-key
+  upstreams:
+    - name: feature-mcp
+      service: feature-mcp
+      port: 80
+  routes:
+    - path: /v1/
+      action:
+        pass: feature-mcp

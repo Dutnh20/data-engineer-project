@@ -11,7 +11,7 @@
 #     mcp    : MCP gateway (T43): agentgateway + infra/k8s/mcp/gateway.yaml, cần secret/edai/mcp-agent-keys trong Vault;
 #              3 MCP server là release Helm do CI / infra/local/cluster.sh mcp deploy (tag image = bản build)
 #     llm    : bước 5, agentgateway, model server, kagent ModelConfig
-#     routes : bước 6, VirtualServer ra ngoài
+#     routes : bước 6, VirtualServer ra ngoài (T08, T42), cần secret/edai/ingress và secret/edai/web-api-keys trong Vault
 # Cloud:
 #   EDAI_DOMAIN=edai.example.com ACME_EMAIL=... INGRESS_IP=... CLUSTER_ISSUER=letsencrypt-staging \
 #   VAULT_SERVER=http://<ops_private_ip>:8200 infra/helm/install.sh
@@ -126,7 +126,7 @@ if [[ $stage == llm || $stage == all ]]; then
 fi
 
 if [[ $stage == routes || $stage == all ]]; then
-  # 6. Route ra ngoài (sau cùng, khi Service đích đã có): grafana.<domain>, llm.<domain>.
+  # 6. Route ra ngoài (sau cùng, khi Service đích đã có): grafana.<domain>, api.<domain>, llm.<domain>.
   kubectl apply -f infra/k8s/ingress/policies.yaml
   subst infra/k8s/ingress/virtualservers.yaml | kubectl apply -f -
 fi

@@ -7,6 +7,7 @@
 | T03: chốt version, kiểm tương thích | Xong ngày 2026-12-11 | Mục 1–3: số liệu lấy trực tiếp từ registry (Artifact Hub, PyPI, GitHub Releases, OCI `helm show chart`, Hugging Face, Jenkins plugins), tài liệu chính thức và mã nguồn Feast 0.69.0 |
 | T01: truy cập GCP, quota 2 × L4, domain | Chờ người dùng | Mục 4: các bước cần làm |
 | T07: nền cluster trên k3d local | Xong ngày 2026-12-16 | Mục 5, [evidence/cluster_base_local_v1.txt](evidence/cluster_base_local_v1.txt) |
+| T08 + T42: HTTPS qua NGINX trên local (Grafana basic auth + rate limit, Web API có API key) | Xong ngày 2026-12-20 | Mục 6, [evidence/ingress_https_v1.txt](evidence/ingress_https_v1.txt) |
 | T04–T06, T08–T10 trên cloud (Terraform, Ansible, Vault, DNS/TLS, logs, traces) | Chưa chạy | — |
 
 Kế hoạch đầy đủ nằm ở [docs/plan/](../plan/00-executive-summary.md). File này sẽ được bổ sung phần Terraform, Ansible và Vault (R44, R45, R54) khi T04–T06 chạy xong.
@@ -205,7 +206,56 @@ Hai lỗi gặp khi chạy và cách sửa:
 
 **Chưa làm hoặc để task sau:**
 - Prometheus chưa scrape NGINX: chart mới mở cổng metrics, chưa tạo ServiceMonitor. Làm cùng dashboard ở T58.
-- Cổng 80/443 của NGINX chưa map ra máy host (k3d loadbalancer mới chỉ có 6443). Domain local, TLS, basic auth và
-  rate limit thuộc T08.
+- Cổng 443 của NGINX, domain local, TLS, basic auth và rate limit: xong ở T08 (mục 6).
 - Bản cloud: `infra/k8s/base/storageclass.yaml` vẫn là StorageClass của GKE. Khi apply EKS (T04) phải đổi sang
   `ebs.csi.aws.com` gp3.
+
+## 6. T08 + T42: HTTPS qua NGINX trên local (R37, R42, R43)
+
+```bash
+bash infra/local/cluster.sh routes   # chạy lại được; cluster tạo trước T08 sẽ được thêm cổng 443 (k3d cluster edit)
+```
+
+`cluster.sh routes` làm các bước sau:
+1. Map `127.0.0.1:443` vào loadbalancer của k3d. Chỉ nghe trên máy này, không mở ra mạng LAN. `cluster.sh up` đã có
+   sẵn cổng này cho cluster tạo mới.
+2. Sinh một lần vào Vault, không in ra:
+   - `secret/edai/ingress`: user `admin`, mật khẩu ngẫu nhiên, dòng htpasswd SHA-512;
+   - `secret/edai/web-api-keys`: key của client `web-client`.
+3. Chạy `install.sh routes` với `EDAI_DOMAIN=edai.localhost`. Trình duyệt và curl tự trỏ `*.localhost` về máy mình,
+   nên không cần sửa file hosts hay dùng DNS bên ngoài.
+4. Chờ chứng chỉ Ready, rồi xuất chứng chỉ CA (công khai) ra `~/.edai/edai-local-ca.crt`.
+
+| Route | Bảo vệ | Đích |
+|---|---|---|
+| `https://grafana.edai.localhost` | Basic auth (Policy `ingress/basic-auth`, htpasswd từ Vault) + `ui-rate-limit` 20 r/s, burst 100 theo IP; sau đó vẫn phải đăng nhập Grafana | `kube-prometheus-stack-grafana` |
+| `https://api.edai.localhost/v1/` | API key trong header `X-API-Key` (Policy `mcp/api-key`, Secret kiểu `nginx.org/apikey` từ Vault). Chỉ mở `/v1/`: `/mcp`, `/metrics`, `/healthz`, `/docs` trả 404 | REST của `feature-mcp` (Web API của R43) |
+| `https://llm.edai.localhost` | `rate-limit` 10 r/s; API key do agentgateway kiểm | LLM gateway, chưa có backend cho tới T29 |
+
+Chứng chỉ do cert-manager cấp qua `tls.cert-manager` của VirtualServer. Local dùng `edai-local-ca`, cloud dùng
+Let's Encrypt. Route `api.` không giới hạn theo IP, vì Locust (T41) chạy từ một máy.
+
+**Kết quả nghiệm thu** ([loadtest/ingress_check.sh](../../loadtest/ingress_check.sh); evidence:
+[evidence/ingress_https_v1.txt](evidence/ingress_https_v1.txt)):
+
+| Tiêu chí | Kết quả |
+|---|---|
+| Chứng chỉ hợp lệ | `issuer=CN=edai-local-ca`, SAN đúng host, `openssl -verify_return_error` qua; không có CA thì curl báo `SEC_E_UNTRUSTED_ROOT` |
+| Grafana không có / sai mật khẩu (R37, R42) | 401 / 401; đúng mật khẩu: `/api/health` 200 |
+| Grafana chịu burst (R42) | 300 request song song: 120 qua (200), 180 bị 429 |
+| Web API (R43) | Không key 401, sai key 403, đúng key 200; id không hợp lệ 422 (Pydantic) |
+| Không lộ endpoint nội bộ | `/mcp`, `/metrics`, `/healthz`, `/docs` qua `api.` đều 404 |
+
+**Mở trên trình duyệt:** import `~/.edai/edai-local-ca.crt` vào "Trusted Root Certification Authorities" của user
+Windows (certmgr.msc). Việc này là quyết định của người dùng: CA đó ký được chứng chỉ cho mọi tên miền. Không import
+thì trình duyệt báo chứng chỉ không tin cậy, nhưng vẫn vào được nếu bấm bỏ qua. Mật khẩu basic auth nằm ở Vault
+`secret/edai/ingress`.
+
+**Giới hạn:**
+- Ở local, NGINX thấy IP của loadbalancer k3d thay vì IP client thật, nên mọi client dùng chung một bucket rate limit.
+  Trên cloud cần `externalTrafficPolicy: Local` hoặc PROXY protocol để giữ IP client.
+- Chỉ map cổng 443: chuyển hướng HTTP sang HTTPS chỉ có tác dụng trên cloud.
+- Curl của Git Bash dùng Schannel, phải thêm `--ssl-no-revoke` vì CA local không có CRL. Chuỗi chứng chỉ vẫn được
+  xác minh.
+- Route cho Kibana, Jaeger, kagent UI và registry UI (R38–R41) sẽ thêm khi có service (T09, T10, T44, T50).
+- Bản cloud cần domain thật (T01) và Let's Encrypt (`CLUSTER_ISSUER=letsencrypt-*`).
