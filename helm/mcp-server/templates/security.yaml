@@ -1,0 +1,52 @@
+# MCP server không tự xác thực: chỉ gateway, NGINX và Prometheus tới được cổng 8080 (agent đi qua gateway, T43).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: {{ toJson .Values.allowFromNamespaces }}
+      ports:
+        - port: 8080
+          protocol: TCP
+{{- if .Capabilities.APIVersions.Has "external-secrets.io/v1/ExternalSecret" }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ .Release.Name }}-feast
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  target:
+    name: {{ .Release.Name }}-feast
+  dataFrom:
+    - extract:
+        key: {{ .Values.feast.vaultKey }}
+{{- end }}
+{{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PodMonitor" }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+{{- end }}

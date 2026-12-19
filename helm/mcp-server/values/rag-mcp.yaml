@@ -1,0 +1,9 @@
+# rag-mcp (T37): embed câu hỏi bằng model nằm trong image rồi tìm vector trên Feast (pgvector).
+image:
+  repository: edai/rag-mcp
+env:
+  EDAI_SEARCH_TIMEOUT_S: "2"
+startupSeconds: 120   # nạp và chạy thử model embedding trước khi Ready
+resources:
+  requests: {cpu: 250m, memory: 1Gi}
+  limits: {memory: 2Gi}

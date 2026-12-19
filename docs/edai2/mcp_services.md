@@ -1,16 +1,16 @@
-# MCP server (T35–T38; R16–R18, R22, R28–R31)
+# MCP server (T35–T40; R16–R18, R22, R28–R31)
 
 ## Tóm tắt kết quả
 
 | Service | Tool / REST | Kết quả đã kiểm | Bằng chứng |
 |---|---|---|---|
-| Khung chung `edai_service` (T35) | `/healthz`, `/readyz`, `/metrics`, `/mcp` (stateless JSON) | 12 test, coverage 98% | [services/common/](../../services/common/) |
-| `feature-mcp` (T36) | `feature_get_user_features`, `feature_get_chunk`; REST `/v1/users/{id}/features`, `/v1/chunks/{id}` | 43 test (24 ca EP/BVA), coverage 100%; chạy thật trên Feast: 200/404/422 đúng, Postgres treo → `stale: true` sau 0,51 s, hồi phục ngay | Mục 2 |
-| `rag-mcp` (T37) | `rag_search_chunks(query, top_k)` | 27 test (13 ca EP/BVA, 2 property Hypothesis), coverage 100%; 50 câu golden qua MCP thật: recall@5 = recall@1 = 1,0, p50 51 ms, p95 60 ms | [evidence/rag_mcp_golden_v1.json](evidence/rag_mcp_golden_v1.json) |
-| `ml-mcp` (T38) | `ml_predict_purchase(customer_id)` | 56 test (37 ca EP/BVA, property Hypothesis + CrossHair), coverage 100%; chạy thật trên Feast với predictor giả theo giao thức KServe V1: input gửi đi trùng giá trị đọc thẳng Feast, model treo/mất → `model_unavailable` sau 1,0 s | [evidence/ml_mcp_live_v1.txt](evidence/ml_mcp_live_v1.txt) |
+| Khung chung `edai_service` (T35) | `/healthz`, `/readyz`, `/metrics`, `/mcp` (stateless JSON) | 21 test, coverage 100%, mutation 98,0% (T40) | [services/common/](../../services/common/) |
+| `feature-mcp` (T36) | `feature_get_user_features`, `feature_get_chunk`; REST `/v1/users/{id}/features`, `/v1/chunks/{id}` | 46 test (24 ca EP/BVA), coverage 100%, mutation 97,4%; chạy thật trên Feast: 200/404/422 đúng, Postgres treo → `stale: true` sau 0,51 s, hồi phục ngay | Mục 2 |
+| `rag-mcp` (T37) | `rag_search_chunks(query, top_k)` | 27 test (13 ca EP/BVA, 2 property Hypothesis), coverage 100%, mutation 98,8%; 50 câu golden qua MCP thật: recall@5 = recall@1 = 1,0, p50 51 ms, p95 60 ms | [evidence/rag_mcp_golden_v1.json](evidence/rag_mcp_golden_v1.json) |
+| `ml-mcp` (T38) | `ml_predict_purchase(customer_id)` | 58 test (37 ca EP/BVA, property Hypothesis + CrossHair), coverage 100%, mutation 83,5%; chạy thật trên Feast với predictor giả theo giao thức KServe V1: input gửi đi trùng giá trị đọc thẳng Feast, model treo/mất → `model_unavailable` sau 1,0 s; trên cluster gọi KServe thật: `model_version "6"` (T39) | [evidence/ml_mcp_live_v1.txt](evidence/ml_mcp_live_v1.txt), [evidence/mcp_helm_rollout_v1.txt](evidence/mcp_helm_rollout_v1.txt) |
 
-Helm chart, NetworkPolicy, rolling update (R18 tầng Kubernetes) thuộc T39; MCP gateway thuộc T43.
-Tiêu chí "dự đoán qua ml-mcp bằng gọi thẳng KServe" của T38 chỉ kiểm được khi có model thật (T24–T26).
+Helm chart, NetworkPolicy, rolling update (R18 tầng Kubernetes): mục 6 (T39). Mutation test (R30): mục 7 (T40). MCP
+gateway thuộc T43.
 
 ## 1. Khung chung
 
@@ -114,3 +114,100 @@ docker run --rm --network edai-synthetic_default --env-file .env -v "$PWD/servic
 
 Biến môi trường của Feast: `FEAST_PG_HOST`, `FEAST_PG_USER`, `FEAST_PG_PASSWORD`, `FEAST_PG_SSLMODE`, `FEAST_S3_ENDPOINT`
 (trên cluster lấy từ Vault qua ExternalSecret, không ghi trong image).
+
+## 6. T39: deploy lên Kubernetes bằng Helm, rolling update, tự rollback (R18)
+
+```bash
+bash infra/local/cluster.sh mcp                      # role feast_reader + Vault, build 3 image, helm upgrade --atomic
+bash infra/local/cluster.sh mcp --set replicas=1     # tham số thêm đi thẳng vào mọi `helm upgrade`
+```
+
+Một chart [helm/mcp-server](../../helm/mcp-server/) cho cả 3 service, mỗi service là một release trong namespace `mcp`
+với file values riêng ([values/](../../helm/mcp-server/values/)). Kế hoạch ban đầu ghi 3 chart, nhưng 3 chart đó sẽ
+giống nhau gần như từng dòng. Các phần trong chart:
+
+| Phần | Làm gì |
+|---|---|
+| Deployment | `RollingUpdate` `maxSurge: 1`, `maxUnavailable: 0`, `minReadySeconds: 5`: pod mới phải Ready rồi pod cũ mới bị gỡ. `preStop` chờ 5 s để Service gỡ endpoint trước khi pod nhận SIGTERM. Probe: `startupProbe` và `readinessProbe` ở `/readyz`, `livenessProbe` ở `/healthz` |
+| Tự rollback ("auto fallback") | `helm upgrade --atomic --wait`: pod mới không Ready trong thời hạn thì Helm quay về revision trước. Vì `maxUnavailable: 0`, pod cũ phục vụ suốt quá trình đó |
+| PodDisruptionBudget | `maxUnavailable: 1`: drain node không gỡ hết replica cùng lúc |
+| NetworkPolicy | Chỉ `agentgateway-system` (T43), `ingress` (REST của feature-mcp, T42) và `monitoring` vào được cổng 8080; agent không gọi thẳng |
+| ExternalSecret | `<release>-feast` từ Vault `edai/feast-reader`: role Postgres `feast_reader` chỉ có quyền SELECT trên database `feast` |
+| PodMonitor | Prometheus lấy `/metrics` (metric tool call của `edai_service`) |
+
+Tag image do `cluster.sh mcp` gắn theo nội dung image (`sha-<12 ký tự đầu của image ID>`): build lại mà image đổi thì
+có tag mới và một lần rolling update; image không đổi thì `helm upgrade` không làm gì với pod.
+
+Ba lỗi lộ ra khi deploy thật và cách sửa:
+
+| Lỗi | Nguyên nhân | Sửa |
+|---|---|---|
+| Pod `CreateContainerConfigError` | Image khai báo `USER feast` bằng tên, nên kubelet không xác minh được `runAsNonRoot` | Chart đặt `runAsUser`/`runAsGroup: 10001` (uid của `feast`). `--atomic` đã tự gỡ bản cài lỗi |
+| Sau hơn 60 s không có request, lời gọi đầu mất 0,3–0,8 s và trả 503 nếu customer chưa có trong cache | Registry Feast mặc định `cache_mode: sync`: request đầu sau TTL 60 s tự refresh registry (0,2–0,4 s sau quãng nghỉ, khi ấm thì 10 ms), cộng với lần đọc online đầu tiên vượt timeout 0,5 s | `cache_mode: thread` trong [feature_store.yaml](../../feature_repo/feature_store.yaml): registry refresh ở thread nền |
+| Rolling update: pod mới trả 503 ở request đầu (2/6 988 lời gọi) | Lần đọc đầu trên kết nối mới mất khoảng 0,4 s, và pod mới chưa có cache last-known-good | `feature-mcp` và `ml-mcp` đọc thử một lần trong lifespan trước khi Ready (best effort, tối đa 10 s, lỗi thì bỏ qua) |
+
+Giới hạn của `cache_mode: thread`: nếu một lần refresh nền lỗi (Postgres sập), timer của Feast dừng hẳn. Registry khi đó giữ
+bản cuối cùng (đọc feature vẫn chạy), nhưng thay đổi từ `feast apply` chỉ có hiệu lực sau khi pod restart.
+
+**Kết quả nghiệm thu** ([evidence/mcp_helm_rollout_v1.txt](evidence/mcp_helm_rollout_v1.txt)). Probe
+[loadtest/rollout_probe.py](../../loadtest/rollout_probe.py) chạy trong namespace `monitoring`, mỗi vòng gọi REST của
+feature-mcp, `rag_search_chunks` và `ml_predict_purchase`:
+
+| Tiêu chí R18 | Kết quả |
+|---|---|
+| 3 MCP server deploy bằng Helm | 3 release `deployed` trong namespace `mcp`; ExternalSecret đã sync; Prometheus scrape cả 4 pod (`up = 1`) |
+| Rolling update không gián đoạn | Đổi cấu hình feature-mcp (2 replica) trong lúc probe chạy 120 s. Lượt 3: 3 777 lời gọi, feature-mcp 0 lỗi, 1 timeout ở ml-mcp (không bị roll). Lượt 4: 3 885 lời gọi, 0 lỗi, p95 36,9 ms. Đối chứng không rollout: 3 915 lời gọi, 0 lỗi |
+| Tự rollback | `--set image.tag=sha-doesnotexist --atomic --timeout 90s`: Helm báo `has been rolled back due to atomic being set`; history có revision 10 `failed` và 11 `Rollback to 9`. 2 pod cũ phục vụ suốt quá trình: 4 887 lời gọi, 0 lỗi |
+| Cô lập mạng | Từ `monitoring` → 200; từ `kubeflow`, `default` → bị chặn |
+| Quyền Feast tối thiểu | `feast_reader`: SELECT được; CREATE TABLE và DELETE bị từ chối |
+| ml-mcp → KServe (tiêu chí còn lại của T38) | `ml_predict_purchase(7)` → `probability 0,4995`, `model_version "6"` |
+
+**Chưa làm hoặc để task sau:**
+- Local chạy rag-mcp và ml-mcp 1 replica (`--set replicas=1`), feature-mcp 2 replica: RAM của VM không đủ cho 2 replica
+  mỗi service. Khi test, VM swap ~11 600 trang/s và gây timeout cho cả service không bị roll. Phải tạm scale KFP về 0 mới đo
+  được. Timeout lẻ của ml-mcp lúc rollout (1/1 259 lời gọi ở lượt 3) nhiều khả năng do mọi thứ chạy trên một node local; chưa
+  chứng minh được trên cụm nhiều node.
+- Network policy controller của k3s chặn nhầm pod mới trong vài giây đầu (xem evidence). Đáng lưu ý khi agentgateway (T43)
+  scale out.
+- MCP gateway (T43) sẽ là bên gọi duy nhất được phép, ngoài `ingress` và `monitoring`.
+
+## 7. T40: mutation test trên code đã đổi (R30)
+
+```bash
+bash scripts/mutation_changed.sh main 80     # BASE mặc định origin/main; điểm <= MIN ở project nào thì exit 1
+```
+
+[scripts/mutation_changed.sh](../../scripts/mutation_changed.sh) lấy các module nguồn (không tính test) khác với
+`git merge-base BASE HEAD`, rồi chạy mutmut 3.10.0 chỉ cho các module đó trong image của từng service. Image cần có Linux
+vì mutmut không chạy trên Windows. Điểm = killed / mutant đã kiểm. Cấu hình nằm ở `[tool.mutmut]` trong
+`pyproject.toml` của mỗi project, với các lựa chọn sau:
+- **Đột biến cả package** (`source_paths = ["app/"]`), lọc module bằng glob tên mutant: nếu chỉ đột biến `app/main.py`
+  thì `mutants/app` thiếu `__init__.py`, và Python import bản `app` đã cài trong image thay cho bản đột biến.
+- **`addopts` bỏ coverage**: mutmut chỉ chạy các test phủ từng mutant, nên ngưỡng coverage 90% của cả bộ test sẽ làm
+  hỏng lượt chạy đó.
+
+| Project | Lần 1 (test T35–T38) | Sau khi thêm test |
+|---|---|---|
+| common (`edai_service`) | 63,0% (160 / 94) | 98,0% (249 / 5) |
+| feature-mcp | 79,8% (91 / 23) | 97,4% (111 / 3) |
+| rag-mcp | 98,8% (79 / 1) | 98,8% |
+| ml-mcp | 83,5% (71 / 14) | 83,5% |
+
+**Vì sao common thấp.** mutmut fork mỗi lượt chạy mutant từ process đã chạy test sạch. Tracer provider OTel, httpx
+instrumentation, root logger và REGISTRY Prometheus đã được cài sẵn ở đó, nên mutant bỏ qua bước cài đặt vẫn qua test
+nhờ state còn sót lại. [test_wiring.py](../../services/common/tests/test_wiring.py) reset state trước mỗi test rồi kiểm
+cái mỗi hàm tự cài đặt:
+- log JSON ra stdout, đúng field và múi giờ UTC;
+- resource và endpoint OTLP của tracer;
+- `/healthz` không sinh span;
+- MCP stateless trả JSON khi không có session;
+- tool nhận đúng request context;
+- lỗi trễ của `wait_or_abandon` không bị báo "never retrieved".
+
+feature-mcp có thêm assert cho log cảnh báo khi fallback, nội dung `detail` của 503/404 và fallback của
+`feature_get_chunk`. 8 mutant còn sống của common và feature-mcp đều tương đương với code gốc, chẳng hạn
+`include_in_schema=None` mà FastAPI coi như `False`; danh sách và lý do ở
+[evidence/mutation_v1.txt](evidence/mutation_v1.txt).
+
+**Chưa làm:** chạy script trong Jenkins cho PR (T44–T47, stage 4 của docs/plan/09). Chưa phân tích từng mutant còn sống
+của ml-mcp và rag-mcp, vì cả hai đã trên ngưỡng.

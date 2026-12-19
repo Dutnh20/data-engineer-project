@@ -1,0 +1,71 @@
+{{- if not .Values.image.repository }}{{ fail "image.repository is required (values/<release>.yaml)" }}{{ end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicas }}
+  # Không mất request khi cập nhật: pod mới phải Ready thì pod cũ mới bị gỡ. Pod mới không Ready (image hỏng,
+  # thiếu feature view) thì rollout dừng, pod cũ vẫn phục vụ, và helm --atomic quay về bản trước.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  minReadySeconds: 5
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+    spec:
+      nodeSelector:
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
+      tolerations:
+        {{- toYaml .Values.tolerations | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001 # user feast of the service images; a named USER cannot be verified as non-root
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: {{ .Release.Name }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - {name: EDAI_SERVICE_NAME, value: {{ .Release.Name | quote }}}
+            - {name: EDAI_SERVICE_VERSION, value: {{ .Values.image.tag | quote }}}
+            - {name: FEAST_PG_HOST, value: {{ .Values.feast.host | quote }}}
+            - {name: FEAST_PG_SSLMODE, value: {{ .Values.feast.sslmode | quote }}}
+            - name: FEAST_PG_USER
+              valueFrom: {secretKeyRef: {name: {{ .Release.Name }}-feast, key: pg-user}}
+            - name: FEAST_PG_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Release.Name }}-feast, key: pg-password}}
+            {{- range $name, $value := .Values.env }}
+            - {name: {{ $name }}, value: {{ $value | quote }}}
+            {{- end }}
+          startupProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 2
+            failureThreshold: {{ div .Values.startupSeconds 2 }}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          # Endpoint của Service gỡ pod chậm hơn SIGTERM một nhịp: chờ để request đang tới không rơi vào pod đã tắt.
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}

@@ -10,7 +10,7 @@ null means missing and becomes NaN in the predictor.
 import asyncio
 import logging
 import math
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -111,6 +111,9 @@ def build(settings: Settings | None = None, store: Any = None) -> FastAPI:
         state["service"] = await asyncio.to_thread(state["store"].get_feature_service, MODEL_SERVICE)
         state["names"] = [f.name for p in state["service"].feature_view_projections for f in p.features]
         await state["store"].initialize()
+        with suppress(Exception):  # warm the connections before Ready (as feature-mcp); real reads handle outages
+            await wait_or_abandon(state["store"].get_online_features_async(
+                features=state["service"], entity_rows=[{"customer_id": 1}]), 10)
         try:
             async with httpx.AsyncClient(base_url=settings.kserve_url) as client:
                 state["client"] = client

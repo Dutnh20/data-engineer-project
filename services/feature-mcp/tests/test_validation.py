@@ -48,6 +48,7 @@ async def test_chunk_id(app, chunk_id, status):
 ])
 async def test_mcp_rejects_invalid_arguments(app, store, tool, args):
     async with mcp_session(app) as session:
+        store.get_online_features_async.reset_mock()  # forget the start-up warm-up read
         result = await session.call_tool(tool, args)
     assert result.is_error
     store.get_online_features_async.assert_not_called()

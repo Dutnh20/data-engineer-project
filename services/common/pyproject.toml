@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest==9.2.0", "pytest-cov==7.1.0", "pytest-asyncio==1.5.0", "respx==0.23.1"]
+test = ["pytest==9.2.0", "pytest-cov==7.1.0", "pytest-asyncio==1.5.0", "respx==0.23.1", "mutmut==3.10.0"]
 
 [tool.setuptools.packages.find]
 include = ["edai_service*"]
@@ -33,3 +33,11 @@ include = ["edai_service*"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+
+# Mutation test (T40, R30): scripts/mutation_changed.sh chọn module đã đổi. Đột biến cả package để bản trong mutants/
+# có __init__.py, nếu không package đã cài trong image sẽ được import thay. addopts bỏ coverage: mutmut chỉ chạy các test
+# phủ từng mutant, ngưỡng coverage của cả bộ test sẽ làm hỏng lượt chạy đó.
+[tool.mutmut]
+source_paths = ["edai_service/"]
+pytest_add_cli_args_test_selection = ["tests/"]
+pytest_add_cli_args = ["-o", "addopts=", "-p", "no:cacheprovider"]

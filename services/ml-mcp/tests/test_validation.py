@@ -24,6 +24,7 @@ INT64_MAX = 2**63 - 1
 ])
 async def test_customer_id(app, store, args, valid):
     async with mcp_session(app) as session:
+        store.get_online_features_async.reset_mock()  # forget the start-up warm-up read
         result = await session.call_tool("ml_predict_purchase", args)
     assert store.get_online_features_async.called == valid  # invalid input never reaches the feature store
     assert result.is_error != (args == {"customer_id": 7})  # 1 and INT64_MAX are valid but unknown -> not_found

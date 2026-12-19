@@ -1,0 +1,62 @@
+# T39 (R18): 3 MCP server deploy bằng chart helm/mcp-server, rolling update và tự rollback. k3d local, 2026-12-19.
+# Lệnh: bash infra/local/cluster.sh mcp --set replicas=1 (RAM local), sau đó feature-mcp --set replicas=2
+# Probe: loadtest/rollout_probe.py chạy trong pod ở namespace monitoring. Mỗi vòng gọi REST feature-mcp
+# /v1/users/<1..2000>/features, rag_search_chunks và ml_predict_purchase qua MCP. Lỗi = 5xx, tool lỗi, timeout, mất kết nối.
+
+== Deploy lần 1: lỗi, --atomic tự gỡ
+pod feature-mcp CreateContainerConfigError: "container has runAsNonRoot and image has non-numeric user (feast)"
+-> sau 5 phút helm --atomic gỡ release, namespace mcp trống. Sửa: chart đặt runAsUser/runAsGroup 10001 (uid của feast).
+
+== Deploy lần 2 (17 phút 34 giây, gồm build lại image vì đổi feature_store.yaml)
+feature-mcp rev 5, rag-mcp rev 2, ml-mcp rev 2: STATUS deployed
+deployment feature-mcp 2/2, ml-mcp 1/1, rag-mcp 1/1; strategy RollingUpdate maxSurge 1 maxUnavailable 0, minReadySeconds 5
+securityContext {runAsUser 10001, runAsGroup 10001, runAsNonRoot true, seccomp RuntimeDefault}
+PDB maxUnavailable 1 x3; NetworkPolicy x3; PodMonitor x3
+ExternalSecret feature-mcp-feast, rag-mcp-feast, ml-mcp-feast: SecretSynced True (Vault secret/edai/feast-reader)
+
+== Gọi thử từ namespace monitoring
+/readyz 200 cả 3; tools/list: feature_get_user_features, feature_get_chunk | rag_search_chunks | ml_predict_purchase
+REST /v1/users/7/features -> 200 (dữ liệu online feat_v4); /v1/users/0 -> 422; /v1/chunks/ffffffffffffffff -> 404
+rag_search_chunks("chính sách đổi trả trong bao nhiêu ngày", top_k 2) -> returns-electronics, score 0.896
+ml_predict_purchase(7) -> {"probability": 0.4995, "model_version": "6", "features_as_of": "2025-01-04T00:00:00Z"}
+  (ml-mcp -> KServe purchase-propensity, tiêu chí còn lại của T38)
+ml_predict_purchase(1999999) -> tool error "customer 1999999 has no online features"
+
+== Role Postgres feast_reader (SET ROLE trong feast-pg)
+SELECT count(*) FROM edai_customer_orders_90d -> 10000
+CREATE TABLE -> ERROR permission denied for schema public; DELETE -> ERROR permission denied for table
+
+== NetworkPolicy (curl /healthz cổng 80, chờ 8 s sau khi pod khởi động)
+monitoring -> 200 200 200; kubeflow -> 000 (bị chặn) x3; default -> 000 (bị chặn) x3
+Lưu ý: nếu gọi ngay trong giây đầu pod khởi động thì cả monitoring cũng bị REJECT. Network policy controller của k3s
+(kube-router) chưa kịp đưa IP pod mới vào ipset.
+
+== Prometheus
+up{namespace="mcp"} = 1 cho feature-mcp x2, rag-mcp, ml-mcp
+edai_mcp_tool_calls_total{caller="rollout-probe"} có số liệu theo server/tool/status
+
+== Lỗi tìm thấy khi đo: lời gọi đầu sau quãng nghỉ trả 503
+Gọi thẳng IP pod feature-mcp, customer chưa có trong cache, sau 75 s nghỉ:
+  trước khi sửa: [(200, 504 ms), (200, 102), (200, 3)] [(503, 553), (200, 163)] [(503, 798), (503, 503), (200, 87)]
+Đo trong pod: registry.refresh sau 75 s nghỉ 223-366 ms (khi ấm 10 ms); 1-2 lần đọc online đầu 99-191 ms;
+lần đọc đầu sau initialize() 372 ms. Feast mặc định cache_mode sync: request đầu sau TTL 60 s tự refresh registry.
+Sửa: cache_mode thread (feature_store.yaml) và đọc thử một lần trong lifespan của feature-mcp, ml-mcp trước khi Ready.
+  sau khi sửa, cùng phép đo: [(200, 230), (200, 50), (200, 2)] [(200, 157), (200, 56), (200, 3)]
+                             [(200, 69), (200, 42), (200, 3)] [(200, 69), (200, 3), (200, 2)]
+
+== Rolling update feature-mcp (helm upgrade --reuse-values --set-string env.EDAI_LOG_LEVEL=..., --atomic --wait)
+probe 120 s, upgrade bắt đầu ở giây 25
+lần 1 (trước khi sửa, probe cũ chỉ gọi tools/list cho rag/ml): 6988 lời gọi, lỗi {URLError 6, http_503 2}
+lần 2 (đã sửa, VM swap mạnh ~11 600 trang/s): 2970 lời gọi, lỗi {rag timeout 2, ml timeout 1, http_503 1}
+  -> tạm scale 14 Deployment của KFP về 0 (đang rảnh); swap-in còn 228 trang/s
+lần 3: rev 9, upgrade 26 s: 3777 lời gọi, lỗi {ml_predict_purchase "feature store unavailable" 1}, p95 36.8 ms
+  (ml-mcp không bị roll: TimeoutError ở bước đọc online 0.5 s, lúc 17:40:13, 19 s sau khi rollout xong)
+đối chứng không rollout: 3915 lời gọi, 0 lỗi, p95 36.6 ms
+lần 4: rev 12, upgrade 22 s: 3885 lời gọi, 0 lỗi, p95 36.9 ms
+feature-mcp (service được roll) không có lỗi nào ở lần 3 và lần 4.
+
+== Tự rollback: image không tồn tại (helm upgrade --set image.tag=sha-doesnotexist --atomic --wait --timeout 90s)
+Error: UPGRADE FAILED: release feature-mcp failed, and has been rolled back due to atomic being set: context deadline exceeded
+pod mới edai/feature-mcp:sha-doesnotexist không bao giờ Ready; 2 pod cũ Ready suốt quá trình (maxUnavailable 0)
+probe 150 s: 4887 lời gọi, 0 lỗi, p95 37.1 ms
+helm history feature-mcp: 10 failed "Upgrade failed: context deadline exceeded"; 11 deployed "Rollback to 9"

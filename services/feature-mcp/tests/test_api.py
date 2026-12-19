@@ -32,6 +32,7 @@ async def test_unknown_customer_and_chunk_are_404(app):
         for path in ("/v1/users/8/features", "/v1/chunks/ffffffffffffffff"):
             r = await client.get(path)
             assert r.status_code == 404 and r.json()["error"] == "not_found"
+    assert r.json()["detail"] == "chunk ffffffffffffffff does not exist"
 
 
 async def test_chunk(app):
@@ -41,7 +42,7 @@ async def test_chunk(app):
 
 
 @pytest.mark.parametrize("outage", [TimeoutError(), ConnectionError("db down")], ids=["timeout", "error"])
-async def test_outage_serves_last_known_good(app, store, outage):
+async def test_outage_serves_last_known_good(app, store, outage, caplog):
     labels = {"tool": "feature_get_user_features", "error_type": "fallback_used"}
     before = sample("edai_mcp_tool_errors_total", **labels)
     async with running(app) as client:
@@ -51,18 +52,35 @@ async def test_outage_serves_last_known_good(app, store, outage):
 
     assert r.status_code == 200 and r.json() == {"customer_id": 7, **USERS[7], "stale": True}
     assert sample("edai_mcp_tool_errors_total", **labels) == before + 1
+    assert read_failures(caplog) == [("feature_get_user_features", type(outage).__name__, True)]
+
+
+def read_failures(caplog):
+    return [(r.tool, r.error, r.fallback) for r in caplog.records if r.getMessage() == "online store read failed"]
+
+
+async def test_chunk_outage_serves_last_known_good(app, store):
+    labels = {"tool": "feature_get_chunk", "error_type": "fallback_used"}
+    before = sample("edai_mcp_tool_errors_total", **labels)
+    async with running(app) as client:
+        await client.get(f"/v1/chunks/{CHUNK_ID}")
+        store.get_online_features_async.side_effect = ConnectionError("db down")
+        r = await client.get(f"/v1/chunks/{CHUNK_ID}")
+    assert r.json()["stale"] is True
+    assert sample("edai_mcp_tool_errors_total", **labels) == before + 1
 
 
 @pytest.mark.parametrize(("outage", "status", "error"), [
     (TimeoutError(), 503, "upstream_timeout"),
     (ConnectionError("db down"), 502, "upstream_5xx"),
 ])
-async def test_outage_without_cached_value_is_typed(app, store, outage, status, error):
+async def test_outage_without_cached_value_is_typed(app, store, outage, status, error, caplog):
     store.get_online_features_async.side_effect = outage
     async with running(app) as client:
         r = await client.get("/v1/users/7/features")
-    assert r.status_code == status and r.json()["error"] == error
-    assert "db down" not in r.text
+    assert r.status_code == status
+    assert r.json() == {"error": error, "detail": "feature store unavailable, retry later"}  # no "db down"
+    assert read_failures(caplog) == [("feature_get_user_features", type(outage).__name__, False)]
 
 
 async def test_hung_store_answers_within_the_timeout(app, store):
@@ -119,6 +137,18 @@ async def test_mcp_tools(app):
     assert chunk.structured_content["doc_id"] == "policy-returns"
     assert missing.is_error and "customer 8" in missing.content[0].text
     assert sample("edai_mcp_tool_calls_total", **labels) == before + 1
+
+
+async def test_start_up_warms_the_online_store(app, store):
+    async with running(app):
+        assert [c.kwargs for c in store.get_online_features_async.call_args_list] == [
+            {"features": store.get_feature_service.return_value, "entity_rows": [{"customer_id": 1}]}]
+
+
+async def test_start_up_survives_a_failing_warm_up(app, store):
+    store.get_online_features_async.side_effect = ConnectionError("db down")
+    async with running(app) as client:
+        assert (await client.get("/healthz")).status_code == 200
 
 
 async def test_lifecycle_opens_and_closes_the_store(app, store):

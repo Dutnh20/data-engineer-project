@@ -1,0 +1,37 @@
+# Giá trị chung; values/<release>.yaml ghi đè theo service. Tên release = tên service (feature-mcp, rag-mcp, ml-mcp).
+image:
+  repository: ""   # bắt buộc, đặt ở values/<release>.yaml
+  tag: dev         # CI/cluster.sh đặt tag theo nội dung image, để mỗi bản build mới tạo một rolling update
+  pullPolicy: IfNotPresent
+
+replicas: 2
+
+# Thời gian tối đa để pod mới Ready (rag-mcp nạp model embedding ~22 s). Quá hạn thì startupProbe đánh pod hỏng.
+startupSeconds: 60
+
+# Biến EDAI_* của service (services/<svc>/app/main.py, Settings); không chứa secret.
+env: {}
+
+# Feast online store + registry SQL trên Postgres; user chỉ đọc, credential từ Vault qua ExternalSecret.
+feast:
+  host: postgres.data.svc.cluster.local
+  sslmode: disable   # Postgres local không bật TLS; cloud đặt require
+  vaultKey: edai/feast-reader   # pg-user, pg-password
+
+resources:
+  requests: {cpu: 100m, memory: 384Mi}
+  limits: {memory: 1Gi}
+
+# Chỉ gateway (T43), NGINX (REST của feature-mcp, T42) và Prometheus gọi được service; agent không gọi thẳng.
+allowFromNamespaces:
+  - agentgateway-system
+  - ingress
+  - monitoring
+
+nodeSelector:
+  pool: serving
+tolerations:
+  - key: workload
+    operator: Equal
+    value: serving
+    effect: NoSchedule

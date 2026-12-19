@@ -37,6 +37,18 @@ async def test_prediction_from_online_features(app, store, kserve):
     assert sample("edai_mcp_tool_calls_total", **labels) == before + 1
 
 
+async def test_start_up_warms_the_online_store(app, store):
+    async with running(app):
+        assert [c.kwargs for c in store.get_online_features_async.call_args_list] == [
+            {"features": store.get_feature_service.return_value, "entity_rows": [{"customer_id": 1}]}]
+
+
+async def test_start_up_survives_a_failing_warm_up(app, store):
+    store.get_online_features_async.side_effect = ConnectionError("db down")
+    async with running(app) as client:
+        assert (await client.get("/healthz")).status_code == 200
+
+
 async def test_missing_and_nan_features_are_sent_as_null(app, kserve):
     async with mcp_session(app) as session:
         result = await session.call_tool(TOOL, {"customer_id": 9})

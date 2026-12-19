@@ -6,7 +6,7 @@ Run: uvicorn --factory app.main:build. Both contracts share one core, so REST an
 import asyncio
 import logging
 from collections import OrderedDict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Annotated, Any
 
 from fastapi import FastAPI, Path, Request
@@ -129,6 +129,11 @@ def build(settings: Settings | None = None, store: Any = None) -> FastAPI:
         # An unreachable registry or a missing feature service fails start-up, so helm --atomic rolls back.
         reader.user_service = await asyncio.to_thread(reader.store.get_feature_service, USER_SERVICE)
         await reader.store.initialize()
+        # One read before the pod turns Ready: the first read on new connections takes ~0.4 s, close to the 0.5 s
+        # timeout, and a new pod has no cache to fall back on. Best effort: real reads handle an outage.
+        with suppress(Exception):
+            await wait_or_abandon(reader.store.get_online_features_async(
+                features=reader.user_service, entity_rows=[{"customer_id": 1}]), 10)
         try:
             yield
         finally:

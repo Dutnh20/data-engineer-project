@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|kagent|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|kagent|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -181,6 +181,39 @@ EOF
     kubectl --context k3d-edai -n kserve-models rollout status deploy/purchase-propensity-predictor --timeout=5m
     echo "purchase-propensity: model version $version (alias $alias) served"
     ;;
+  mcp)
+    # T39: the 3 MCP servers as releases of helm/mcp-server in namespace mcp, extra args go to every `helm upgrade`
+    # (e.g. --set replicas=1). They read Feast as Postgres role feast_reader (SELECT only); its password is generated
+    # once, kept in Vault secret/edai/feast-reader and never printed. Hex, because the SQL registry URL embeds it.
+    docker build -q -t edai/local-tools:dev tools >/dev/null
+    link_data
+    if vault_root 'vault kv get secret/edai/feast-reader >/dev/null 2>&1' </dev/null; then
+      pg_pw=$(vault_root 'vault kv get -field=pg-password secret/edai/feast-reader' </dev/null | tr -d '\r')
+    else
+      pg_pw=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+      printf '{"pg-user":"feast_reader","pg-password":"%s"}' "$pg_pw" |
+        vault_root 'vault kv put secret/edai/feast-reader - >/dev/null'
+    fi
+    docker exec -i edai-synthetic-feast-pg-1 psql -q -U feast -d feast -v ON_ERROR_STOP=1 >/dev/null <<EOF
+SELECT 'CREATE ROLE feast_reader LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'feast_reader')\gexec
+ALTER ROLE feast_reader PASSWORD '$pg_pw';
+GRANT CONNECT ON DATABASE feast TO feast_reader;
+GRANT USAGE ON SCHEMA public TO feast_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO feast_reader;
+ALTER DEFAULT PRIVILEGES FOR ROLE feast IN SCHEMA public GRANT SELECT ON TABLES TO feast_reader;
+EOF
+    kubectl --context k3d-edai apply -f ../k8s/base/namespaces.yaml >/dev/null
+    docker build -q -t edai/feature-repo:dev ../../feature_repo >/dev/null
+    docker build -q -t edai/rag-tasks:dev -f ../../pipelines/rag/Dockerfile ../../pipelines >/dev/null
+    for svc in feature-mcp rag-mcp ml-mcp; do
+      docker build -q -t "edai/$svc:dev" -f "../../services/$svc/Dockerfile" ../../services >/dev/null
+      tag=sha-$(docker image inspect -f '{{.Id}}' "edai/$svc:dev" | cut -c8-19) # changes only when the image does
+      docker tag "edai/$svc:dev" "edai/$svc:$tag"
+      k3d image import "edai/$svc:$tag" -c edai >/dev/null
+      tools helm upgrade --install "$svc" helm/mcp-server -n mcp -f "helm/mcp-server/values/$svc.yaml" \
+        --set image.tag="$tag" --atomic --wait --timeout 5m "${@:2}"
+    done
+    ;;
   kagent)
     # kagent 1.x + Agent Substrate as Helm releases, bundled Postgres, WorkerPool kagent-default on gVisor.
     # shortcut: default ModelConfig uses the host's Ollama (it ignores the key) until the LLM gateway exists.
@@ -196,7 +229,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|ml|train|serve|kagent|down" >&2
+    echo "usage: $0 up|base|link|ml|train|serve|mcp|kagent|down" >&2
     exit 2
     ;;
 esac

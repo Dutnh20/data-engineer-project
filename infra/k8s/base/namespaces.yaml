@@ -16,6 +16,7 @@ items:
   - {apiVersion: v1, kind: Namespace, metadata: {name: feature-store}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: ml}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: kubeflow}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: mcp}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: kserve}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: kserve-models}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: llm}}
