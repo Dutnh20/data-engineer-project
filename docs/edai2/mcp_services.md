@@ -1,4 +1,4 @@
-# MCP server (T35–T40, T43; R16–R18, R22, R23, R28–R31)
+# MCP server (T35–T43; R16–R18, R22, R23, R28–R32)
 
 ## Tóm tắt kết quả
 
@@ -10,7 +10,7 @@
 | `ml-mcp` (T38) | `ml_predict_purchase(customer_id)` | 58 test (37 ca EP/BVA, property Hypothesis + CrossHair), coverage 100%, mutation 83,5%; chạy thật trên Feast với predictor giả theo giao thức KServe V1: input gửi đi trùng giá trị đọc thẳng Feast, model treo/mất → `model_unavailable` sau 1,0 s; trên cluster gọi KServe thật: `model_version "6"` (T39) | [evidence/ml_mcp_live_v1.txt](evidence/ml_mcp_live_v1.txt), [evidence/mcp_helm_rollout_v1.txt](evidence/mcp_helm_rollout_v1.txt) |
 
 Helm chart, NetworkPolicy, rolling update (R18 tầng Kubernetes): mục 6 (T39). Mutation test (R30): mục 7 (T40). MCP
-gateway (R23): mục 8 (T43).
+gateway (R23): mục 8 (T43). Load test Web API với SLA (R32): mục 9 (T41).
 
 ## 1. Khung chung
 
@@ -259,3 +259,39 @@ không phải tầng HTTP. Tool bị cấm không xuất hiện trong `tools/lis
 - Key là bí mật dùng chung, chưa phải JWT có hạn dùng. Muốn đổi key thì xoá `secret/edai/mcp-agent-keys` rồi chạy lại
   `cluster.sh mcp`. Agent ở T45 đọc key từ Secret `mcp-agent-keys`.
 - Chưa có TLS giữa agent và gateway: traffic chỉ đi trong cluster. Ingress HTTPS thuộc T42.
+
+## 9. T41: load test Web API, báo cáo HTML theo SLA (R32)
+
+Chạy từ máy dev qua route công khai `https://api.edai.localhost` (NGINX, TLS, API key, T42). Đây là "local testing"
+theo rubric. Locust bị Windows Application Control chặn file `locust.exe`, nên gọi bằng `python -m locust`:
+
+```bash
+pip install -r loadtest/requirements.txt          # locust==2.48.0
+EDAI_API_KEY=<Vault secret/edai/web-api-keys, web-client> python -m locust -f loadtest/locustfile.py --headless \
+  -u 50 -r 5 -t 3m --host https://api.edai.localhost --html docs/edai2/evidence/locust_sla.html
+```
+
+[loadtest/locustfile.py](../../loadtest/locustfile.py):
+- Mỗi user nghỉ 0,5–1,5 s giữa hai request.
+- Tỉ lệ request: 3 `/v1/users/{id}/features` (id ngẫu nhiên 1–2 000, đều có feature online) cho mỗi 1 `/v1/chunks/{id}`
+  (444 chunk của corpus v1, danh sách ở [loadtest/chunk_ids.txt](../../loadtest/chunk_ids.txt)).
+- SLA: p95 ≤ 300 ms và tỉ lệ lỗi ≤ 1%. Locust in kết quả SLA khi kết thúc và trả exit code 1 nếu trượt.
+
+**Kết quả** (feature-mcp 2 replica, KFP đã scale về 0 theo giới hạn RAM local; báo cáo:
+[evidence/locust_sla.html](evidence/locust_sla.html)):
+
+| Endpoint | Request | Lỗi | Trung vị | p95 | p99 | Max | req/s |
+|---|---|---|---|---|---|---|---|
+| `/v1/users/{id}/features` | 6 629 | 0 | 4 ms | 6 ms | 9 ms | 28 ms | 36,9 |
+| `/v1/chunks/{id}` | 2 105 | 0 | 4 ms | 6 ms | 10 ms | 39 ms | 11,7 |
+| Tổng | 8 734 | 0 (0,00%) | 4 ms | 6 ms | 9 ms | 39 ms | 48,6 |
+
+SLA đạt (`SLA p95 6 ms (target <= 300), failures 0.00% (target <= 1%) ... MET`). Smoke test 5 user trong 15 s
+trước đó: p95 25 ms, do kết nối và cache còn nguội.
+
+**Giới hạn:**
+- 48,6 req/s là tải do 50 user có thời gian nghỉ tạo ra, chưa phải công suất tối đa của service. Chưa chạy bài stress
+  không nghỉ để tìm điểm gãy.
+- Tất cả chạy trên một máy: Locust, NGINX, feature-mcp và Postgres dùng chung CPU. Con số trên cloud sẽ khác.
+- Lượt chạy trong lúc rolling update (R18) đã đo bằng `loadtest/rollout_probe.py` ở T39 (mục 6), không lặp lại bằng
+  Locust.
