@@ -1,0 +1,33 @@
+# T44 (R20): sandbox của agent (kagent 1.0.1 + Agent Substrate 1.0.0, gVisor) chỉ ra được origin EgressPolicy cấp.
+# k3d local, 2026-12-21. Lệnh: bash infra/local/cluster.sh sandbox-check (loadtest/sandbox_egress_check.sh)
+# Manifest: infra/k8s/agents/sandbox-egress-probe.yaml. EgressPolicy r20-probe-allow chỉ cấp https://pypi.org;
+# SandboxTemplate r20-egress-probe chạy image curl 8.17.0 (ghim digest) trên WorkerPool kagent-default (gvisor-default).
+
+egresspolicy.api.kagent.dev/r20-probe-allow unchanged
+sandboxtemplate.api.kagent.dev/r20-egress-probe unchanged
+sandboxtemplate.api.kagent.dev/r20-egress-probe condition met
+PASS granted origin https://pypi.org answers
+PASS host outside the allow-list does not resolve
+PASS in-cluster service does not resolve
+PASS plain HTTP to a public IP is denied by the egress proxy
+PASS Kubernetes API ClusterIP is denied
+PASS TLS to a public IP is cut at the handshake
+PASS cloud metadata address is unreachable
+PASS sandbox kernel is gVisor
+exit 0
+
+== Chi tiết từ lượt chạy tay trước khi viết script
+curl -I https://pypi.org/simple/requests/          -> http 200
+curl https://files.pythonhosted.org/                -> curl: (6) Could not resolve host
+curl http://feature-mcp.mcp.svc.cluster.local/...   -> curl: (6) Could not resolve host
+curl http://<ClusterIP API server>:443/             -> HTTP 403, body "actor egress policy denied" (API server thật sẽ trả 400)
+curl http://<IP công khai>/                         -> HTTP 403, body "actor egress policy denied"
+curl -k https://1.1.1.1/                            -> curl: (35) TLS connect error ... unexpected eof
+curl http://169.254.169.254/                        -> curl: (7) Failed to connect ... after 1 ms
+id                                                  -> uid=100(curl_user), không phải root
+
+== Sửa để chạy được
+SandboxTemplate báo PreparationFailed: "sandbox workload and guest images must be pinned by sha256 digest".
+Workload đã ghim digest; nguyên nhân là config.sandboxes.guestImage của chart kagent 1.0.1 mặc định rỗng.
+Đặt ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:16e84a22...cf03 (tag 1.0.1) bằng helm upgrade --reuse-values
+(thêm vào cluster.sh kagent). Sau đó template Ready=True "Sandbox runtime is prepared".

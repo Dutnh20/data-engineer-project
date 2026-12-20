@@ -61,7 +61,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T41 | Locust | VERIFIED | T42 | `loadtest/locustfile.py` | [locust_sla.html](edai2/evidence/locust_sla.html) | — | — |
 | T42 | Web API HTTPS | VERIFIED (local) | T08, T39 | `cluster.sh routes` | [ingress_https_v1.txt](edai2/evidence/ingress_https_v1.txt) | — | — |
 | T43 | MCP gateway | VERIFIED | T39 | `infra/k8s/mcp/gateway.yaml` | [mcp_gateway_v1.txt](edai2/evidence/mcp_gateway_v1.txt) | — | — |
-| T44 | kagent 1.x + Substrate | IMPLEMENTED | T07 | `cluster.sh kagent` (commit 306b434) | Đã cài, WorkerPool chạy trong gVisor | Chưa kiểm tiêu chí R20: egress ngoài allow-list phải bị chặn | Kiểm khi làm T45 |
+| T44 | kagent 1.x + Substrate | VERIFIED (local) | T07 | `cluster.sh kagent` (thêm guest image), `cluster.sh sandbox-check` | [sandbox_egress_v1.txt](edai2/evidence/sandbox_egress_v1.txt), [agent_platform.md](edai2/agent_platform.md): 8/8 kiểm tra egress R20 PASS | — | — |
 | T45 | Agent 1 (Data/RAG) | NOT_STARTED | T43, T44, T34 | — | — | — | — |
 | T46 | Agent 2 (ML + RAG) | NOT_STARTED | T45 | — | — | — | — |
 | T47 | Coordinator + A2A gateway | NOT_STARTED | T45, T46 | — | — | — | — |

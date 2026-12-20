@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|sandbox-check|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -251,19 +251,28 @@ EOF
   kagent)
     # kagent 1.x + Agent Substrate as Helm releases, bundled Postgres, WorkerPool kagent-default on gVisor.
     # shortcut: default ModelConfig uses the host's Ollama (it ignores the key) until the LLM gateway exists.
+    # Standalone sandboxes (SandboxTemplate, used by the R20 egress check) need a digest-pinned guest image; the chart
+    # default is empty, so sandbox preparation fails with "guest images must be pinned by sha256 digest".
+    guest=ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:16e84a2285119ce02cc6ba45ea7f68181eb1527335de85477614fb9a6b5ecf03
     docker build -t edai/local-tools:dev tools
     k3d kubeconfig get edai | sed 's#server: https://.*#server: https://k3d-edai-serverlb:6443#' |
-      docker run --rm -i --network k3d-edai -e OLLAMA_API_KEY=unused-placeholder edai/local-tools:dev \
-        sh -c 'mkdir -p /root/.kube && cat > /root/.kube/config && cd /tmp && kagent install --provider Ollama'
+      docker run --rm -i --network k3d-edai -e OLLAMA_API_KEY=unused-placeholder -e GUEST=$guest edai/local-tools:dev \
+        sh -c 'mkdir -p /root/.kube && cat > /root/.kube/config && cd /tmp && kagent install --provider Ollama &&
+          helm upgrade kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent --version 1.0.1 -n kagent --reuse-values \
+            --wait --set config.sandboxes.guestImage=$GUEST'
     # 8k context keeps qwen3:4b fully in the 8 GB VRAM; the 64k default spills to CPU (~4x slower).
     kubectl --context k3d-edai -n kagent patch modelconfig default-model-config --type merge \
       -p '{"spec":{"model":"qwen3:4b","ollama":{"options":{"num_ctx":"8192"}}}}'
+    ;;
+  sandbox-check)
+    # R20 (T44): egress from a Substrate sandbox is limited to its EgressPolicy origins.
+    tools bash loadtest/sandbox_egress_check.sh
     ;;
   down)
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|down" >&2
+    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|sandbox-check|down" >&2
     exit 2
     ;;
 esac
