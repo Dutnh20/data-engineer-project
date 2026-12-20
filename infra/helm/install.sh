@@ -41,6 +41,11 @@ up() { # release, chart, version, namespace, rest
 # Chỉ thay các biến liệt kê; $ khác trong manifest (biến NGINX, script bash trong Job) giữ nguyên.
 subst() { envsubst '${EDAI_DOMAIN} ${ACME_EMAIL} ${CLUSTER_ISSUER} ${VAULT_SERVER}' < "$1"; }
 local_or() { if [[ $target == local ]]; then echo "infra/local/k8s/$1"; else echo "infra/k8s/base/$1"; fi; }
+# Dashboard Grafana dạng ConfigMap có nhãn grafana_dashboard=1 (sidecar của Grafana tự nạp). Tham số: tên, file JSON.
+dashboard() {
+  kubectl -n monitoring create configmap "$1" --from-file="$2" --dry-run=client -o yaml |
+    kubectl label --local -f - grafana_dashboard=1 -o yaml | kubectl apply -f -
+}
 
 if [[ $stage == base || $stage == all ]]; then
   # 1. Namespace, StorageClass, CRD dùng chung. CRD Prometheus cài trước vì ESO, cert-manager, agentgateway tạo ServiceMonitor.
@@ -72,6 +77,7 @@ if [[ $stage == base || $stage == all ]]; then
     -f $values/kube-prometheus-stack.yaml --skip-crds
   up prometheus-pushgateway oci://ghcr.io/prometheus-community/charts/prometheus-pushgateway 3.11.2 monitoring \
     -f $values/prometheus-pushgateway.yaml
+  dashboard edai-compute-dashboard infra/k8s/monitoring/edai-compute-dashboard.json # R47 (T59)
 
   # 4. Ingress. Cloud: IP tĩnh từ Terraform; local: servicelb của k3s cấp IP của node.
   up nginx-ingress oci://ghcr.io/nginx/charts/nginx-ingress 2.9.2 ingress -f $values/nginx-ingress.yaml \
@@ -109,6 +115,7 @@ agentgateway() { # controller shared by the MCP gateway (mcp) and the LLM gatewa
 if [[ $stage == mcp || $stage == all ]]; then
   agentgateway
   kubectl apply -f infra/k8s/mcp/gateway.yaml
+  dashboard edai-web-api-dashboard infra/k8s/monitoring/edai-web-api-dashboard.json # R46 (T58)
 fi
 
 if [[ $stage == llm || $stage == all ]]; then

@@ -4,16 +4,15 @@ Nguồn: [docs/plan/13-implementation-roadmap.md](plan/13-implementation-roadmap
 Trạng thái: NOT_STARTED, IN_PROGRESS, WAITING_FOR_USER, BLOCKED, IMPLEMENTED, TESTING, VERIFIED, FAILED.
 Cập nhật lần cuối: 2026-12-21.
 
-## Trạng thái máy và cluster khi dừng (để phiên sau tiếp tục)
+## Trạng thái máy và cluster (để phiên sau tiếp tục)
 
-- Docker Desktop đang tắt; các container k3d (`k3d-edai-*`) đã `docker stop`, Compose `edai-synthetic` dừng.
-- Ổ C: đã có lại 27 GB trống: dọn 43 GB build cache rồi compact `docker_data.vhdx` (127,6 → 101 GB).
-  Vẫn chưa đủ cho vLLM (cần thêm ~35 GB), xem T27.
-- Trong cluster: KFP 0 replica, 3 MCP server 0 replica (bật lại bằng `cluster.sh mcp --set replicas=1`).
-  Release `llm-d-router` (ns `llm`) đã `deployed`. Release `llm-server` bị ngắt giữa lúc cài, có thể đang
-  `pending-install`; trước khi cài lại phải `helm -n llm uninstall llm-server`.
+- Disk dữ liệu Docker đã chuyển sang `D:\wsl\DockerDesktopWSL\disk\docker_data.vhdx` (C: còn ~128 GB trống). D: còn
+  ~4,6 GB trống, nhưng vhdx tái dùng được ~18 GB đã giải phóng bên trong. Image vLLM v0.34.0 đã nằm trong node k3d.
+- Trong cluster: KFP 0 replica (RAM). 3 MCP server mỗi cái 1 replica. Release `llm-d-router` (ns `llm`) `deployed`;
+  không có release `llm-server` (đã gỡ, chờ driver, xem T27).
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
-  `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`.
+  `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`
+  → xoá pod MCP đang CrashLoop.
 
 ## Bảng task
 
@@ -45,7 +44,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T24 | Pipeline huấn luyện | VERIFIED | T23 | `ml/pipelines/` | [kfp_training_v1.txt](edai2/evidence/kfp_training_v1.txt) | — | — |
 | T25 | Promotion | VERIFIED | T24 | `ml/promotion.py` | [mlflow_promotion_v1.txt](edai2/evidence/mlflow_promotion_v1.txt) | — | — |
 | T26 | KServe | VERIFIED | T25 | `cluster.sh serve` | [kserve_serving_v1.txt](edai2/evidence/kserve_serving_v1.txt) | — | — |
-| T27 | llm-d router + vLLM (Qwen3-4B FP8) | WAITING_FOR_USER | T03 | `infra/helm/values/llm-d-router.yaml`, `infra/local/values/llm-*.yaml`, `helm/llm-server` (nodeSelector theo values, model FP8, vLLM v0.34.0), `install.sh llm-serve`, `cluster.sh llm`, `loadtest/llm_router_check.sh` | Router `deployed`; InferencePool render đúng (cổng 8000, `app: llm-server`). Chưa có lần gọi suy luận nào | Lần cài đầu làm đầy ổ C: (Docker treo). Image vLLM 10 GB nén (~25–30 GB khi giải nén) + model 5,2 GB không vừa 27 GB còn trống | User chuyển disk Docker sang D:, rồi `helm -n llm uninstall llm-server` và `cluster.sh llm`, rồi `bash loadtest/llm_router_check.sh` |
+| T27 | llm-d router + vLLM (Qwen3-4B FP8) | WAITING_FOR_USER | T03 | `infra/helm/values/llm-d-router.yaml`, `infra/local/values/llm-*.yaml`, `helm/llm-server` (nodeSelector và runtimeClassName theo values, model FP8, vLLM v0.34.0), `install.sh llm-serve`, `cluster.sh llm`, `loadtest/llm_router_check.sh` | Router `deployed`; InferencePool render đúng (cổng 8000, `app: llm-server`). Image vLLM đã có trong node. vLLM thấy GPU (với `runtimeClassName: nvidia`) nhưng torch dừng: "NVIDIA driver too old (found 12060)" | Image vLLM v0.34.0 build cho CUDA 13.0, cần driver ≥ 580; máy đang chạy driver 560.94 (CUDA 12.6). Đã xử lý trước đó: disk Docker chuyển sang D:, layer tải dở bị hỏng | User cập nhật driver NVIDIA ≥ 580, rồi `cluster.sh llm` và `bash loadtest/llm_router_check.sh` |
 | T28 | Nạp LoRA vào vLLM | NOT_STARTED | T27, T30 | — | — | — | — |
 | T29 | LLM gateway (key, rate limit, PII 451) | NOT_STARTED | T27 | `infra/k8s/llm/agentgateway.yaml` (bản nháp) | — | — | — |
 | T30 | Train LoRA v1/v2 | NOT_STARTED | T11 | `llm/train_lora.py`, `infra/k8s/llm/jobs/train-lora.yaml` (bản nháp) | — | GPU 8 GB: cần QLoRA | — |
@@ -76,8 +75,8 @@ Cập nhật lần cuối: 2026-12-21.
 | T55 | CI/CD coordinator | NOT_STARTED | T52, T47 | — | — | — | — |
 | T56 | CI/CD stream jobs | NOT_STARTED | T52 | — | — | — | — |
 | T57 | CI/CD ML (tùy chọn) | NOT_STARTED | T52 | — | — | — | — |
-| T58 | Dashboard Web API | NOT_STARTED | T36 | — | — | — | — |
-| T59 | Dashboard tài nguyên tính toán | NOT_STARTED | T07 | — | — | — | — |
+| T58 | Dashboard Web API | VERIFIED (local) | T36 | `infra/k8s/monitoring/edai-web-api-dashboard.json`, `install.sh mcp` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt), [observability.md](edai2/observability.md) | — | — |
+| T59 | Dashboard tài nguyên tính toán | VERIFIED (local) | T07 | `infra/k8s/monitoring/edai-compute-dashboard.json`, `install.sh base` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt) | — | Hàng GPU thêm ở T32 |
 | T60 | Liên kết trace và log | NOT_STARTED | T09, T10 | — | — | — | — |
 | T61 | Telemetry agent | NOT_STARTED | T43, T47 | — | — | — | — |
 | T62 | A/B agent | NOT_STARTED | T47, T61 | — | — | — | — |
