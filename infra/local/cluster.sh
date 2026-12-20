@@ -244,6 +244,7 @@ EOF
     tools env EDAI_DOMAIN="$domain" bash infra/helm/install.sh routes
     kubectl --context k3d-edai -n monitoring wait --for=condition=Ready certificate/grafana-tls --timeout=2m
     kubectl --context k3d-edai -n mcp wait --for=condition=Ready certificate/api-tls --timeout=2m
+    kubectl --context k3d-edai -n kagent wait --for=condition=Ready certificate/agents-tls --timeout=2m
     # The CA certificate (public) for curl --cacert or to trust it in the OS/browser.
     kubectl --context k3d-edai -n cert-manager get secret edai-local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d \
       > "$(dirname "$VAULT_INIT")/edai-local-ca.crt"

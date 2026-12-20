@@ -68,7 +68,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T48 | KEDA | NOT_STARTED | T45 | — | — | — | — |
 | T49 | Warm-up, fleet | NOT_STARTED | T48 | — | — | — | — |
 | T50 | agentregistry | NOT_STARTED | T45 | — | — | — | — |
-| T51 | Route kagent UI | NOT_STARTED | T08, T44 | — | — | — | — |
+| T51 | Route kagent UI | TESTING | T08, T44 | VirtualServer `agents` (`cluster.sh routes`), `loadtest/agents_ui_check.py` | [agents_ui_v1.txt](edai2/evidence/agents_ui_v1.txt): 401/401/200; chat qua UI trong Edge PASS | Phép thử rate limit 300 song song bị ngắt do watchdog dừng node (D: < 4 GB) | Chạy lại phép thử rate limit sau khi xử lý disk |
 | T52 | Jenkins nền | NOT_STARTED | T05 | — | — | Cần VM (T04, T05) | — |
 | T53 | CI/CD RAG | NOT_STARTED | T52 | — | — | — | — |
 | T54 | CI/CD MCP + agent | NOT_STARTED | T52, T45 | — | — | — | — |

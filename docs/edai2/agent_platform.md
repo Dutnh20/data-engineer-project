@@ -5,7 +5,8 @@
 | Task | Trạng thái | Bằng chứng |
 |---|---|---|
 | T44: kagent 1.x + Agent Substrate, sandbox gVisor có egress mặc định bị chặn (R20) | Xong ngày 2026-12-21 (k3d local) | Mục 1, [evidence/sandbox_egress_v1.txt](evidence/sandbox_egress_v1.txt) |
-| T45–T51: agent, coordinator, KEDA, fleet, registry, UI | Chưa làm | |
+| T51: kagent UI qua NGINX, basic auth + rate limit (R40, R42) | Chat qua UI đã chạy được (2026-12-21); còn chạy lại phép thử rate limit | Mục 2, [evidence/agents_ui_v1.txt](evidence/agents_ui_v1.txt) |
+| T45–T50: agent, coordinator, KEDA, fleet, registry | Chưa làm | |
 
 ## 1. T44: kagent và sandbox
 
@@ -41,3 +42,24 @@ EgressPolicy chỉ cấp `https://pypi.org` và SandboxTemplate chạy image cur
 
 Kế hoạch cho T45+: agent dùng cùng cơ chế. EgressPolicy của agent chỉ cấp origin của agentgateway (MCP, LLM, A2A),
 nên agent không gọi thẳng được MCP server hay Internet.
+
+## 2. T51: kagent UI qua NGINX
+
+```bash
+bash infra/local/cluster.sh routes   # thêm VirtualServer agents, chứng chỉ agents-tls
+UI_PW=<mật khẩu Vault secret/edai/ingress> python loadtest/agents_ui_check.py kagent/spike-assistant \
+  "What is 6 + 7? Answer in one short sentence." 13 shot.png
+```
+
+`https://agents.edai.localhost` → NGINX (Policy `basic-auth`, `ui-rate-limit` của namespace `ingress`) → Service
+`kagent-ui:8080`. Nginx của UI tự chuyển `/api/` và `/a2a/` xuống `kagent-controller:8083`. Chat dùng gRPC-web
+streaming (`A2AService/SendStreamingMessage`), nên upstream tắt buffering và đặt read-timeout 300 s.
+
+**Xác thực.** kagent chạy `server.auth.mode: insecure` (mọi request là `admin@kagent.dev`), nên basic auth của NGINX là
+lớp chặn duy nhất. Route xoá header `Authorization` trước khi chuyển tiếp. Nếu để header Basic đi tiếp, controller từ
+chối gửi tin nhắn (`FailedPrecondition`, UI báo "input was not accepted"). Chat qua port-forward không có header này
+nên vẫn chạy.
+
+**Kiểm.** [loadtest/agents_ui_check.py](../../loadtest/agents_ui_check.py) dùng Playwright điều khiển Edge đã cài trên
+máy (headless), đăng nhập basic auth, mở chat mới, gửi câu hỏi và chờ câu trả lời có chuỗi mong đợi. Kết quả: trả lời
+"6 + 7 equals 13." sau 7 s ([ảnh](evidence/agents_ui_chat_v1.png)).

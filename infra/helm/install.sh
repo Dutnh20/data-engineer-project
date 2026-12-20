@@ -133,7 +133,7 @@ if [[ $stage == llm || $stage == all ]]; then
 fi
 
 if [[ $stage == routes || $stage == all ]]; then
-  # 6. Route ra ngoài (sau cùng, khi Service đích đã có): grafana.<domain>, api.<domain>, llm.<domain>.
+  # 6. Route ra ngoài (sau cùng, khi Service đích đã có): grafana., api., llm., agents.<domain>.
   kubectl apply -f infra/k8s/ingress/policies.yaml
   subst infra/k8s/ingress/virtualservers.yaml | kubectl apply -f -
 fi

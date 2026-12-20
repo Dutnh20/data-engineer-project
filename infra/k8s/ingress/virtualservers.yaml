@@ -58,6 +58,43 @@ spec:
       action:
         pass: agentgateway
 ---
+# kagent UI (R40): chat thử với agent. kagent chạy server.auth.mode insecure (mọi người dùng là admin@kagent.dev), nên
+# basic auth ở đây là lớp xác thực duy nhất. UI tự proxy /api, /a2a xuống controller; chat là gRPC-web streaming nên tắt buffering.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: agents
+  namespace: kagent
+spec:
+  ingressClassName: nginx
+  host: agents.${EDAI_DOMAIN}
+  tls:
+    secret: agents-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: basic-auth
+      namespace: ingress
+    - name: ui-rate-limit
+      namespace: ingress
+  upstreams:
+    - name: kagent-ui
+      service: kagent-ui
+      port: 8080
+      read-timeout: 300s
+      buffering: false
+  routes:
+    - path: /
+      action:
+        proxy:
+          upstream: kagent-ui
+          requestHeaders:
+            set:
+              - name: Authorization # header basic auth không được đi tiếp xuống kagent
+                value: ""
+---
 # Web API (R43): chỉ mở REST /v1/ của feature-mcp. /mcp đi qua MCP gateway trong cluster (T43); /metrics, /healthz,
 # /readyz không ra ngoài. Không giới hạn theo IP ở đây vì Locust (T41) chạy từ một máy; mỗi request phải có API key.
 apiVersion: k8s.nginx.org/v1
