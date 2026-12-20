@@ -1,0 +1,102 @@
+# Trạng thái thực thi roadmap EDAI-2
+
+Nguồn: [docs/plan/13-implementation-roadmap.md](plan/13-implementation-roadmap.md). Chỉ `VERIFIED` mới tính là xong.
+Trạng thái: NOT_STARTED, IN_PROGRESS, WAITING_FOR_USER, BLOCKED, IMPLEMENTED, TESTING, VERIFIED, FAILED.
+Cập nhật lần cuối: 2026-12-21.
+
+## Trạng thái máy và cluster khi dừng (để phiên sau tiếp tục)
+
+- Docker Desktop đang tắt; các container k3d (`k3d-edai-*`) đã `docker stop`, Compose `edai-synthetic` dừng.
+- Ổ C: đã có lại 27 GB trống: dọn 43 GB build cache rồi compact `docker_data.vhdx` (127,6 → 101 GB).
+  Vẫn chưa đủ cho vLLM (cần thêm ~35 GB), xem T27.
+- Trong cluster: KFP 0 replica, 3 MCP server 0 replica (bật lại bằng `cluster.sh mcp --set replicas=1`).
+  Release `llm-d-router` (ns `llm`) đã `deployed`. Release `llm-server` bị ngắt giữa lúc cài, có thể đang
+  `pending-install`; trước khi cài lại phải `helm -n llm uninstall llm-server`.
+- Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
+  `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`.
+
+## Bảng task
+
+| ID | Task | Trạng thái | Phụ thuộc | Triển khai / lệnh | Kiểm chứng / bằng chứng | Blocker | Việc tiếp theo |
+|---|---|---|---|---|---|---|---|
+| T01 | Truy cập cloud, domain | IMPLEMENTED | — | Thay GCP bằng AWS (profile `edai`, ap-southeast-2) | Đã kiểm kết nối AWS | Chưa chọn domain công khai cho HTTPS trên cloud | Chọn domain ở Bước 7 |
+| T02 | Commit bản nháp | VERIFIED | — | — | git log | — | — |
+| T03 | Chốt version | VERIFIED | — | [infrastructure.md](edai2/infrastructure.md) mục 1–3 | — | — | — |
+| T04 | Terraform apply | WAITING_FOR_USER | T01 | `infra/aws/*` (bootstrap đã apply; network, eks, vm, …) | `terraform validate` | Apply tốn tiền AWS: cần user cho phép | Plan, báo chi phí, chờ duyệt |
+| T05 | Ansible VM (Jenkins, Vault, Langfuse) | IMPLEMENTED | T04 | `infra/ansible/` | syntax-check, ansible-lint | Cần VM của T04 | Chạy sau T04 |
+| T06 | Nạp secret vào Vault | IMPLEMENTED | T05 | Local: `cluster.sh` sinh secret vào Vault trong cluster | Local ExternalSecret đều synced | Cloud cần T05 | Chạy sau T05 |
+| T07 | Nền cluster | VERIFIED | — | `cluster.sh base`, `install.sh base` | [cluster_base_local_v1.txt](edai2/evidence/cluster_base_local_v1.txt) | — | Cloud làm cùng T04 |
+| T08 | DNS, TLS, route Grafana | VERIFIED (local) | T07 | `cluster.sh routes` | [ingress_https_v1.txt](edai2/evidence/ingress_https_v1.txt) | Cloud cần domain (T01) | — |
+| T09 | Logs (ECK, Fluent Bit, Kibana) | NOT_STARTED | T07 | — | — | RAM local | Sau Bước 5 |
+| T10 | Traces (OTel, Jaeger) | NOT_STARTED | T09 | — | — | — | Sau T09 |
+| T11 | MinIO | VERIFIED (local) | — | Compose MinIO, nối vào cluster bằng `cluster.sh link` | MLflow, KFP, RAG dùng được | Bản cloud gộp vào Bước 7 (S3/EKS) | — |
+| T12 | PostgreSQL + pgvector | VERIFIED (local) | — | Compose `feast-pg`, `cluster.sh link` | Feast online store chạy (T17–T20) | Bản cloud gộp vào Bước 7 | — |
+| T13 | Kafka | VERIFIED (local) | — | Compose Kafka | [stream_push_e2e_v1.json](edai2/evidence/stream_push_e2e_v1.json) | Bản cloud gộp vào Bước 7 | — |
+| T14 | Airflow | VERIFIED (local) | — | Compose Airflow, các DAG RAG và materialize | T18, T19 | Bản cloud gộp vào Bước 7 | — |
+| T15 | DataHub | VERIFIED (local) | — | Compose DataHub | [datahub_rag_governance_v1.json](edai2/evidence/datahub_rag_governance_v1.json) | Bản cloud gộp vào Bước 7 | — |
+| T16 | Sinh corpus RAG | VERIFIED | — | commit e713377, `tests/test_rag_corpus.py` | Test qua | — | — |
+| T17 | Feast repo | VERIFIED | T12 | `feature_repo/` | [feature_store.md](edai2/feature_store.md) | — | — |
+| T18 | DAG RAG | VERIFIED | T16, T17 | `pipelines/rag/` | [rag_report_v1.json](edai2/evidence/rag_report_v1.json) | — | — |
+| T19 | DAG materialize | VERIFIED | T17 | DAG `edai_feast_materialize` | [feast_materialize_runs_v1.json](edai2/evidence/feast_materialize_runs_v1.json) | — | — |
+| T20 | Stream push | VERIFIED | T17 | stream-push | [stream_push_e2e_v1.json](edai2/evidence/stream_push_e2e_v1.json) | — | — |
+| T21 | Governance | VERIFIED | T15 | DataHub | [datahub_rag_governance_v1.json](edai2/evidence/datahub_rag_governance_v1.json) | — | — |
+| T22 | MLflow | VERIFIED | T07 | `install.sh ml` | [mlflow_local_v1.txt](edai2/evidence/mlflow_local_v1.txt) | — | — |
+| T23 | KFP | VERIFIED | T07 | `install.sh ml` | [kfp_local_v1.txt](edai2/evidence/kfp_local_v1.txt) | — | Đang scale 0 vì RAM |
+| T24 | Pipeline huấn luyện | VERIFIED | T23 | `ml/pipelines/` | [kfp_training_v1.txt](edai2/evidence/kfp_training_v1.txt) | — | — |
+| T25 | Promotion | VERIFIED | T24 | `ml/promotion.py` | [mlflow_promotion_v1.txt](edai2/evidence/mlflow_promotion_v1.txt) | — | — |
+| T26 | KServe | VERIFIED | T25 | `cluster.sh serve` | [kserve_serving_v1.txt](edai2/evidence/kserve_serving_v1.txt) | — | — |
+| T27 | llm-d router + vLLM (Qwen3-4B FP8) | WAITING_FOR_USER | T03 | `infra/helm/values/llm-d-router.yaml`, `infra/local/values/llm-*.yaml`, `helm/llm-server` (nodeSelector theo values, model FP8, vLLM v0.34.0), `install.sh llm-serve`, `cluster.sh llm`, `loadtest/llm_router_check.sh` | Router `deployed`; InferencePool render đúng (cổng 8000, `app: llm-server`). Chưa có lần gọi suy luận nào | Lần cài đầu làm đầy ổ C: (Docker treo). Image vLLM 10 GB nén (~25–30 GB khi giải nén) + model 5,2 GB không vừa 27 GB còn trống | User chuyển disk Docker sang D:, rồi `helm -n llm uninstall llm-server` và `cluster.sh llm`, rồi `bash loadtest/llm_router_check.sh` |
+| T28 | Nạp LoRA vào vLLM | NOT_STARTED | T27, T30 | — | — | — | — |
+| T29 | LLM gateway (key, rate limit, PII 451) | NOT_STARTED | T27 | `infra/k8s/llm/agentgateway.yaml` (bản nháp) | — | — | — |
+| T30 | Train LoRA v1/v2 | NOT_STARTED | T11 | `llm/train_lora.py`, `infra/k8s/llm/jobs/train-lora.yaml` (bản nháp) | — | GPU 8 GB: cần QLoRA | — |
+| T31 | Benchmark | NOT_STARTED | T28 | `infra/k8s/llm/jobs/bench.yaml` (bản nháp) | — | Chỉ có 1 GPU: chưa có phương án 2 replica | — |
+| T32 | Telemetry LLM | NOT_STARTED | T29 | `infra/k8s/llm/llm-telemetry-dashboard.json` | — | — | — |
+| T33 | A/B LLM | NOT_STARTED | T29, T30 | `llm/ab_eval.py` | — | — | — |
+| T34 | ModelConfig toàn cục | NOT_STARTED | T29, T44 | `infra/k8s/llm/kagent-modelconfig.yaml` | — | — | — |
+| T35 | Khung service | VERIFIED | — | `services/common/` | [mcp_services.md](edai2/mcp_services.md) | — | — |
+| T36 | feature-mcp | VERIFIED | T17 | `services/feature-mcp/` | mcp_services.md mục 2 | — | — |
+| T37 | rag-mcp | VERIFIED | T18 | `services/rag-mcp/` | [rag_mcp_golden_v1.json](edai2/evidence/rag_mcp_golden_v1.json) | — | — |
+| T38 | ml-mcp | VERIFIED | T26 | `services/ml-mcp/` | [ml_mcp_live_v1.txt](edai2/evidence/ml_mcp_live_v1.txt) | — | — |
+| T39 | Helm, rolling update | VERIFIED | T36–T38 | `helm/mcp-server/` | [mcp_helm_rollout_v1.txt](edai2/evidence/mcp_helm_rollout_v1.txt) | — | — |
+| T40 | Test (coverage, mutation) | VERIFIED | T35–T38 | `scripts/mutation_changed.sh` | [mutation_v1.txt](edai2/evidence/mutation_v1.txt) | — | — |
+| T41 | Locust | VERIFIED | T42 | `loadtest/locustfile.py` | [locust_sla.html](edai2/evidence/locust_sla.html) | — | — |
+| T42 | Web API HTTPS | VERIFIED (local) | T08, T39 | `cluster.sh routes` | [ingress_https_v1.txt](edai2/evidence/ingress_https_v1.txt) | — | — |
+| T43 | MCP gateway | VERIFIED | T39 | `infra/k8s/mcp/gateway.yaml` | [mcp_gateway_v1.txt](edai2/evidence/mcp_gateway_v1.txt) | — | — |
+| T44 | kagent 1.x + Substrate | IMPLEMENTED | T07 | `cluster.sh kagent` (commit 306b434) | Đã cài, WorkerPool chạy trong gVisor | Chưa kiểm tiêu chí R20: egress ngoài allow-list phải bị chặn | Kiểm khi làm T45 |
+| T45 | Agent 1 (Data/RAG) | NOT_STARTED | T43, T44, T34 | — | — | — | — |
+| T46 | Agent 2 (ML + RAG) | NOT_STARTED | T45 | — | — | — | — |
+| T47 | Coordinator + A2A gateway | NOT_STARTED | T45, T46 | — | — | — | — |
+| T48 | KEDA | NOT_STARTED | T45 | — | — | — | — |
+| T49 | Warm-up, fleet | NOT_STARTED | T48 | — | — | — | — |
+| T50 | agentregistry | NOT_STARTED | T45 | — | — | — | — |
+| T51 | Route kagent UI | NOT_STARTED | T08, T44 | — | — | — | — |
+| T52 | Jenkins nền | NOT_STARTED | T05 | — | — | Cần VM (T04, T05) | — |
+| T53 | CI/CD RAG | NOT_STARTED | T52 | — | — | — | — |
+| T54 | CI/CD MCP + agent | NOT_STARTED | T52, T45 | — | — | — | — |
+| T55 | CI/CD coordinator | NOT_STARTED | T52, T47 | — | — | — | — |
+| T56 | CI/CD stream jobs | NOT_STARTED | T52 | — | — | — | — |
+| T57 | CI/CD ML (tùy chọn) | NOT_STARTED | T52 | — | — | — | — |
+| T58 | Dashboard Web API | NOT_STARTED | T36 | — | — | — | — |
+| T59 | Dashboard tài nguyên tính toán | NOT_STARTED | T07 | — | — | — | — |
+| T60 | Liên kết trace và log | NOT_STARTED | T09, T10 | — | — | — | — |
+| T61 | Telemetry agent | NOT_STARTED | T43, T47 | — | — | — | — |
+| T62 | A/B agent | NOT_STARTED | T47, T61 | — | — | — | — |
+| T63 | Ragas gate | NOT_STARTED | T18 | — | — | — | — |
+| T64 | Chaos Mesh | NOT_STARTED | T39, T41 | — | — | — | — |
+| T65 | README, docs | NOT_STARTED | tất cả | — | — | — | — |
+| T66 | Evidence, RTM | NOT_STARTED | tất cả | — | — | — | — |
+
+T11–T15: kế hoạch gốc chuyển MinIO, Postgres, Kafka, Airflow, DataHub lên GKE. Ở local các dịch vụ này chạy bằng
+Compose và nối vào cluster (đã kiểm qua T17–T26). Phần cloud gộp vào Bước 7 (AWS), cùng T04–T06.
+
+## Ngoài phạm vi EDAI-2 (sheet final, theo dõi riêng)
+
+| Việc | Trạng thái |
+|---|---|
+| Drift generator + API | NOT_STARTED |
+| Notebook | NOT_STARTED |
+| Distributed training | NOT_STARTED |
+| DVC / lakeFS | NOT_STARTED |
+| Knative Eventing | NOT_STARTED |
+| Service mesh | NOT_STARTED |
+| Low-level design | NOT_STARTED |
