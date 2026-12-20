@@ -6,13 +6,15 @@ Cập nhật lần cuối: 2026-12-21.
 
 ## Trạng thái máy và cluster (để phiên sau tiếp tục)
 
-- Disk dữ liệu Docker đã chuyển sang `D:\wsl\DockerDesktopWSL\disk\docker_data.vhdx` (C: còn ~128 GB trống). D: còn
-  ~4,6 GB trống, nhưng vhdx tái dùng được ~18 GB đã giải phóng bên trong. Image vLLM v0.34.0 đã nằm trong node k3d.
-- Trong cluster: KFP 0 replica (RAM). 3 MCP server mỗi cái 1 replica. Release `llm-d-router` (ns `llm`) `deployed`;
-  không có release `llm-server` (đã gỡ, chờ driver, xem T27).
+- Docker Desktop, WSL và Ollama đang tắt. Node k3d đã dừng (`k3d cluster stop edai`), Compose `edai-synthetic` dừng.
+- Disk Docker `D:\wsl\DockerDesktopWSL\disk\docker_data.vhdx` đã cấp phát 129 GB (bên trong dùng ~106 GB sau
+  `fstrim`). D: (250 GB, gồm dữ liệu khác của user) chỉ còn ~4,6 GB trống; C: còn ~128 GB. Watchdog đã dừng node khi
+  D: < 4 GB. Compact cần quyền admin (UAC); lần chạy 2026-12-21 bị huỷ ở bước UAC.
+- Trong cluster: KFP 0 replica (RAM). 3 MCP server mỗi cái 1 replica. Release `llm-d-router` (ns `llm`) `deployed`,
+  không có release `llm-server` (chờ driver, xem T27). kagent có `guestImage`; SandboxTemplate `r20-egress-probe`.
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
   `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`
-  → xoá pod MCP đang CrashLoop.
+  → xoá pod MCP đang CrashLoop. Chat với agent cần Ollama trên host (`ollama serve`) cho tới T34.
 
 ## Bảng task
 
