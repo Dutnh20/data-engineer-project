@@ -10,7 +10,8 @@
 | T45: Agent 1 `data-agent` (R19) | Chạy ngày 2026-12-21, golden 5/5; còn thiếu trace (T10) | Mục 4, [evidence/agents_golden_v1.txt](evidence/agents_golden_v1.txt) |
 | T46: Agent 2 `ml-rag-agent` (R22) | Xong ngày 2026-12-21 (k3d local), golden 4/4 | Mục 4, cùng file |
 | T47: coordinator + A2A gateway (R24, R25) | Chạy ngày 2026-12-21, golden 3/3; còn thiếu trace hai chặng (T10) | Mục 5, [evidence/a2a_gateway_v1.txt](evidence/a2a_gateway_v1.txt) |
-| T49, T50: fleet, registry | Chưa làm | |
+| T49: warm-up và agent fleet (R27) | Xong ngày 2026-12-21 (k3d local) | Mục 6, [evidence/fleet_v1.txt](evidence/fleet_v1.txt) |
+| T50: agentregistry | Chưa làm | |
 
 ## 1. T44: kagent và sandbox
 
@@ -162,3 +163,25 @@ Kết quả: 3/3 golden, gồm câu hỏi hai phần giao cho cả hai agent son
 **Giới hạn của NetworkPolicy.** Policy phải mở cho `atenet-egress`, vì runtime trong actor lưu task về controller qua đó; chặn
 thì agent không khởi động được. EgressPolicy chỉ lọc theo origin, không theo đường dẫn. Agent không có tool gửi HTTP tuỳ ý nên
 model không dùng được đường này, nhưng mã độc chạy trong actor thì có thể gọi thẳng endpoint A2A của controller.
+
+## 6. T49: warm-up và agent fleet
+
+```bash
+bash infra/local/cluster.sh fleet-check   # 20 phiên chat với Agent 1, khoảng 45 giây; cần model của agent
+```
+
+Mỗi phiên chat là một actor riêng. Substrate tạm dừng actor sau mỗi lượt trả lời và trả lại chỗ trên worker; lượt sau, actor được
+khôi phục trên worker bất kỳ còn chỗ. Vì vậy số phiên không bị giới hạn bởi số worker, và phiên đang nghỉ không tốn RAM hay CPU.
+
+| Kiểu khởi động | Substrate làm gì | Thời gian trung bình |
+|---|---|---|
+| Lạnh (`boot`) | Chạy container của agent từ image rồi chụp snapshot, một lần cho mỗi phiên bản agent | 2,80 s (12 lần) |
+| Ấm (`latest`) | Khôi phục snapshot trên worker đang chạy sẵn | 0,35 s (105 lần), p95 0,88 s |
+
+Ấm nhanh hơn khoảng 8 lần. Số đo là histogram `ate_actor_lifecycle_operation_duration_seconds` của Substrate, chỉ tính các lần
+thành công. Nếu pool chưa có worker nào thì khởi động lạnh còn cộng thêm 8–15 s để có pod worker (mục 3); KEDA giữ tối thiểu 2
+worker nên phiên mới không phải chờ bước đó.
+
+**Fleet.** 20 phiên trả lời xong trong 18 s, tối đa 6 worker, 4 lượt cùng lúc. Lượt hỏi thứ hai trong phiên cũ vẫn chạy được
+sau khi actor bị tạm dừng. [Trang Substrate trong UI](evidence/fleet_substrate_ui_v1.png) lúc đó có 107 actor trên 9 worker,
+1 worker bận.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|golden|a2a-check|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|golden|a2a-check|fleet-check|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -287,11 +287,15 @@ EOF
     # T47 (R24): who may call an agent, through the A2A gateway and around it
     tools bash loadtest/a2a_gateway_check.sh
     ;;
+  fleet-check)
+    # T49 (R27): 20 sessions on a few workers, cold vs warm start
+    tools bash loadtest/fleet_check.sh
+    ;;
   down)
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|golden|a2a-check|down" >&2
+    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|golden|a2a-check|fleet-check|down" >&2
     exit 2
     ;;
 esac
