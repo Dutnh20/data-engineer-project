@@ -1,0 +1,29 @@
+T47 (R24): A2A gateway, 2026-12-21, k3d local
+$ bash infra/local/cluster.sh a2a-check
+PASS no-key -> /a2a/data-agent: 401 
+PASS wrong-key -> /a2a/data-agent: 401 
+PASS ml-rag-agent -> /a2a/data-agent: 403 
+PASS data-agent -> /a2a/ml-rag-agent: 403 
+PASS coordinator -> /a2a/data-agent: 200 data_agent
+PASS coordinator -> /a2a/ml-rag-agent: 200 ml_rag_agent
+PASS coordinator -> /a2a/spike-assistant: 404 
+PASS pod in mcp -> kagent-controller:8083: blocked (ConnectError)
+PASS pod in kagent -> kagent-controller:8083: blocked (ConnectError)
+exit 0
+
+$ loadtest/mcp_gateway_check.py trong pod ở namespace mcp (thêm a2a_delegate)
+{"case": "no key", "status": 401}
+{"case": "wrong key", "status": 401}
+{"case": "direct feature-mcp", "status": "blocked (ConnectError)"}
+{"agent": "data-agent", "tools_list": ["feature_get_chunk", "feature_get_user_features", "rag_search_chunks"], "calls": {"feature_get_user_features": "ok", "feature_get_chunk": "ok", "rag_search_chunks": "ok", "ml_predict_purchase": "rejected: MCPError: unknown resource", "a2a_delegate": "rejected: MCPError: unknown resource"}}
+{"agent": "ml-rag-agent", "tools_list": ["feature_get_user_features", "ml_predict_purchase", "rag_search_chunks"], "calls": {"feature_get_user_features": "ok", "feature_get_chunk": "rejected: MCPError: unknown resource", "rag_search_chunks": "ok", "ml_predict_purchase": "ok", "a2a_delegate": "rejected: MCPError: unknown resource"}}
+{"agent": "coordinator", "tools_list": ["a2a_delegate"], "calls": {"feature_get_user_features": "rejected: MCPError: unknown resource", "feature_get_chunk": "rejected: MCPError: unknown resource", "rag_search_chunks": "rejected: MCPError: unknown resource", "ml_predict_purchase": "rejected: MCPError: unknown resource", "a2a_delegate": "tool error: Error executing tool a2a_delegate: 1 validation error for a2a_delegateArguments\ntask\n  Str"}}
+{"case": "spoofed x-edai-caller", "call": "ok"}
+{"case": "3000 requests as coordinator in 4.9 s", "statuses": {"405": 1185, "429": 1815}}
+
+Prometheus sau golden conversations và lượt kiểm trên:
+  sum by (route, status) (agentgateway_requests_total{route=~".*a2a.*"})
+    mcp/a2a-data-agent     200: 8   401: 2   403: 2
+    mcp/a2a-ml-rag-agent   200: 9   403: 1
+  sum by (caller, tool, status) (edai_mcp_tool_calls_total{caller="coordinator"})
+    a2a_delegate ok: 13

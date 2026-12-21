@@ -7,7 +7,10 @@
 | T44: kagent 1.x + Agent Substrate, sandbox gVisor có egress mặc định bị chặn (R20) | Xong ngày 2026-12-21 (k3d local) | Mục 1, [evidence/sandbox_egress_v1.txt](evidence/sandbox_egress_v1.txt) |
 | T51: kagent UI qua NGINX, basic auth + rate limit (R40, R42) | Xong ngày 2026-12-21 (k3d local) | Mục 2, [evidence/agents_ui_v1.txt](evidence/agents_ui_v1.txt) |
 | T48: KEDA scale WorkerPool 2..6 (R19, R25) | Xong ngày 2026-12-21 (k3d local) | Mục 3, [evidence/keda_scale_v1.txt](evidence/keda_scale_v1.txt) |
-| T45–T47, T49, T50: agent, coordinator, fleet, registry | Chưa làm | |
+| T45: Agent 1 `data-agent` (R19) | Chạy ngày 2026-12-21, golden 5/5; còn thiếu trace (T10) | Mục 4, [evidence/agents_golden_v1.txt](evidence/agents_golden_v1.txt) |
+| T46: Agent 2 `ml-rag-agent` (R22) | Xong ngày 2026-12-21 (k3d local), golden 4/4 | Mục 4, cùng file |
+| T47: coordinator + A2A gateway (R24, R25) | Chạy ngày 2026-12-21, golden 3/3; còn thiếu trace hai chặng (T10) | Mục 5, [evidence/a2a_gateway_v1.txt](evidence/a2a_gateway_v1.txt) |
+| T49, T50: fleet, registry | Chưa làm | |
 
 ## 1. T44: kagent và sandbox
 
@@ -88,3 +91,74 @@ không dao động. Mất metric thì ScaledObject báo lỗi và HPA giữ nguy
 **Scale xuống.** Chờ ổn định 60 giây. Worker có `terminationGracePeriodSeconds: 3600` để actor đang chạy kịp xong việc.
 
 Kết quả 2026-12-21 (4 actor): lên 4 worker sau 8–15 giây, về 2 worker sau khoảng 75 giây kể từ khi bỏ tải, ở cả hai pool.
+
+## 4. T45, T46: Agent 1 và Agent 2
+
+```bash
+bash infra/local/cluster.sh agents               # WorkerPool, KEDA, ba agent, A2A gateway
+bash infra/local/cluster.sh golden data-agent    # mỗi câu trong loadtest/golden/<agent>.tsv là một phiên mới
+bash infra/local/cluster.sh golden ml-rag-agent
+```
+
+| Agent | Tool | Khoá ở MCP gateway |
+|---|---|---|
+| `data-agent` ([manifest](../../infra/k8s/agents/data-agent.yaml)) | `feature_get_user_features`, `feature_get_chunk`, `rag_search_chunks` | `data-agent` |
+| `ml-rag-agent` ([manifest](../../infra/k8s/agents/ml-rag-agent.yaml)) | `feature_get_user_features`, `ml_predict_purchase`, `rag_search_chunks` | `ml-rag-agent` |
+
+Mỗi agent có một `RemoteMCPServer` riêng trỏ vào cùng MCP gateway. Khoá lấy từ Vault qua ExternalSecret; egress gateway của
+Substrate gắn khoá vào request, nên actor và model không thấy khoá. Hai agent dùng chung Harness `specialists`.
+
+**Golden test.** Agent phải gọi đúng tập tool ghi trong file và câu trả lời phải khớp mọi regex. Đáp án lấy từ dữ liệu gốc
+(Feast, ml-mcp), không lấy từ câu trả lời của agent. Kết quả: Agent 1 5/5, Agent 2 4/4, gồm một câu dùng cả ba tool và câu
+hỏi về khách hàng không tồn tại. Ảnh chat: [Agent 1](evidence/agent1_ui_chat_v1.png), [Agent 2](evidence/agent2_ui_chat_v1.png).
+
+**Model bịa kết quả tool.** Với prompt đầu tiên, model bỏ qua `rag_search_chunks` ở 3/6 lượt và tự viết "30 ngày, chunk_id
+12345" (đúng là 7 ngày). Thêm quy tắc "Luôn gọi tool trước rồi mới trả lời" thì 12/12 lượt gọi tool. Golden test phải chạy
+lại mỗi khi đổi prompt hoặc model.
+
+**Model.** Tới khi có vLLM (T34), agent dùng `qwen3:4b-instruct` trên Ollama của máy host. Đây là Qwen3-4B-Instruct-2507,
+cùng model vLLM sẽ chạy. Bản `qwen3:4b` sinh khoảng 500 token suy nghĩ mỗi bước và mất 9–80 giây một câu; bản instruct mất
+3–9 giây.
+
+**Hạn chế đã biết.** Ở câu hỏi gộp, Agent 1 đôi khi gắn `chunk_id` của tài liệu vào cả con số lấy từ feature store. Số liệu vẫn
+đúng, trích dẫn thì thừa.
+
+## 5. T47: coordinator và A2A gateway
+
+```bash
+bash infra/local/cluster.sh golden coordinator
+bash infra/local/cluster.sh a2a-check   # 9 kiểm tra quyền gọi agent, khoảng 5 giây, không cần LLM
+```
+
+```mermaid
+flowchart LR
+    C[coordinator] -->|"a2a_delegate, khoá coordinator"| G[agentgateway-mcp]
+    G -->|"/mcp"| D[a2a-delegate]
+    D -->|"A2A SendMessage, khoá coordinator"| G
+    G -->|"/a2a/data-agent, /a2a/ml-rag-agent"| K[kagent-controller]
+    K --> A1[data-agent]
+    K --> A2[ml-rag-agent]
+```
+
+kagent 1.x không có loại tool gọi agent A2A ở xa, nên coordinator gọi MCP tool `a2a_delegate(agent, task)` của service
+[a2a-delegate](../../services/a2a-delegate/app/main.py). Service gửi A2A 1.0 `SendMessage` tới
+[A2A gateway](../../infra/k8s/agents/a2a-gateway.yaml). Lỗi của agent con trả về dạng `upstream_timeout` hoặc
+`upstream_5xx`, để coordinator nói rõ phần nào chưa có câu trả lời. Test: 29 ca, coverage 100%.
+
+| Đường gọi | Kết quả |
+|---|---|
+| Không khoá, sai khoá tới `/a2a/*` | 401 |
+| Khoá của `data-agent` hoặc `ml-rag-agent` | 403: hai agent không gọi được nhau |
+| Khoá của `coordinator` | 200 với hai agent chuyên môn; 404 với agent khác |
+| Pod ở namespace `mcp` hoặc `kagent` gọi thẳng `kagent-controller:8083` | Bị NetworkPolicy chặn |
+
+Coordinator chạy trên WorkerPool riêng `wp-coordinator`. Nó chờ agent con trong lúc agent con cần worker; nếu dùng chung pool,
+các coordinator có thể chiếm hết worker rồi chờ nhau mãi.
+
+Kết quả: 3/3 golden, gồm câu hỏi hai phần giao cho cả hai agent song song (khoảng 10 giây,
+[ảnh](evidence/coordinator_ui_chat_v1.png)). Metric `agentgateway_requests_total` ghi các lời gọi này ở route
+`a2a-data-agent` và `a2a-ml-rag-agent`.
+
+**Giới hạn của NetworkPolicy.** Policy phải mở cho `atenet-egress`, vì runtime trong actor lưu task về controller qua đó; chặn
+thì agent không khởi động được. EgressPolicy chỉ lọc theo origin, không theo đường dẫn. Agent không có tool gửi HTTP tuỳ ý nên
+model không dùng được đường này, nhưng mã độc chạy trong actor thì có thể gọi thẳng endpoint A2A của controller.

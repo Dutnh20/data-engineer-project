@@ -18,7 +18,7 @@ spec:
       ports:
         - port: 8080
           protocol: TCP
-{{- if .Capabilities.APIVersions.Has "external-secrets.io/v1/ExternalSecret" }}
+{{- if and .Values.feast (.Capabilities.APIVersions.Has "external-secrets.io/v1/ExternalSecret") }}
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -34,6 +34,25 @@ spec:
   dataFrom:
     - extract:
         key: {{ .Values.feast.vaultKey }}
+{{- end }}
+{{- if and .Values.secretEnv (.Capabilities.APIVersions.Has "external-secrets.io/v1/ExternalSecret") }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ .Release.Name }}-env
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  target:
+    name: {{ .Release.Name }}-env
+  data:
+    {{- range $name, $ref := .Values.secretEnv }}
+    - secretKey: {{ $name }}
+      remoteRef: {{ toJson $ref }}
+    {{- end }}
 {{- end }}
 {{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PodMonitor" }}
 ---

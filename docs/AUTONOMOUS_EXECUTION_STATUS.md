@@ -64,9 +64,9 @@ Cập nhật lần cuối: 2026-12-21.
 | T42 | Web API HTTPS | VERIFIED (local) | T08, T39 | `cluster.sh routes` | [ingress_https_v1.txt](edai2/evidence/ingress_https_v1.txt) | — | — |
 | T43 | MCP gateway | VERIFIED | T39 | `infra/k8s/mcp/gateway.yaml` | [mcp_gateway_v1.txt](edai2/evidence/mcp_gateway_v1.txt) | — | — |
 | T44 | kagent 1.x + Substrate | VERIFIED (local) | T07 | `cluster.sh kagent` (thêm guest image), `cluster.sh sandbox-check` | [sandbox_egress_v1.txt](edai2/evidence/sandbox_egress_v1.txt), [agent_platform.md](edai2/agent_platform.md): 8/8 kiểm tra egress R20 PASS | — | — |
-| T45 | Agent 1 (Data/RAG) | NOT_STARTED | T43, T44, T34 | — | — | — | — |
-| T46 | Agent 2 (ML + RAG) | NOT_STARTED | T45 | — | — | — | — |
-| T47 | Coordinator + A2A gateway | NOT_STARTED | T45, T46 | — | — | — | — |
+| T45 | Agent 1 (Data/RAG) | IMPLEMENTED | T43, T44, T34 | `infra/k8s/agents/data-agent.yaml`, `cluster.sh golden data-agent` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 5/5 | Tiêu chí "trace visible" cần T10 | Prompt từ Langfuse: T54 |
+| T46 | Agent 2 (ML + RAG) | VERIFIED (local) | T45 | `infra/k8s/agents/ml-rag-agent.yaml`, `cluster.sh golden ml-rag-agent` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 4/4, có câu dùng cả 3 tool | — | — |
+| T47 | Coordinator + A2A gateway | IMPLEMENTED | T45, T46 | `services/a2a-delegate/`, `infra/k8s/agents/{a2a-gateway,coordinator}.yaml`, `cluster.sh a2a-check` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 3/3; [a2a_gateway_v1.txt](edai2/evidence/a2a_gateway_v1.txt): 9/9 | Tiêu chí "two A2A hops in the trace" cần T10; hiện có metric theo route | — |
 | T48 | KEDA | VERIFIED (local) | T44 | `infra/k8s/agents/worker-pools.yaml`, `cluster.sh agents`, `cluster.sh scale-check` | [keda_scale_v1.txt](edai2/evidence/keda_scale_v1.txt): cả hai pool 2 → 4 → 2 | — | — |
 | T49 | Warm-up, fleet | NOT_STARTED | T48 | — | — | — | — |
 | T50 | agentregistry | NOT_STARTED | T45 | — | — | — | — |

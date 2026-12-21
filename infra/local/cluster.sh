@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|golden|a2a-check|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -182,7 +182,7 @@ EOF
     echo "purchase-propensity: model version $version (alias $alias) served"
     ;;
   mcp)
-    # T39: the 3 MCP servers as releases of helm/mcp-server in namespace mcp, extra args go to every `helm upgrade`
+    # T39 + T47: the 4 MCP servers as releases of helm/mcp-server in namespace mcp, extra args go to every `helm upgrade`
     # (e.g. --set replicas=1). They read Feast as Postgres role feast_reader (SELECT only); its password is generated
     # once, kept in Vault secret/edai/feast-reader and never printed. Hex, because the SQL registry URL embeds it.
     docker build -q -t edai/local-tools:dev tools >/dev/null
@@ -205,7 +205,7 @@ EOF
     kubectl --context k3d-edai apply -f ../k8s/base/namespaces.yaml >/dev/null
     docker build -q -t edai/feature-repo:dev ../../feature_repo >/dev/null
     docker build -q -t edai/rag-tasks:dev -f ../../pipelines/rag/Dockerfile ../../pipelines >/dev/null
-    for svc in feature-mcp rag-mcp ml-mcp; do
+    for svc in feature-mcp rag-mcp ml-mcp a2a-delegate; do
       docker build -q -t "edai/$svc:dev" -f "../../services/$svc/Dockerfile" ../../services >/dev/null
       tag=sha-$(docker image inspect -f '{{.Id}}' "edai/$svc:dev" | cut -c8-19) # changes only when the image does
       docker tag "edai/$svc:dev" "edai/$svc:$tag"
@@ -261,9 +261,10 @@ EOF
         sh -c 'mkdir -p /root/.kube && cat > /root/.kube/config && cd /tmp && kagent install --provider Ollama &&
           helm upgrade kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent --version 1.0.1 -n kagent --reuse-values \
             --wait --set config.sandboxes.guestImage=$GUEST'
-    # 8k context keeps qwen3:4b fully in the 8 GB VRAM; the 64k default spills to CPU (~4x slower).
+    # qwen3:4b-instruct is Qwen3-4B-Instruct-2507, the model vLLM will serve (T27); plain qwen3:4b spends ~500 thinking
+    # tokens per step. 8k context keeps it fully in the 8 GB VRAM; the 64k default spills to CPU (~4x slower).
     kubectl --context k3d-edai -n kagent patch modelconfig default-model-config --type merge \
-      -p '{"spec":{"model":"qwen3:4b","ollama":{"options":{"num_ctx":"8192"}}}}'
+      -p '{"spec":{"model":"qwen3:4b-instruct","ollama":{"options":{"num_ctx":"8192","temperature":"0"}}}}'
     ;;
   agents)
     # T48: KEDA + the agents' WorkerPools (needs `cluster.sh kagent` once).
@@ -278,11 +279,19 @@ EOF
     # R19/R25 (T48): KEDA takes a WorkerPool from 2 to 4 workers and back. Optional argument: the pool.
     tools bash loadtest/worker_pool_scale_check.sh "${@:2}"
     ;;
+  golden)
+    # T45-T47: golden conversations of an agent: cluster.sh golden data-agent. Needs the agent's model to be up.
+    tools bash loadtest/agent_golden_check.sh "$2"
+    ;;
+  a2a-check)
+    # T47 (R24): who may call an agent, through the A2A gateway and around it
+    tools bash loadtest/a2a_gateway_check.sh
+    ;;
   down)
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|down" >&2
+    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|golden|a2a-check|down" >&2
     exit 2
     ;;
 esac

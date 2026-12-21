@@ -19,7 +19,9 @@ URL = sys.argv[1] if len(sys.argv) > 1 else "http://agentgateway-mcp.agentgatewa
 AGENTS = ("data-agent", "ml-rag-agent", "coordinator")
 KEYS = {a: json.loads(os.environ[a.upper().replace("-", "_")])["key"] for a in AGENTS}
 CALLS = {"feature_get_user_features": {"customer_id": 7}, "feature_get_chunk": {"chunk_id": "7dfd1ae48be8553e"},
-         "rag_search_chunks": {"query": "chính sách đổi trả", "top_k": 1}, "ml_predict_purchase": {"customer_id": 7}}
+         "rag_search_chunks": {"query": "chính sách đổi trả", "top_k": 1}, "ml_predict_purchase": {"customer_id": 7},
+         # an empty task: a2a-delegate rejects it, so "tool error" proves the call was let through without running an agent
+         "a2a_delegate": {"agent": "data-agent", "task": ""}}
 INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}}}
 MCP_ACCEPT = {"Accept": "application/json, text/event-stream"}

@@ -1,0 +1,6 @@
+# tool phải gọi (đúng tập này)	các regex câu trả lời phải khớp, nối bằng " & "	câu hỏi
+feature_get_user_features	23	Khách hàng 7 có bao nhiêu đơn hàng trong 90 ngày qua?
+rag_search_chunks	30 ngày & [0-9a-f]{16}	Hàng thời trang được đổi trả trong bao nhiêu ngày?
+feature_get_user_features rag_search_chunks	23 & 7 ngày	Khách hàng 7 có bao nhiêu đơn hàng trong 90 ngày qua, và hàng điện tử được đổi trả trong bao lâu?
+feature_get_chunk	15 ngày	Đọc giúp tôi đoạn tài liệu có chunk_id 949e5fce409e8d5e và cho biết thời hạn đổi trả trong đó.
+feature_get_user_features	[Cc]hưa có|[Kk]hông có|[Kk]hông tìm thấy|[Kk]hông tồn tại	Khách hàng 999999 đã chi tiêu bao nhiêu trong 90 ngày qua?

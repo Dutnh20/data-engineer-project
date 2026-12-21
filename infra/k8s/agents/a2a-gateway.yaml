@@ -1,0 +1,99 @@
+# T47 (R24): A2A gateway. Lời gọi agent tới agent chỉ đi qua agentgateway:
+#   coordinator -> a2a-delegate -> http://agentgateway-mcp.../a2a/<agent> -> kagent-controller /agents/kagent/<agent>
+# Dùng chung Gateway agentgateway-mcp và khoá mcp-agent-keys với MCP gateway (infra/k8s/mcp/gateway.yaml).
+# Mỗi agent một HTTPRoute: metric của gateway tách theo route, và T62 chia traffic A/B trên từng route.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: kagent-a2a
+  namespace: mcp
+spec:
+  a2a:
+    host: kagent-controller.kagent.svc.cluster.local
+    port: 8083
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: a2a-data-agent
+  namespace: mcp
+spec:
+  parentRefs:
+    - {name: agentgateway-mcp, namespace: agentgateway-system, sectionName: http}
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /a2a/data-agent}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: {type: ReplacePrefixMatch, replacePrefixMatch: /agents/kagent/data-agent}
+      backendRefs:
+        - {group: agentgateway.dev, kind: AgentgatewayBackend, name: kagent-a2a}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: a2a-ml-rag-agent
+  namespace: mcp
+spec:
+  parentRefs:
+    - {name: agentgateway-mcp, namespace: agentgateway-system, sectionName: http}
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /a2a/ml-rag-agent}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: {type: ReplacePrefixMatch, replacePrefixMatch: /agents/kagent/ml-rag-agent}
+      backendRefs:
+        - {group: agentgateway.dev, kind: AgentgatewayBackend, name: kagent-a2a}
+---
+# Không có khoá: 401. Khoá của Agent 1, Agent 2: 403, vì hai agent này không được gọi nhau.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: a2a-auth
+  namespace: mcp
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: a2a-data-agent}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: a2a-ml-rag-agent}
+  traffic:
+    apiKeyAuthentication:
+      mode: Strict
+      secretRef: {name: mcp-agent-keys}
+    authorization:
+      policy:
+        matchExpressions:
+          - apiKey.agent == "coordinator"
+    rateLimit:
+      local:
+        - requests: 60
+          unit: Minutes
+          key: apiKey.agent
+---
+# Endpoint A2A của kagent-controller không có xác thực, nên chỉ ba nơi tới được: A2A gateway, kagent UI (sau basic auth của
+# NGINX, T51) và atenet-egress, vì runtime trong actor lưu task về controller (TaskStoreService) qua egress gateway đó.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kagent-controller
+  namespace: kagent
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kagent
+      app.kubernetes.io/component: controller
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: agentgateway-system}
+        - podSelector:
+            matchLabels: {app.kubernetes.io/component: ui}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ate-system}
+          podSelector:
+            matchLabels: {app: atenet-egress}
+      ports:
+        - {port: 8083, protocol: TCP}

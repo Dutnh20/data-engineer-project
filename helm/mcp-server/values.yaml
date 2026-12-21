@@ -1,4 +1,4 @@
-# Giá trị chung; values/<release>.yaml ghi đè theo service. Tên release = tên service (feature-mcp, rag-mcp, ml-mcp).
+# Giá trị chung; values/<release>.yaml ghi đè theo service. Tên release = tên service (feature-mcp, rag-mcp, ml-mcp, a2a-delegate).
 image:
   repository: ""   # bắt buộc, đặt ở values/<release>.yaml
   tag: dev         # CI/cluster.sh đặt tag theo nội dung image, để mỗi bản build mới tạo một rolling update
@@ -8,11 +8,16 @@ replicas: 2
 
 # Thời gian tối đa để pod mới Ready (rag-mcp nạp model embedding ~22 s). Quá hạn thì startupProbe đánh pod hỏng.
 startupSeconds: 60
+# Phải dài hơn lời gọi lâu nhất của service, để rolling update không cắt lời gọi đang chạy.
+terminationGracePeriodSeconds: 30
 
 # Biến EDAI_* của service (services/<svc>/app/main.py, Settings); không chứa secret.
 env: {}
+# Biến lấy từ Vault: TÊN_BIẾN: {key: <đường dẫn Vault>, property: <trường>}.
+secretEnv: {}
 
 # Feast online store + registry SQL trên Postgres; user chỉ đọc, credential từ Vault qua ExternalSecret.
+# Service không đọc Feast đặt `feast: null`.
 feast:
   host: postgres.data.svc.cluster.local
   sslmode: disable   # Postgres local không bật TLS; cloud đặt require

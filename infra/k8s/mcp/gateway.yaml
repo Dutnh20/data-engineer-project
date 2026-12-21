@@ -2,6 +2,7 @@
 #   http://agentgateway-mcp.agentgateway-system.svc.cluster.local/mcp      (Authorization: Bearer <agent key>)
 # A separate Gateway/proxy from the LLM gateway (infra/k8s/llm/agentgateway.yaml), so the two API-key policies never merge.
 # The MCP servers' NetworkPolicy (helm/mcp-server) admits only agentgateway-system, ingress and monitoring.
+# The same Gateway carries agent-to-agent traffic on /a2a/<agent> (infra/k8s/agents/a2a-gateway.yaml, T47).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayParameters
 metadata:
@@ -47,7 +48,7 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: mcp
 ---
-# One virtual MCP server. Tool names are unique across servers (feature_*, rag_*, ml_*), so they stay unprefixed.
+# One virtual MCP server. Tool names are unique across servers (feature_*, rag_*, ml_*, a2a_*), so they stay unprefixed.
 # FailOpen: a server that is down drops its tools from the session instead of failing every agent call.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayBackend
@@ -66,6 +67,8 @@ spec:
         static: {backendRef: {name: rag-mcp}, port: 80, protocol: StreamableHTTP}
       - name: ml
         static: {backendRef: {name: ml-mcp}, port: 80, protocol: StreamableHTTP}
+      - name: a2a
+        static: {backendRef: {name: a2a-delegate}, port: 80, protocol: StreamableHTTP}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -133,7 +136,7 @@ spec:
           key: apiKey.agent
 ---
 # What it may call (docs/plan/08): tools/list shows each agent only its tools; tools/call of any other tool is rejected.
-# The coordinator has no rule: it delegates to the agents over A2A (T47) and calls no tool itself.
+# The coordinator gets only a2a_delegate: it hands work to the agents (T47) and reads no data itself.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata:
@@ -152,3 +155,4 @@ spec:
           matchExpressions:
             - apiKey.agent == "data-agent" && (mcp.tool.name.startsWith("feature_") || mcp.tool.name.startsWith("rag_"))
             - apiKey.agent == "ml-rag-agent" && mcp.tool.name in ["feature_get_user_features", "ml_predict_purchase", "rag_search_chunks"]
+            - apiKey.agent == "coordinator" && mcp.tool.name == "a2a_delegate"

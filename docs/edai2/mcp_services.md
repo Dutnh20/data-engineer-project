@@ -230,7 +230,7 @@ Agent không gọi thẳng 3 MCP server. Chúng gọi một route MCP duy nhất
 | Xác thực | `AgentgatewayPolicy mcp-auth` trên HTTPRoute: `apiKeyAuthentication` chế độ `Strict`. Không có key hoặc sai key thì nhận 401 |
 | Header caller | Cùng policy: gateway ghi đè `x-edai-caller` bằng `apiKey.agent`. Label `caller` trong metric `edai_mcp_tool_calls_total` vì vậy lấy từ key, client không tự khai được |
 | Rate limit | `rateLimit.local`: 600 request/phút cho mỗi agent (key `apiKey.agent`), vượt thì 429 |
-| Phân quyền tool | `AgentgatewayPolicy mcp-tools` trên backend: biểu thức CEL theo `apiKey.agent` và `mcp.tool.name`. `data-agent` dùng `feature_*` và `rag_*`. `ml-rag-agent` dùng `feature_get_user_features`, `ml_predict_purchase`, `rag_search_chunks`. `coordinator` chưa có tool nào: nó giao việc qua A2A (T47); nếu T47 dùng tool `a2a-delegate` thì thêm một rule cho tool đó |
+| Phân quyền tool | `AgentgatewayPolicy mcp-tools` trên backend: biểu thức CEL theo `apiKey.agent` và `mcp.tool.name`. `data-agent` dùng `feature_*` và `rag_*`. `ml-rag-agent` dùng `feature_get_user_features`, `ml_predict_purchase`, `rag_search_chunks`. `coordinator` chỉ dùng `a2a_delegate` để giao việc qua A2A (T47) |
 | Chặn đường tắt | NetworkPolicy của chart (T39) chỉ nhận traffic vào cổng 8080 từ `agentgateway-system`, `ingress`, `monitoring` |
 
 **Nghiệm thu** ([loadtest/mcp_gateway_check.py](../../loadtest/mcp_gateway_check.py) chạy trong pod ở namespace `mcp`
@@ -242,7 +242,7 @@ bằng MCP SDK client như một agent thật; evidence: [evidence/mcp_gateway_v
 | Gọi thẳng `feature-mcp` từ namespace `mcp` | Bị chặn (ConnectError) |
 | `data-agent` | `tools/list` chỉ có 3 tool được phép; gọi được cả 3; `ml_predict_purchase` bị từ chối |
 | `ml-rag-agent` | `tools/list` có `feature_get_user_features`, `ml_predict_purchase`, `rag_search_chunks`; gọi được cả 3; `feature_get_chunk` bị từ chối |
-| `coordinator` | `tools/list` rỗng; cả 4 tool bị từ chối |
+| `coordinator` | Lúc nghiệm thu T43: `tools/list` rỗng, cả 4 tool bị từ chối. Từ T47: chỉ có `a2a_delegate` ([agent_platform.md](agent_platform.md), mục 5) |
 | Giả header `x-edai-caller: ml-rag-agent` bằng key của `data-agent` | Prometheus chỉ ghi `caller="data-agent"` |
 | 3 000 request liên tiếp của `coordinator` trong 4,6 s | 1 092 qua (405, vì là GET), 1 908 bị 429 |
 | Metric gateway | `agentgateway_mcp_requests_total{method="tools/call"}`: lời gọi bị từ chối có `outcome="gateway_error"`, dùng được cho dashboard agent (T61) |
