@@ -113,7 +113,7 @@ spec:
   policies:
     - name: basic-auth
       namespace: ingress
-    - name: kibana-rate-limit
+    - name: ui-rate-limit
       namespace: ingress
   upstreams:
     - name: kibana

@@ -228,7 +228,7 @@ bash infra/local/cluster.sh routes   # chạy lại được; cluster tạo trư
 
 | Route | Bảo vệ | Đích |
 |---|---|---|
-| `https://grafana.edai.localhost` | Basic auth (Policy `ingress/basic-auth`, htpasswd từ Vault) + `ui-rate-limit` 20 r/s, burst 100 theo IP; sau đó vẫn phải đăng nhập Grafana | `kube-prometheus-stack-grafana` |
+| `https://grafana.edai.localhost` | Basic auth (Policy `ingress/basic-auth`, htpasswd từ Vault) + `ui-rate-limit` 20 r/s, burst 400 theo IP; sau đó vẫn phải đăng nhập Grafana | `kube-prometheus-stack-grafana` |
 | `https://api.edai.localhost/v1/` | API key trong header `X-API-Key` (Policy `mcp/api-key`, Secret kiểu `nginx.org/apikey` từ Vault). Chỉ mở `/v1/`: `/mcp`, `/metrics`, `/healthz`, `/docs` trả 404 | REST của `feature-mcp` (Web API của R43) |
 | `https://llm.edai.localhost` | `rate-limit` 10 r/s; API key do agentgateway kiểm | LLM gateway, chưa có backend cho tới T29 |
 
@@ -242,7 +242,7 @@ Let's Encrypt. Route `api.` không giới hạn theo IP, vì Locust (T41) chạy
 |---|---|
 | Chứng chỉ hợp lệ | `issuer=CN=edai-local-ca`, SAN đúng host, `openssl -verify_return_error` qua; không có CA thì curl báo `SEC_E_UNTRUSTED_ROOT` |
 | Grafana không có / sai mật khẩu (R37, R42) | 401 / 401; đúng mật khẩu: `/api/health` 200 |
-| Grafana chịu burst (R42) | 300 request song song: 120 qua (200), 180 bị 429 |
+| Grafana chịu burst (R42) | 700 request song song: 424 qua (200), 276 bị 429 (burst 400; đo lại 2026-12-21) |
 | Web API (R43) | Không key 401, sai key 403, đúng key 200; id không hợp lệ 422 (Pydantic) |
 | Không lộ endpoint nội bộ | `/mcp`, `/metrics`, `/healthz`, `/docs` qua `api.` đều 404 |
 

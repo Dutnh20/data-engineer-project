@@ -23,9 +23,9 @@ echo "no CA given (system trust only): $(curl -sS -o /dev/null "$grafana/" 2>&1 
 echo "grafana without credentials: $(code "$grafana/")"
 echo "grafana wrong password: $(printf 'user = "admin:wrong"\n' | code -K - "$grafana/")"
 echo "grafana with credentials, /api/health: $(auth | code -K - "$grafana/api/health")"
-# Rate limit ui-rate-limit: 20 r/s with a burst of 100 per client IP. 300 parallel requests should hit 429.
-echo "grafana 300 parallel requests: $(auth | curl -sS "${tls[@]}" -K - --parallel --parallel-max 100 \
-  -o /dev/null -w '%{http_code}\n' "$grafana/api/health?n=[1-300]" | sort | uniq -c | tr -s ' \n' ' ')"
+# Rate limit ui-rate-limit: 20 r/s with a burst of 400 per client IP. 700 parallel requests should hit 429.
+echo "grafana 700 parallel requests: $(auth | curl -sS "${tls[@]}" -K - --parallel --parallel-max 100 \
+  -o /dev/null -w '%{http_code}\n' "$grafana/api/health?n=[1-700]" | sort | uniq -c | tr -s ' \n' ' ')"
 
 echo "api without key: $(code "$api/v1/users/7/features")"
 echo "api wrong key: $(key wrong | code -K - "$api/v1/users/7/features")"

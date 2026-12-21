@@ -1,0 +1,14 @@
+T61 (R51): dashboard edai-agents, 2026-12-21, k3d local, sau các bộ câu hỏi golden của 3 agent
+$ python scripts/dashboard_check.py http://127.0.0.1:9090 infra/k8s/monitoring/edai-agents-dashboard.json
+== EDAI Agent (R51) (infra/k8s/monitoring/edai-agents-dashboard.json)
+OK      3 series, first      3.333 | Lời gọi tới từng agent (mỗi 5 phút)
+OK      4 series, first      2.105 | Coordinator giao việc qua A2A gateway (mỗi 5 phút)
+OK      7 series, first      2.106 | Lời gọi từng MCP tool theo agent (mỗi 5 phút)
+OK      5 series, first     0.3333 | Tỉ lệ lỗi của từng tool
+OK      7 series, first          8 | Lỗi của tool theo loại (từ khi service chạy)
+OK      3 series, first       9250 | Thời gian p95: agent trả lời
+OK      5 series, first      2.275 | Thời gian p95: MCP tool
+OK      2 series, first          2 | Số worker của agent (KEDA)
+exit 0
+
+ui-rate-limit burst 400: mở dashboard Grafana lần đầu 269 file 200, 0 file 429; 700 request song song: 424 qua, 276 bị 429

@@ -46,26 +46,12 @@ spec:
     zoneSize: 10M
     rejectCode: 429
 ---
-# Giao diện web (Grafana, sau này Kibana, Jaeger): một lần mở trang tải vài chục file tĩnh cùng lúc, nên burst lớn hơn.
+# Giao diện web: lần mở đầu tải hơn 200 file tĩnh cùng lúc. Burst 100 từng làm Kibana (96 file 429) và dashboard Grafana
+# (37 file 429) không lên được.
 apiVersion: k8s.nginx.org/v1
 kind: Policy
 metadata:
   name: ui-rate-limit
-  namespace: ingress
-spec:
-  rateLimit:
-    rate: 20r/s
-    burst: 100
-    noDelay: true
-    key: ${binary_remote_addr}
-    zoneSize: 10M
-    rejectCode: 429
----
-# Kibana tải hơn 200 file JS trong lần mở đầu: với burst 100 của ui-rate-limit, 96 file bị 429 và trang không lên.
-apiVersion: k8s.nginx.org/v1
-kind: Policy
-metadata:
-  name: kibana-rate-limit
   namespace: ingress
 spec:
   rateLimit:

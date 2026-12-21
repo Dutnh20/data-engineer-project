@@ -8,7 +8,7 @@ Cập nhật lần cuối: 2026-12-21.
 
 - Docker Desktop, WSL và Ollama chỉ bật khi làm việc; cuối phiên dừng hết (`k3d cluster stop edai`, Compose stop,
   `wsl --shutdown`).
-- Disk Docker đã compact ngày 2026-12-21; D: còn khoảng 15 GB trống. Watchdog dừng node nếu D: < 4 GB.
+- Disk Docker đã compact ngày 2026-12-21; D: còn khoảng 7 GB trống (pagefile của Windows nở tới 17 GB, disk ảo 118 GB). Watchdog dừng node nếu D: < 4 GB.
 - RAM là giới hạn chính: VM 11,7 GB không chạy nổi mọi thứ cùng lúc. Đang để 0 replica: KFP, MLflow, agentregistry,
   `llm-d-router-epp`, Elasticsearch + Kibana và monitoring (cách bật lại: [observability.md](edai2/observability.md) mục 5),
   `kagent-tools`, `kserve-controller-manager`.
@@ -83,7 +83,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T58 | Dashboard Web API | VERIFIED (local) | T36 | `infra/k8s/monitoring/edai-web-api-dashboard.json`, `install.sh mcp` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt), [observability.md](edai2/observability.md) | — | — |
 | T59 | Dashboard tài nguyên tính toán | VERIFIED (local) | T07 | `infra/k8s/monitoring/edai-compute-dashboard.json`, `install.sh base` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt) | — | Hàng GPU thêm ở T32 |
 | T60 | Liên kết trace và log | VERIFIED (local) | T09, T10 | `loadtest/trace_check.sh`, `cluster.sh trace-check` | [observability_v1.txt](edai2/evidence/observability_v1.txt): một trace ID tìm ra log của 4 service | — | — |
-| T61 | Telemetry agent | NOT_STARTED | T43, T47 | — | — | — | — |
+| T61 | Telemetry agent | VERIFIED (local) | T43, T47, T10 | `infra/k8s/monitoring/edai-agents-dashboard.json`, `install.sh agents` | [agent_telemetry_v1.txt](edai2/evidence/agent_telemetry_v1.txt): 8/8 truy vấn; [ảnh](edai2/evidence/agent_dashboard_v1.png) | — | Hàng A/B thêm ở T62 |
 | T62 | A/B agent | NOT_STARTED | T47, T61 | — | — | — | — |
 | T63 | Ragas gate | NOT_STARTED | T18 | — | — | — | — |
 | T64 | Chaos Mesh | NOT_STARTED | T39, T41 | — | — | — | — |

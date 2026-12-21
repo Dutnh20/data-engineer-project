@@ -161,6 +161,7 @@ if [[ $stage == agents ]]; then
   kubectl apply -f infra/k8s/agents/worker-pools.yaml
   kubectl apply -f infra/k8s/agents/data-agent.yaml -f infra/k8s/agents/ml-rag-agent.yaml # Agent 1, 2 (T45, T46)
   kubectl apply -f infra/k8s/agents/a2a-gateway.yaml -f infra/k8s/agents/coordinator.yaml # T47, cần a2a-delegate (stage mcp)
+  dashboard edai-agents-dashboard infra/k8s/monitoring/edai-agents-dashboard.json # R51 (T61), metric từ span cần stage observability
 fi
 
 if [[ $stage == registry || $stage == all ]]; then

@@ -9,7 +9,8 @@
 | T09: log mọi namespace trong Kibana (R38, R48) | Xong ngày 2026-12-21 (k3d local) | Mục 3, [evidence/observability_v1.txt](evidence/observability_v1.txt), [ảnh Kibana](evidence/kibana_ui_v1.png) |
 | T10: trace trong Jaeger (R39, R49) | Xong ngày 2026-12-21 (k3d local) | Mục 4, [evidence/observability_v1.txt](evidence/observability_v1.txt), [ảnh Jaeger](evidence/jaeger_trace_v1.png) |
 | T60: từ trace ID tìm ra log | Xong ngày 2026-12-21 (k3d local) | Mục 5, [evidence/observability_v1.txt](evidence/observability_v1.txt) |
-| T61, T62: telemetry agent, A/B agent | Chưa làm | |
+| T61: dashboard agent (R51) | Xong ngày 2026-12-21 (k3d local) | Mục 6, [evidence/agent_telemetry_v1.txt](evidence/agent_telemetry_v1.txt), [ảnh](evidence/agent_dashboard_v1.png) |
+| T62: A/B agent | Chưa làm | |
 
 ```bash
 bash infra/local/cluster.sh base   # monitoring + dashboard compute
@@ -95,8 +96,8 @@ field tuỳ ý mà không làm phình mapping hay xung đột kiểu. Dòng gố
 `logs-k8s-*`, `jaeger` chỉ dùng `jaeger-*`, `kibana-viewer` chỉ đọc. NetworkPolicy chặn các namespace khác tới cổng 9200.
 Người đã qua basic auth của NGINX vào Kibana bằng `kibana-viewer`.
 
-**Giới hạn tần suất riêng cho Kibana.** Lần mở đầu, Kibana tải hơn 200 file JS. Với `ui-rate-limit` (burst 100), 96 file
-bị 429 và trang không lên, nên Kibana dùng `kibana-rate-limit` (cùng 20 request/giây, burst 400).
+**Giới hạn tần suất.** Lần mở đầu, Kibana và Grafana tải hơn 200 file tĩnh cùng lúc. Với burst 100 của `ui-rate-limit`, 96
+file của Kibana và 37 file của Grafana bị 429 nên trang không lên. Burst nay là 400, tốc độ vẫn 20 request/giây.
 
 ## 4. T10: trace (R39, R49)
 
@@ -150,3 +151,21 @@ kubectl -n monitoring scale deploy,sts --all --replicas=0                       
 
 **Vault làm nghẽn đĩa.** Vault local từng bị giới hạn 256 MB, bằng đúng mức nó dùng, nên phải đọc lại file chương trình từ đĩa
 khoảng 300 MB/giây. Giới hạn nay là 768 MB ([vault.yaml](../../infra/local/values/vault.yaml)).
+
+## 6. T61: hoạt động của agent (R51)
+
+Dashboard [edai-agents](../../infra/k8s/monitoring/edai-agents-dashboard.json), nạp ở stage `agents` của `install.sh`.
+
+| Câu hỏi | Metric |
+|---|---|
+| Mỗi agent được gọi bao nhiêu lần | `traces_calls_total` của span `invoke_agent*` (OTel Collector tính từ trace) |
+| Coordinator giao việc cho ai | `agentgateway_requests_total` theo route `mcp/a2a-*` |
+| Mỗi tool được agent nào gọi | `edai_mcp_tool_calls_total` theo `tool, caller`; `caller` do gateway gắn từ API key |
+| Tool nào lỗi, lỗi gì | `edai_mcp_tool_calls_total{status="error"}` và `edai_mcp_tool_errors_total` theo `error_type` |
+| Trả lời mất bao lâu (p95) | `traces_duration_milliseconds_bucket`, `edai_mcp_tool_duration_seconds_bucket` |
+| Đang có bao nhiêu worker | `kube_deployment_status_replicas_ready` của `wp-*` |
+
+Kết quả 2026-12-21: cả 8 truy vấn có dữ liệu. Các đợt `upstream_timeout` trên ảnh là lúc máy local quá tải (mục 5).
+
+**Giới hạn.** p95 của agent tính từ bucket tới 60 giây, nên trên 10 giây chỉ là ước lượng thô. Collector khởi động lại thì
+bộ đếm từ span về 0; `increase()` xử lý được, nhưng lời gọi đầu tiên của một chuỗi mới không được tính.
