@@ -95,6 +95,40 @@ spec:
               - name: Authorization # header basic auth không được đi tiếp xuống kagent
                 value: ""
 ---
+# agentregistry UI (R41, T50). Bản OSS không có phân quyền: basic auth ở đây là lớp xác thực duy nhất.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: registry
+  namespace: agentregistry
+spec:
+  ingressClassName: nginx
+  host: registry.${EDAI_DOMAIN}
+  tls:
+    secret: registry-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: basic-auth
+      namespace: ingress
+    - name: ui-rate-limit
+      namespace: ingress
+  upstreams:
+    - name: agentregistry
+      service: agentregistry
+      port: 12121
+  routes:
+    - path: /
+      action:
+        proxy:
+          upstream: agentregistry
+          requestHeaders:
+            set:
+              - name: Authorization
+                value: ""
+---
 # Web API (R43): chỉ mở REST /v1/ của feature-mcp. /mcp đi qua MCP gateway trong cluster (T43); /metrics, /healthz,
 # /readyz không ra ngoài. Không giới hạn theo IP ở đây vì Locust (T41) chạy từ một máy; mỗi request phải có API key.
 apiVersion: k8s.nginx.org/v1

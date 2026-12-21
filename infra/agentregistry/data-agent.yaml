@@ -1,0 +1,14 @@
+# Catalog agentregistry (T50). Agent chạy trên kagent: infra/k8s/agents/data-agent.yaml
+apiVersion: ar.dev/v1alpha1
+kind: Agent
+metadata:
+  name: data-agent
+spec:
+  title: "Agent 1: Data/RAG"
+  description: "Trả lời câu hỏi về dữ liệu khách hàng và tài liệu của cửa hàng"
+  source:
+    repository:
+      url: https://github.com/Dutnh20/data-engineer-project
+  mcpServers:
+    - {kind: MCPServer, name: feature-mcp}
+    - {kind: MCPServer, name: rag-mcp}

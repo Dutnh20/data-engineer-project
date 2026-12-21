@@ -9,3 +9,9 @@ RUN apk add --no-cache bash ca-certificates curl gettext git \
  && chmod 0755 /usr/local/bin/kagent
 COPY --from=alpine/helm:3.22.2 /usr/bin/helm /usr/local/bin/helm
 COPY --from=registry.k8s.io/kubectl:v1.37.3 /bin/kubectl /usr/local/bin/kubectl
+# arctl: đăng agent và MCP server lên agentregistry (T50)
+ARG ARCTL_VERSION=0.5.0
+RUN base=https://github.com/agentregistry-dev/agentregistry/releases/download/v${ARCTL_VERSION} \
+ && curl -fsSLo /usr/local/bin/arctl "$base/arctl-linux-amd64" \
+ && echo "$(curl -fsSL "$base/arctl-linux-amd64.sha256" | cut -d' ' -f1)  /usr/local/bin/arctl" | sha256sum -c - \
+ && chmod 0755 /usr/local/bin/arctl

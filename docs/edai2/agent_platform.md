@@ -11,7 +11,7 @@
 | T46: Agent 2 `ml-rag-agent` (R22) | Xong ngày 2026-12-21 (k3d local), golden 4/4 | Mục 4, cùng file |
 | T47: coordinator + A2A gateway (R24, R25) | Chạy ngày 2026-12-21, golden 3/3; còn thiếu trace hai chặng (T10) | Mục 5, [evidence/a2a_gateway_v1.txt](evidence/a2a_gateway_v1.txt) |
 | T49: warm-up và agent fleet (R27) | Xong ngày 2026-12-21 (k3d local) | Mục 6, [evidence/fleet_v1.txt](evidence/fleet_v1.txt) |
-| T50: agentregistry | Chưa làm | |
+| T50: agentregistry (R08, R21, R26, R41) | Xong ngày 2026-12-21 (k3d local) | Mục 7, [evidence/agentregistry_v1.txt](evidence/agentregistry_v1.txt) |
 
 ## 1. T44: kagent và sandbox
 
@@ -185,3 +185,20 @@ worker nên phiên mới không phải chờ bước đó.
 **Fleet.** 20 phiên trả lời xong trong 18 s, tối đa 6 worker, 4 lượt cùng lúc. Lượt hỏi thứ hai trong phiên cũ vẫn chạy được
 sau khi actor bị tạm dừng. [Trang Substrate trong UI](evidence/fleet_substrate_ui_v1.png) lúc đó có 107 actor trên 9 worker,
 1 worker bận.
+
+## 7. T50: agentregistry
+
+```bash
+bash infra/local/cluster.sh registry   # database, chart 0.5.0, rồi arctl apply infra/agentregistry/*.yaml
+bash infra/local/cluster.sh routes     # https://registry.edai.localhost
+```
+
+agentregistry 0.5.0 giữ catalog của 4 MCP server và 3 agent ([infra/agentregistry/](../../infra/agentregistry/)); mỗi agent tham
+chiếu các MCP server nó dùng. Ảnh UI: [MCP server](evidence/agentregistry_ui_v1.png), [agent](evidence/agentregistry_ui_agents_v1.png).
+
+- **Chỉ là catalog.** Bản 0.5.0 chưa hỗ trợ deploy lên kagent 1.x, nên agent được deploy bằng manifest trong
+  `infra/k8s/agents/`. RBAC của chart tắt: nút Deploy trong UI không tạo được gì trong cluster.
+- **Dữ liệu.** Database `agentregistry` trên Postgres; chuỗi kết nối lấy từ Vault `secret/edai/agentregistry-db`.
+- **Quyền truy cập.** Bản OSS cho mọi người đọc và ghi. NGINX basic auth là lớp xác thực duy nhất (401 khi không có hoặc sai mật
+  khẩu), NetworkPolicy chặn pod khác gọi thẳng. CI đăng bằng `arctl` qua `kubectl port-forward`.
+- **URL của MCP server** trong catalog là MCP gateway, vì agent chỉ tới được các server qua gateway.

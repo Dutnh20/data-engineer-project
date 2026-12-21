@@ -22,4 +22,5 @@ items:
   - {apiVersion: v1, kind: Namespace, metadata: {name: llm}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: agentgateway-system}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: kagent}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: agentregistry}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: agents, labels: {edai.dev/agents: "true"}}}

@@ -1,0 +1,15 @@
+# agentregistry 0.5.0 (T50, R08, R41): chỉ dùng làm catalog (arctl apply + UI). Không deploy agent từ registry, vì 0.5.0 chưa
+# hỗ trợ kagent 1.x; do đó tắt RBAC. Token ServiceAccount vẫn phải gắn (server đọc nó lúc khởi động) nhưng không có quyền gì.
+database:
+  postgres:
+    type: external
+    external:
+      secretRef: {name: agentregistry-db}
+rbac:
+  enabled: false
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {memory: 512Mi}
+nodeSelector: {pool: serving}
+tolerations:
+  - {key: workload, operator: Equal, value: serving, effect: NoSchedule}

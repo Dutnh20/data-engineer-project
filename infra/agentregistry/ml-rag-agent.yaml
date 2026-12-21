@@ -1,0 +1,15 @@
+# Catalog agentregistry (T50). Agent chạy trên kagent: infra/k8s/agents/ml-rag-agent.yaml
+apiVersion: ar.dev/v1alpha1
+kind: Agent
+metadata:
+  name: ml-rag-agent
+spec:
+  title: "Agent 2: ML + RAG"
+  description: "Dự đoán khả năng mua hàng của khách và đề xuất dựa trên tài liệu của cửa hàng"
+  source:
+    repository:
+      url: https://github.com/Dutnh20/data-engineer-project
+  mcpServers:
+    - {kind: MCPServer, name: feature-mcp}
+    - {kind: MCPServer, name: ml-mcp}
+    - {kind: MCPServer, name: rag-mcp}

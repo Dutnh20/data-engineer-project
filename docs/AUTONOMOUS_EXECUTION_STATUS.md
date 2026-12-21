@@ -69,7 +69,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T47 | Coordinator + A2A gateway | IMPLEMENTED | T45, T46 | `services/a2a-delegate/`, `infra/k8s/agents/{a2a-gateway,coordinator}.yaml`, `cluster.sh a2a-check` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 3/3; [a2a_gateway_v1.txt](edai2/evidence/a2a_gateway_v1.txt): 9/9 | Tiêu chí "two A2A hops in the trace" cần T10; hiện có metric theo route | — |
 | T48 | KEDA | VERIFIED (local) | T44 | `infra/k8s/agents/worker-pools.yaml`, `cluster.sh agents`, `cluster.sh scale-check` | [keda_scale_v1.txt](edai2/evidence/keda_scale_v1.txt): cả hai pool 2 → 4 → 2 | — | — |
 | T49 | Warm-up, fleet | VERIFIED (local) | T48 | `cluster.sh fleet-check` | [fleet_v1.txt](edai2/evidence/fleet_v1.txt): 20 phiên / tối đa 6 worker; lạnh 2,80 s, ấm 0,35 s | — | — |
-| T50 | agentregistry | NOT_STARTED | T45 | — | — | — | — |
+| T50 | agentregistry | VERIFIED (local) | T45 | `infra/agentregistry/`, `infra/helm/values/agentregistry.yaml`, `cluster.sh registry` | [agentregistry_v1.txt](edai2/evidence/agentregistry_v1.txt): 4 MCP server, 3 agent; UI 401/401/200 | — | Đăng tự động từ CI: T54, T55 |
 | T51 | Route kagent UI | VERIFIED (local) | T08, T44 | VirtualServer `agents` (`cluster.sh routes`), `loadtest/agents_ui_check.py` | [agents_ui_v1.txt](edai2/evidence/agents_ui_v1.txt): 401/401/200; chat qua UI trong Edge PASS; 300 request → 116 × 200, 184 × 429 | — | — |
 | T52 | Jenkins nền | NOT_STARTED | T05 | — | — | Cần VM (T04, T05) | — |
 | T53 | CI/CD RAG | NOT_STARTED | T52 | — | — | — | — |

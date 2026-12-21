@@ -3,7 +3,7 @@
 # Chạy lại được nhiều lần (helm upgrade --install, kubectl apply).
 # Cần: kubectl trỏ vào cluster, helm >= 3.8 (OCI), envsubst; Vault đã có secret ở các file có comment "vault kv put".
 #
-#   install.sh [base|ml|mcp|llm|agents|routes|all]   (mặc định all)
+#   install.sh [base|ml|mcp|llm|agents|registry|routes|all]   (mặc định all)
 #     base   : bước 1-4, namespace/CRD, ESO + Vault store, cert-manager, monitoring, NGINX (T07)
 #     ml     : MLflow (T22), Kubeflow Pipelines (T23); MLflow cần Postgres/MinIO ở Service data/postgres, data/minio
 #              và secret/edai/mlflow, pipeline huấn luyện (T24) cần secret/edai/ml-training trong Vault;
@@ -12,6 +12,7 @@
 #              3 MCP server là release Helm do CI / infra/local/cluster.sh mcp deploy (tag image = bản build)
 #     llm    : bước 5, agentgateway, model server, kagent ModelConfig
 #     agents : KEDA + WorkerPool của agent (T48); cần kagent + Substrate đã cài (`kagent install`), nên không nằm trong all
+#     registry : agentregistry (T50), cần database và secret/edai/agentregistry-db trong Vault
 #     routes : bước 6, VirtualServer ra ngoài (T08, T42), cần secret/edai/ingress và secret/edai/web-api-keys trong Vault
 # Cloud:
 #   EDAI_DOMAIN=edai.example.com ACME_EMAIL=... INGRESS_IP=... CLUSTER_ISSUER=letsencrypt-staging \
@@ -21,7 +22,7 @@
 set -euo pipefail
 stage=${1:-all}
 target=${EDAI_TARGET:-cloud}
-case "$stage" in base|ml|mcp|llm|agents|routes|all) ;; *) echo "usage: $0 [base|ml|mcp|llm|agents|routes|all]" >&2; exit 2 ;; esac
+case "$stage" in base|ml|mcp|llm|agents|registry|routes|all) ;; *) echo "usage: $0 [base|ml|mcp|llm|agents|registry|routes|all]" >&2; exit 2 ;; esac
 if [[ $target == local ]]; then
   : "${VAULT_SERVER:=http://vault.vault.svc:8200}" "${CLUSTER_ISSUER:=edai-local-ca}" "${INGRESS_IP:=}"
   if [[ $stage == routes || $stage == all ]]; then : "${EDAI_DOMAIN:?}"; fi
@@ -141,8 +142,15 @@ if [[ $stage == agents ]]; then
   kubectl apply -f infra/k8s/agents/a2a-gateway.yaml -f infra/k8s/agents/coordinator.yaml # T47, cần a2a-delegate (stage mcp)
 fi
 
+if [[ $stage == registry || $stage == all ]]; then
+  kubectl apply -f infra/k8s/base/namespaces.yaml
+  kubectl apply -f infra/k8s/agents/registry.yaml
+  kubectl -n agentregistry wait --for=condition=Ready externalsecret/agentregistry-db --timeout=2m
+  up agentregistry oci://ghcr.io/agentregistry-dev/agentregistry/charts/agentregistry 0.5.0 agentregistry -f $values/agentregistry.yaml
+fi
+
 if [[ $stage == routes || $stage == all ]]; then
-  # 6. Route ra ngoài (sau cùng, khi Service đích đã có): grafana., api., llm., agents.<domain>.
+  # 6. Route ra ngoài (sau cùng, khi Service đích đã có): grafana., api., llm., agents., registry.<domain>.
   kubectl apply -f infra/k8s/ingress/policies.yaml
   subst infra/k8s/ingress/virtualservers.yaml | kubectl apply -f -
 fi

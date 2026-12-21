@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|golden|a2a-check|fleet-check|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|agents|registry|sandbox-check|scale-check|golden|a2a-check|fleet-check|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -245,6 +245,7 @@ EOF
     kubectl --context k3d-edai -n monitoring wait --for=condition=Ready certificate/grafana-tls --timeout=2m
     kubectl --context k3d-edai -n mcp wait --for=condition=Ready certificate/api-tls --timeout=2m
     kubectl --context k3d-edai -n kagent wait --for=condition=Ready certificate/agents-tls --timeout=2m
+    kubectl --context k3d-edai -n agentregistry wait --for=condition=Ready certificate/registry-tls --timeout=2m
     # The CA certificate (public) for curl --cacert or to trust it in the OS/browser.
     kubectl --context k3d-edai -n cert-manager get secret edai-local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d \
       > "$(dirname "$VAULT_INIT")/edai-local-ca.crt"
@@ -271,6 +272,28 @@ EOF
     docker build -q -t edai/local-tools:dev tools >/dev/null
     tools bash infra/helm/install.sh agents
     ;;
+  registry)
+    # T50: agentregistry as a catalog on the Compose Postgres (role + database agentregistry; password only in Vault
+    # secret/edai/agentregistry-db), then publish infra/agentregistry/*.yaml with arctl.
+    docker build -q -t edai/local-tools:dev tools >/dev/null
+    link_data
+    if vault_root 'vault kv get secret/edai/agentregistry-db >/dev/null 2>&1' </dev/null; then
+      db_pw=$(vault_root 'vault kv get -field=password secret/edai/agentregistry-db' </dev/null | tr -d '\r')
+    else
+      db_pw=$(openssl rand -hex 24)
+      printf '{"password":"%s","url":"postgres://agentregistry:%s@postgres.data.svc.cluster.local:5432/agentregistry?sslmode=disable"}' \
+        "$db_pw" "$db_pw" | vault_root 'vault kv put secret/edai/agentregistry-db - >/dev/null'
+    fi
+    docker exec -i edai-synthetic-feast-pg-1 psql -q -U feast -d feast -v ON_ERROR_STOP=1 >/dev/null <<EOF
+SELECT 'CREATE ROLE agentregistry LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'agentregistry')\gexec
+ALTER ROLE agentregistry PASSWORD '$db_pw';
+SELECT 'CREATE DATABASE agentregistry OWNER agentregistry' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'agentregistry')\gexec
+EOF
+    tools bash infra/helm/install.sh registry
+    tools bash -ec 'kubectl -n agentregistry port-forward svc/agentregistry 12121:12121 >/dev/null & sleep 3
+      for f in mcp-servers data-agent ml-rag-agent coordinator; do arctl apply -f infra/agentregistry/$f.yaml; done
+      arctl get mcps; arctl get agents'
+    ;;
   sandbox-check)
     # R20 (T44): egress from a Substrate sandbox is limited to its EgressPolicy origins.
     tools bash loadtest/sandbox_egress_check.sh
@@ -295,7 +318,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|golden|a2a-check|fleet-check|down" >&2
+    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|agents|registry|sandbox-check|scale-check|golden|a2a-check|fleet-check|down" >&2
     exit 2
     ;;
 esac
