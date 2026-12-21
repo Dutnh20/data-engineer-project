@@ -18,7 +18,7 @@ Cập nhật lần cuối: 2026-12-21.
   Prometheus, Alertmanager: 1), keda (3 deployment: 1), ate-system (`ate-api-server`, `ate-idp-server`: 2; các deployment còn lại: 1),
   kagent (controller, default, ui: 1; `wp-coordinator`, `wp-specialists`: 2), tracing (`jaeger`: 1).
 - Jenkins (`edai-ci`): bật lại bằng `cluster.sh jenkins`, tắt bằng `docker compose -p edai-ci stop`.
-- Không có release `llm-server` (chờ driver, xem T27).
+- Không có release `llm-server` (chưa cài, xem T27).
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
   `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`
   → xoá pod MCP đang CrashLoop. Chat với agent cần Ollama trên host (`ollama serve`) cho tới T34.
@@ -53,7 +53,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T24 | Pipeline huấn luyện | VERIFIED | T23 | `ml/pipelines/` | [kfp_training_v1.txt](edai2/evidence/kfp_training_v1.txt) | — | — |
 | T25 | Promotion | VERIFIED | T24 | `ml/promotion.py` | [mlflow_promotion_v1.txt](edai2/evidence/mlflow_promotion_v1.txt) | — | — |
 | T26 | KServe | VERIFIED | T25 | `cluster.sh serve` | [kserve_serving_v1.txt](edai2/evidence/kserve_serving_v1.txt) | — | — |
-| T27 | llm-d router + vLLM (Qwen3-4B FP8) | WAITING_FOR_USER | T03 | `infra/helm/values/llm-d-router.yaml`, `infra/local/values/llm-*.yaml`, `helm/llm-server` (nodeSelector và runtimeClassName theo values, model FP8, vLLM v0.34.0), `install.sh llm-serve`, `cluster.sh llm`, `loadtest/llm_router_check.sh` | Router `deployed`; InferencePool render đúng (cổng 8000, `app: llm-server`). Image vLLM đã có trong node. vLLM thấy GPU (với `runtimeClassName: nvidia`) nhưng torch dừng: "NVIDIA driver too old (found 12060)" | Image vLLM v0.34.0 build cho CUDA 13.0, cần driver ≥ 580; máy đang chạy driver 560.94 (CUDA 12.6). Đã xử lý trước đó: disk Docker chuyển sang D:, layer tải dở bị hỏng | User cập nhật driver NVIDIA ≥ 580, rồi `cluster.sh llm` và `bash loadtest/llm_router_check.sh` |
+| T27 | llm-d router + vLLM (Qwen3-4B FP8) | IN_PROGRESS | T03 | `infra/helm/values/llm-d-router.yaml`, `infra/local/values/llm-*.yaml`, `helm/llm-server` (nodeSelector và runtimeClassName theo values, model FP8, vLLM v0.34.0), `install.sh llm-serve`, `cluster.sh llm`, `loadtest/llm_router_check.sh` | Router `deployed`; InferencePool render đúng (cổng 8000, `app: llm-server`). Image vLLM đã có trong node. vLLM thấy GPU (với `runtimeClassName: nvidia`) nhưng torch dừng: "NVIDIA driver too old (found 12060)" | Image vLLM v0.34.0 build cho CUDA 13.0, cần driver ≥ 580. Đã gỡ ngày 2026-12-21: cài driver 621.47 (CUDA 13.5), chưa chạy lại vLLM. Đã xử lý trước đó: disk Docker chuyển sang D:, layer tải dở bị hỏng | Khởi động lại Windows, dừng Ollama, rồi `cluster.sh llm` và `bash loadtest/llm_router_check.sh` |
 | T28 | Nạp LoRA vào vLLM | NOT_STARTED | T27, T30 | — | — | — | — |
 | T29 | LLM gateway (key, rate limit, PII 451) | NOT_STARTED | T27 | `infra/k8s/llm/agentgateway.yaml` (bản nháp) | — | — | — |
 | T30 | Train LoRA v1/v2 | NOT_STARTED | T11 | `llm/train_lora.py`, `infra/k8s/llm/jobs/train-lora.yaml` (bản nháp) | — | GPU 8 GB: cần QLoRA | — |
