@@ -1,0 +1,13 @@
+# E1 (T64): giết ngay một pod feature-mcp, không cho tắt êm. Script áp dụng hai lần, cách nhau 30 giây.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: e1-pod-kill
+  namespace: mcp
+spec:
+  action: pod-kill
+  gracePeriod: 0
+  mode: one
+  selector:
+    namespaces: [mcp]
+    labelSelectors: {app: feature-mcp}

@@ -150,6 +150,9 @@ kubectl -n logging scale sts edai-es-default --replicas=0                       
 kubectl -n monitoring scale deploy,sts --all --replicas=0                        # bật lại: --replicas=1
 ```
 
+**Prometheus local bỏ số liệu nội bộ của API server.** Chúng chiếm khoảng một nửa trong 318 nghìn chuỗi (k3s xuất lặp lại qua cổng kubelet) mà
+không dashboard nào của dự án dùng ([kube-prometheus-stack.yaml](../../infra/local/values/kube-prometheus-stack.yaml)). Trên cloud vẫn giữ.
+
 **Vault làm nghẽn đĩa.** Vault local từng bị giới hạn 256 MB, bằng đúng mức nó dùng, nên phải đọc lại file chương trình từ đĩa
 khoảng 300 MB/giây. Giới hạn nay là 768 MB ([vault.yaml](../../infra/local/values/vault.yaml)).
 

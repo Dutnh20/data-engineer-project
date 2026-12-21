@@ -1,0 +1,15 @@
+# E2 (T64): feature-mcp tới online store (Postgres) chậm thêm 2 giây, dài hơn hạn đọc 0,5 giây của service.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: e2-store-delay
+  namespace: mcp
+spec:
+  action: delay
+  delay: {latency: 2s}
+  direction: to
+  externalTargets: [postgres.data.svc.cluster.local]
+  mode: all
+  selector:
+    namespaces: [mcp]
+    labelSelectors: {app: feature-mcp}

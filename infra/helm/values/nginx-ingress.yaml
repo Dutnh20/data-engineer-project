@@ -14,6 +14,11 @@ controller:
     setAsDefaultIngress: true
   enableCertManager: true # VirtualServer tự xin chứng chỉ qua spec.tls.cert-manager
   enableSnippets: false
+  config:
+    entries:
+      # Mỗi lần pod của service đổi, NGINX nạp lại cấu hình và đóng kết nối keep-alive đang rảnh; request gửi đúng lúc đó bị mất
+      # (T64, E4). Giữ kết nối rảnh thêm 10 giây cho client dùng nốt.
+      http-snippets: "keepalive_min_timeout 10s;"
   service:
     # IP tĩnh tạo bằng Terraform dns/ (output ingress_ip); install.sh truyền qua --set.
     loadBalancerIP: ""

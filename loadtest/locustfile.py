@@ -14,8 +14,8 @@ from locust import HttpUser, between, events, task
 
 SLA_P95_MS = 300
 SLA_FAIL_RATIO = 0.01
-CUSTOMERS = 2000  # customer ids 1..2000 have online features
-CHUNK_IDS = Path(__file__).with_name("chunk_ids.txt").read_text().split()  # the 444 chunks of corpus v1
+KEYS = int(os.environ.get("EDAI_KEYS", "2000"))  # customer ids 1..2000 have online features; fewer = a hot set (T64)
+CHUNK_IDS = Path(__file__).with_name("chunk_ids.txt").read_text().split()[:KEYS]  # the 444 chunks of corpus v1
 
 
 class WebApiUser(HttpUser):
@@ -27,7 +27,7 @@ class WebApiUser(HttpUser):
 
     @task(3)
     def user_features(self):
-        self.client.get(f"/v1/users/{random.randint(1, CUSTOMERS)}/features", name="/v1/users/{id}/features")
+        self.client.get(f"/v1/users/{random.randint(1, KEYS)}/features", name="/v1/users/{id}/features")
 
     @task(1)
     def chunk(self):

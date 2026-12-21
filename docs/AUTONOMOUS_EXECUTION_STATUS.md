@@ -11,7 +11,7 @@ Cập nhật lần cuối: 2026-12-21.
 - Disk Docker đã compact ngày 2026-12-21; D: còn 7–15 GB trống tuỳ pagefile của Windows (nở tới 17 GB; disk ảo 118 GB). Watchdog dừng node nếu D: < 4 GB.
 - RAM là giới hạn chính: VM 11,7 GB không chạy nổi mọi thứ cùng lúc. Đang để 0 replica: KFP, MLflow, agentregistry,
   `llm-d-router-epp`, Elasticsearch + Kibana và monitoring (cách bật lại: [observability.md](edai2/observability.md) mục 5),
-  `kagent-tools`, `kserve-controller-manager`.
+  `kagent-tools`. `kserve-controller-manager` phải chạy: thiếu nó thì pod predictor không tạo lại được.
   Mỗi MCP server 1 replica, predictor `minReplicas: 1`. `k3s server` phình dần (3,6 GB sau 19 giờ): khởi động lại node
   để trả RAM.
 - Không có release `llm-server` (chờ driver, xem T27).
@@ -86,7 +86,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T61 | Telemetry agent | VERIFIED (local) | T43, T47, T10 | `infra/k8s/monitoring/edai-agents-dashboard.json`, `install.sh agents` | [agent_telemetry_v1.txt](edai2/evidence/agent_telemetry_v1.txt): 8/8 truy vấn; [ảnh](edai2/evidence/agent_dashboard_v1.png) | — | — |
 | T62 | A/B agent | VERIFIED (local) | T47, T61 | `infra/k8s/agents/data-agent-b.yaml`, `loadtest/agent_ab_check.sh`, `cluster.sh ab` | [agent_ab_v1.txt](edai2/evidence/agent_ab_v1.txt): hai lần đo, 30/30 mỗi nhánh, giữ A; [ảnh](edai2/evidence/agent_ab_dashboard_v1.png) | — | Tìm ra và xử lý lỗi scale xuống bỏ dở câu hỏi (T48) |
 | T63 | Ragas gate | NOT_STARTED | T18 | — | — | — | — |
-| T64 | Chaos Mesh | NOT_STARTED | T39, T41 | — | — | — | — |
+| T64 | Chaos Mesh | VERIFIED (local) | T39, T41 | `infra/k8s/chaos/`, `loadtest/chaos_check.sh`, `cluster.sh chaos` | [chaos_v1.txt](edai2/evidence/chaos_v1.txt): E1–E4 đạt khi có bảo vệ; [novel-ideas.md](edai2/novel-ideas.md) | HTTPChaos không chạy được trên kernel WSL2, E3 dùng NetworkChaos | Sửa NGINX đóng kết nối rảnh khi nạp lại cấu hình |
 | T65 | README, docs | NOT_STARTED | tất cả | — | — | — | — |
 | T66 | Evidence, RTM | NOT_STARTED | tất cả | — | — | — | — |
 

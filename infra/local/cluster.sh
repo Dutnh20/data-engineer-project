@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -334,6 +334,17 @@ EOF
     # T62 (R52): A/B of the data agent, 50/50 at the A2A gateway only while it runs (~3 minutes)
     tools bash loadtest/agent_ab_check.sh "${2:-}"
     ;;
+  chaos)
+    # T64 (R57): faults E1-E4 with and without protection (~8 minutes, no LLM). Chaos Mesh is only there while this runs: its
+    # daemon is privileged. PYTHON = a python with loadtest/requirements.txt.
+    kubectl --context k3d-edai annotate ns mcp kserve-models chaos-mesh.org/inject=enabled --overwrite >/dev/null
+    trap 'kubectl --context k3d-edai annotate ns mcp kserve-models chaos-mesh.org/inject- >/dev/null; tools helm uninstall chaos-mesh -n chaos-mesh --wait' EXIT
+    tools helm upgrade --install chaos-mesh chaos-mesh --repo https://charts.chaos-mesh.org --version 2.8.10 -n chaos-mesh \
+      --create-namespace -f infra/helm/values/chaos-mesh.yaml --wait --timeout 8m >/dev/null
+    EDAI_API_KEY=$(vault_root 'vault kv get -field=web-client secret/edai/web-api-keys' </dev/null | tr -d '\r')
+    export EDAI_API_KEY
+    bash ../../loadtest/chaos_check.sh "${2:-all}"
+    ;;
   a2a-check)
     # T47 (R24): who may call an agent, through the A2A gateway and around it
     tools bash loadtest/a2a_gateway_check.sh
@@ -346,7 +357,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|down" >&2
     exit 2
     ;;
 esac

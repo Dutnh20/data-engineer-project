@@ -1,0 +1,12 @@
+# Chaos Mesh 2.8.10 (T64, R57). Công cụ thử nghiệm: `cluster.sh chaos` cài trước khi chạy và gỡ khi xong, vì chaos-daemon chạy
+# privileged và giữ socket containerd của node.
+controllerManager:
+  replicaCount: 1
+  enableFilterNamespace: true # chỉ tác động namespace có annotation chaos-mesh.org/inject=enabled (mcp, kserve-models)
+chaosDaemon:
+  runtime: containerd
+  socketPath: /run/k3s/containerd/containerd.sock # k3s; GKE/EKS: /run/containerd/containerd.sock
+dashboard:
+  create: false
+dnsServer:
+  create: false

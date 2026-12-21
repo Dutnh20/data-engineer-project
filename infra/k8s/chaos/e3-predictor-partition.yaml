@@ -1,0 +1,14 @@
+# E3 (T64): một pod predictor mất mạng hoàn toàn: lời gọi tới nó bị treo, không báo lỗi ngay.
+# Kế hoạch dùng HTTPChaos (cắt kết nối), nhưng nó cần ebtables kiểu cũ mà kernel WSL2 6.18 không có.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: e3-predictor-partition
+  namespace: kserve-models
+spec:
+  action: partition
+  direction: both
+  mode: one
+  selector:
+    namespaces: [kserve-models]
+    labelSelectors: {app: isvc.purchase-propensity-predictor}
