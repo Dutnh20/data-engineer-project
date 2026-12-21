@@ -1,0 +1,48 @@
+T62 (R52): A/B data-agent (temperature 0) và data-agent-b (temperature 0,7), 2026-12-21, k3d local, qwen3:4b-instruct trên Ollama
+
+$ bash infra/local/cluster.sh ab     # lần 1
+== 12 real questions through the A2A gateway at 50/50
+      6 "name":"data-agent"
+      6 "name":"data-agent-b"
+== 30 questions per arm
+a  right tools 30/30, right answers 30/30, p50 3242 ms, p95 9852 ms
+b  right tools 30/30, right answers 30/30, p50 3388 ms, p95 9449 ms
+scores pushed
+decision: keep A
+exit 0
+
+$ bash infra/local/cluster.sh ab     # lần 2: dừng ở bước chia traffic vì scale xuống bỏ dở một câu hỏi (keda_scale_v1.txt)
+{"error": {"code": -32603}} -> FAIL: traffic split, exit 1
+
+$ bash infra/local/cluster.sh ab     # lần 3: tạm dừng scale xuống trong lúc đo
+== 12 real questions through the A2A gateway at 50/50
+      6 "name":"data-agent"
+      6 "name":"data-agent-b"
+== 30 questions per arm
+a  right tools 30/30, right answers 30/30, p50 2607 ms, p95 6004 ms
+b  right tools 30/30, right answers 30/30, p50 3012 ms, p95 5886 ms
+scores pushed
+decision: keep A
+exit 0
+
+Sau khi chạy: trọng số a2a-data-agent = 100 0, annotation paused-scale-in đã gỡ, a2a-check 9/9
+
+Bộ chấm biết báo trượt: đổi một đáp án thành 999 và một tool thành rag_search
+data-agent: 0/2 conversations passed (wrong tools 1, wrong answers 1), exit 1
+
+$ python scripts/dashboard_check.py http://127.0.0.1:9090 infra/k8s/monitoring/edai-agents-dashboard.json
+== EDAI Agent (R51) (infra/k8s/monitoring/edai-agents-dashboard.json)
+OK      4 series, first          0 | Lời gọi tới từng agent (mỗi 5 phút)
+OK      4 series, first      14.74 | Coordinator giao việc qua A2A gateway (mỗi 5 phút)
+OK      7 series, first      55.79 | Lời gọi từng MCP tool theo agent (mỗi 5 phút)
+OK      3 series, first          0 | Tỉ lệ lỗi của từng tool
+OK      6 series, first         12 | Lỗi của tool theo loại (từ khi service chạy)
+OK      4 series, first       4518 | Thời gian p95: agent trả lời
+OK      5 series, first        nan | Thời gian p95: MCP tool
+OK      2 series, first          2 | Số worker của agent (KEDA)
+OK      2 series, first      31.11 | A/B agent: lời gọi tới hai nhánh (mỗi 5 phút)
+OK      2 series, first          0 | A/B agent: tỉ lệ lời gọi tool bị lỗi của hai nhánh
+OK      2 series, first          1 | A/B agent: điểm trên 30 câu hỏi
+OK      2 series, first          1 | A/B agent: điểm trên 30 câu hỏi
+OK      2 series, first      9.852 | A/B agent: thời gian p95 trên 30 câu hỏi
+exit 0

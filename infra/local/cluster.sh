@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|a2a-check|fleet-check|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -327,8 +327,12 @@ EOF
     tools bash loadtest/worker_pool_scale_check.sh "${@:2}"
     ;;
   golden)
-    # T45-T47: golden conversations of an agent: cluster.sh golden data-agent. Needs the agent's model to be up.
-    tools bash loadtest/agent_golden_check.sh "$2"
+    # T45-T47: golden conversations of an agent: cluster.sh golden data-agent [question set]. Needs the agent's model to be up.
+    tools bash loadtest/agent_golden_check.sh "$2" "${3:-}"
+    ;;
+  ab)
+    # T62 (R52): A/B of the data agent, 50/50 at the A2A gateway only while it runs (~3 minutes)
+    tools bash loadtest/agent_ab_check.sh "${2:-}"
     ;;
   a2a-check)
     # T47 (R24): who may call an agent, through the A2A gateway and around it
@@ -342,7 +346,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|a2a-check|fleet-check|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|down" >&2
     exit 2
     ;;
 esac

@@ -10,7 +10,7 @@
 | T10: trace trong Jaeger (R39, R49) | Xong ngày 2026-12-21 (k3d local) | Mục 4, [evidence/observability_v1.txt](evidence/observability_v1.txt), [ảnh Jaeger](evidence/jaeger_trace_v1.png) |
 | T60: từ trace ID tìm ra log | Xong ngày 2026-12-21 (k3d local) | Mục 5, [evidence/observability_v1.txt](evidence/observability_v1.txt) |
 | T61: dashboard agent (R51) | Xong ngày 2026-12-21 (k3d local) | Mục 6, [evidence/agent_telemetry_v1.txt](evidence/agent_telemetry_v1.txt), [ảnh](evidence/agent_dashboard_v1.png) |
-| T62: A/B agent | Chưa làm | |
+| T62: A/B agent (R52) | Xong ngày 2026-12-21 (k3d local) | Mục 7, [evidence/agent_ab_v1.txt](evidence/agent_ab_v1.txt), [ảnh](evidence/agent_ab_dashboard_v1.png) |
 
 ```bash
 bash infra/local/cluster.sh base   # monitoring + dashboard compute
@@ -18,6 +18,7 @@ bash infra/local/cluster.sh mcp    # MCP server + dashboard Web API
 bash infra/local/cluster.sh observability   # Elasticsearch, Kibana, Fluent Bit, OTel Collector, Jaeger
 bash infra/local/cluster.sh obs-check       # log mọi namespace, quyền tối thiểu, span thử (~5 giây)
 bash infra/local/cluster.sh trace-check     # một câu hỏi = một trace, trace ID -> log (~45 giây, cần LLM)
+bash infra/local/cluster.sh ab              # A/B hai nhánh của data-agent (~3-5 phút, cần LLM)
 # Grafana: https://grafana.edai.localhost (basic auth của NGINX, rồi đăng nhập Grafana), tìm "EDAI"
 ```
 
@@ -169,3 +170,49 @@ Kết quả 2026-12-21: cả 8 truy vấn có dữ liệu. Các đợt `upstream
 
 **Giới hạn.** p95 của agent tính từ bucket tới 60 giây, nên trên 10 giây chỉ là ước lượng thô. Collector khởi động lại thì
 bộ đếm từ span về 0; `increase()` xử lý được, nhưng lời gọi đầu tiên của một chuỗi mới không được tính.
+
+## 7. T62: A/B hai cấu hình model của agent (R52)
+
+Không thay thẳng cấu hình cũ: nhánh mới chạy song song, chỉ nhận traffic khi thử nghiệm.
+
+| Nhánh | Agent | ModelConfig | Khác nhau |
+|---|---|---|---|
+| A (đang dùng) | `data-agent` | `default-model-config` | temperature 0 |
+| B (thử) | [data-agent-b](../../infra/k8s/agents/data-agent-b.yaml) | `edai-variant-b` | temperature 0,7 |
+
+Model, prompt, tool và WorkerPool giống nhau, nên chênh lệch nếu có là do cấu hình model. Hai nhánh dùng cùng một model vì GPU
+8 GB không giữ được hai model cùng lúc.
+
+```
+coordinator -> /a2a/data-agent (agentgateway, trọng số a:b) -> data-agent hoặc data-agent-b
+```
+
+Trọng số nằm ở hai `backendRefs` của route `a2a-data-agent` ([a2a-gateway.yaml](../../infra/k8s/agents/a2a-gateway.yaml)),
+bình thường là 100:0. Coordinator không cần biết có thử nghiệm.
+
+**Cách chạy.** `cluster.sh ab` ([agent_ab_check.sh](../../loadtest/agent_ab_check.sh)):
+1. Đặt 50:50, gửi 12 câu hỏi thật qua gateway, tra phiên hội thoại để biết nhánh nào trả lời.
+2. Cả hai nhánh trả lời cùng [30 câu hỏi có đáp án](../../loadtest/golden/ab-data-agent.tsv) cùng lúc. Chấm tool được gọi và câu trả lời.
+3. Đẩy điểm lên Pushgateway (`edai_agent_ab_*`), trả trọng số về 100:0, kể cả khi script lỗi giữa chừng.
+
+**Quy tắc quyết định, đặt trước khi đo.** B chỉ thắng khi đúng nhiều hơn ít nhất 2 câu và p95 không quá 120% của A.
+
+| 2026-12-21 | Nhánh nhận câu hỏi | Đúng tool | Trả lời đúng | p50 | p95 |
+|---|---|---|---|---|---|
+| A, lần 1 | 6/12 | 30/30 | 30/30 | 3,2 s | 9,9 s |
+| B, lần 1 | 6/12 | 30/30 | 30/30 | 3,4 s | 9,4 s |
+| A, lần lặp lại | 6/12 | 30/30 | 30/30 | 2,6 s | 6,0 s |
+| B, lần lặp lại | 6/12 | 30/30 | 30/30 | 3,0 s | 5,9 s |
+
+**Kết luận: giữ A.** B không trả lời đúng hơn và không nhanh hơn đáng kể.
+
+**Hàng A/B của dashboard** `edai-agents`: số lời gọi tới từng nhánh, tỉ lệ tool lỗi, điểm và p95 trên 30 câu hỏi. p95 của traffic thật nằm
+ở panel "Thời gian p95: agent trả lời". Tỉ lệ tool lỗi 5–12% trong ảnh là `not_found` của các câu cố ý hỏi khách không tồn tại.
+
+**Giới hạn**
+- Cả hai nhánh đạt điểm tối đa, nên 30 câu này chưa đủ khó để tách hai cấu hình. Muốn đo tiếp cần thêm câu khó hơn.
+- Hai nhánh dùng chung một GPU và chạy cùng lúc: p95 so sánh được với nhau, nhưng cao hơn khi chạy riêng.
+- Dashboard không có token theo nhánh (cả hai dùng một API key, token chỉ có trong phản hồi A2A) và không có số câu hỏi bị bỏ dở: agent
+  mất worker thì không gửi được span. Lỗi đó xem ở log của gateway, `a2a.response.outcome=error`.
+- Script tạm dừng scale xuống trong lúc đo. Nếu không, câu hỏi bị bỏ dở do scale ([agent_platform.md](agent_platform.md) mục 3)
+  sẽ tính nhầm thành lỗi của một nhánh.

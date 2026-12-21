@@ -23,12 +23,24 @@ spec:
   rules:
     - matches:
         - path: {type: PathPrefix, value: /a2a/data-agent}
-      filters:
-        - type: URLRewrite
-          urlRewrite:
-            path: {type: ReplacePrefixMatch, replacePrefixMatch: /agents/kagent/data-agent}
+      # Hai nhánh A/B (T62): cùng backend, khác đường dẫn tới agent. Bình thường mọi traffic vào nhánh A.
       backendRefs:
-        - {group: agentgateway.dev, kind: AgentgatewayBackend, name: kagent-a2a}
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: kagent-a2a
+          weight: 100
+          filters:
+            - type: URLRewrite
+              urlRewrite:
+                path: {type: ReplacePrefixMatch, replacePrefixMatch: /agents/kagent/data-agent}
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: kagent-a2a
+          weight: 0
+          filters:
+            - type: URLRewrite
+              urlRewrite:
+                path: {type: ReplacePrefixMatch, replacePrefixMatch: /agents/kagent/data-agent-b}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

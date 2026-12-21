@@ -30,3 +30,18 @@ PASS wp-coordinator: 2 -> 4 -> 2 workers
   khớp, SandboxTemplate/Agent đứng mãi ở "Waiting for the prepared sandbox snapshot".
 - Không đặt limits: worker khai cpu 16000m, 11.6Gi, 1000 actor -> mọi actor dồn vào một worker.
 - limits 2Gi chỉ khai 1984Mi (worker giữ 64Mi) -> vừa 1 actor 1Gi. Dùng 2304Mi để nhận 2 actor.
+
+== 2026-12-21, T62: scale xuống bỏ dở câu hỏi đang chạy (Substrate 1.0.0), và a2a-delegate hỏi lại một lần
+Lúc phát hiện (câu hỏi gửi qua /a2a/data-agent ngay khi pool vừa rảnh 60 giây):
+15:22:44    câu hỏi vào gateway
+15:22:46.3  controller: CreateTask OK
+15:22:47    HPA: "New size: 4; reason: All metrics below target" (đang có 6 worker)
+15:22:48    ate-controller: "marking worker draining (pod deleting)" wp-specialists-...-gjcwl, ...-x525d
+15:22:48.4  gateway: a2a.response.outcome=error a2a.response.error_code=-32603 duration=4217ms
+15:22:49.2  ate-controller: "deregistering worker (pod deleted)"; atelet: "worker is gone during terminate"
+
+Thử sau khi sửa: gọi tool a2a_delegate, xoá đúng worker đang trả lời
+15:26:33    kubectl delete pod wp-specialists-6d8b55b655-qdxhs
+15:26:33.8  a2a-delegate WARNING "A2A call to data-agent failed, asking once more"
+is_error False, "Khách hàng 7 có tổng cộng 23 đơn hàng trong 90 ngày qua ...", 9.6 giây
+$ pytest services/a2a-delegate: 34 passed, coverage 100%

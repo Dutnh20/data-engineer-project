@@ -243,6 +243,144 @@
     },
     "overrides": []
    }
+  },
+  {
+   "type": "timeseries",
+   "title": "A/B agent: lời gọi tới hai nhánh (mỗi 5 phút)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 32,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (service_name) (increase(traces_calls_total{service_name=~\"data-agent(-b)?\", span_name=~\"invoke_agent.*\"}[5m]))",
+     "legendFormat": "{{service_name}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "A/B agent: tỉ lệ lời gọi tool bị lỗi của hai nhánh",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 32,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "(sum by (service_name) (increase(traces_calls_total{service_name=~\"data-agent(-b)?\", span_name=~\"execute_tool .+\", status_code=\"STATUS_CODE_ERROR\"}[5m])) or sum by (service_name) (traces_calls_total{service_name=~\"data-agent(-b)?\", span_name=~\"execute_tool .+\"}) * 0) / (sum by (service_name) (increase(traces_calls_total{service_name=~\"data-agent(-b)?\", span_name=~\"execute_tool .+\"}[5m])) > 0)",
+     "legendFormat": "{{service_name}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "A/B agent: điểm trên 30 câu hỏi",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 40,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (variant) (edai_agent_ab_answer_accuracy)",
+     "legendFormat": "nhánh {{variant}}: trả lời đúng",
+     "instant": true
+    },
+    {
+     "refId": "B",
+     "expr": "max by (variant) (edai_agent_ab_tool_accuracy)",
+     "legendFormat": "nhánh {{variant}}: chọn đúng tool",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "A/B agent: thời gian p95 trên 30 câu hỏi",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 40,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (variant) (edai_agent_ab_latency_p95_seconds)",
+     "legendFormat": "nhánh {{variant}}",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
   }
  ]
 }

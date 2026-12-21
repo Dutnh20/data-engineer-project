@@ -35,7 +35,7 @@ async def test_sends_the_task_and_returns_the_answer(app, gateway, agent):
     assert (body["jsonrpc"], body["id"], body["method"]) == ("2.0", "1", "SendMessage")
     assert message.pop("messageId")
     assert message == {"role": "ROLE_USER", "parts": [{"text": "Khách 7 có mấy đơn?"}]}
-    assert sum(route.call_count for route in gateway.routes) == 1  # one hop, no retry
+    assert sum(route.call_count for route in gateway.routes) == 1  # one hop, no retry on success
     assert sample("edai_mcp_tool_calls_total", **labels) == before + 1
 
 
@@ -45,6 +45,41 @@ async def test_each_call_is_a_new_message(app, gateway):
             await session.call_tool(TOOL, {"agent": "data-agent", "task": "x"})
     ids = {json.loads(c.request.content)["params"]["message"]["messageId"] for c in gateway["data-agent"].calls}
     assert len(ids) == 2
+
+
+LOST = httpx.Response(200, json={"jsonrpc": "2.0", "id": "1", "error": {"code": -32603}})  # its worker was scaled down
+
+
+async def test_a_lost_task_is_sent_once_more(app, gateway):
+    route = gateway["data-agent"]
+    route.mock(side_effect=[LOST, httpx.Response(200, json=task([{"text": "23 đơn"}]))])
+    assert (await delegate(app)).structured_content["answer"] == "23 đơn"
+    first, second = (json.loads(call.request.content)["params"]["message"] for call in route.calls)
+    assert first["parts"] == second["parts"] and first["messageId"] != second["messageId"]
+
+
+@pytest.mark.parametrize(("reply", "attempts"), [
+    pytest.param({"return_value": LOST}, 2, id="still-lost"),
+    pytest.param({"return_value": httpx.Response(200, json=task([{"text": "x"}], state="TASK_STATE_FAILED"))}, 1,
+                 id="the-agent-gave-up"),
+    pytest.param({"side_effect": httpx.ReadError("reset")}, 2, id="connection-lost"),
+])
+async def test_attempts_are_bounded(app, gateway, reply, attempts):
+    gateway["data-agent"].mock(**reply)
+    assert (await delegate(app)).is_error
+    assert gateway["data-agent"].call_count == attempts
+
+
+async def test_a_hung_agent_is_not_asked_again(app, gateway):
+    calls = []
+
+    async def hang(request):  # respx does not record a cancelled call
+        calls.append(request)
+        await asyncio.sleep(1)
+
+    gateway["data-agent"].mock(side_effect=hang)
+    assert (await delegate(app)).is_error
+    assert len(calls) == 1  # the time budget covers both attempts
 
 
 async def slow_agent(request):

@@ -41,7 +41,8 @@ def gateway():
 
 
 @pytest.fixture
-def app(gateway):
+def app(gateway, monkeypatch):
+    monkeypatch.setattr("app.main.RETRY_PAUSE_S", 0, raising=False)
     return build(Settings(service_name="a2a-delegate", a2a_url=A2A, a2a_key="k-coordinator", a2a_timeout_s=0.2))
 
 

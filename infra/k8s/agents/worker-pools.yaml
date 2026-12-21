@@ -2,6 +2,7 @@
 #   wp-specialists : Agent 1 và Agent 2 (T45, T46)      wp-coordinator : Coordinator (T47)
 # limits quyết định sức chứa: actor của kagent cần 1 CPU / 1Gi, worker giữ lại 64Mi, nên 2 CPU / 2304Mi nhận 2 actor.
 # Không đặt limits thì worker khai 1000 actor và mọi agent dồn vào một worker. Substrate tự tạo NetworkPolicy cho pool.
+# Scale xuống có thể bỏ dở câu hỏi đang chạy: worker 1.0.0 thoát ngay, không chờ actor. a2a-delegate hỏi lại một lần.
 # replicas là giá trị khởi đầu; apply lại đưa pool về 2, KEDA chỉnh lại sau tối đa một chu kỳ HPA (15 s).
 apiVersion: ate.dev/v1
 kind: WorkerPool

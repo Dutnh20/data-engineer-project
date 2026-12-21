@@ -1,0 +1,31 @@
+# T62: 30 câu chấm hai nhánh của data-agent. Đáp án: feature store (feat_v4) và golden_qa.jsonl của corpus RAG v1 (T16). Cột như data-agent.tsv
+feature_get_user_features	(^|[^0-9])12([^0-9]|$)	Khách hàng 1 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])23([^0-9]|$)	Khách hàng 2 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])15([^0-9]|$)	Khách hàng 3 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])16([^0-9]|$)	Khách hàng 4 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])14([^0-9]|$)	Khách hàng 5 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])18([^0-9]|$)	Khách hàng 6 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])17([^0-9]|$)	Khách hàng 8 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])28([^0-9]|$)	Khách hàng 10 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])10([^0-9]|$)	Khách hàng 11 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])20([^0-9]|$)	Khách hàng 13 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])19([^0-9]|$)	Khách hàng 14 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])29([^0-9]|$)	Khách hàng 25 có bao nhiêu đơn hàng trong 90 ngày qua?
+feature_get_user_features	(^|[^0-9])18([^0-9]|$)	Trong 90 ngày qua, khách hàng 2 có bao nhiêu đơn đã hoàn thành?
+feature_get_user_features	(^|[^0-9])15([^0-9]|$)	Trong 90 ngày qua, khách hàng 6 có bao nhiêu đơn đã hoàn thành?
+feature_get_user_features	(^|[^0-9])13([^0-9]|$)	Trong 90 ngày qua, khách hàng 9 có bao nhiêu đơn đã hoàn thành?
+feature_get_user_features	(^|[^0-9])15([^0-9]|$)	Trong 90 ngày qua, khách hàng 42 có bao nhiêu đơn đã hoàn thành?
+rag_search_chunks	1.2 ngày	Giao hàng tới Ho Chi Minh mất bao lâu?
+rag_search_chunks	25[.,]?000	Phí giao hàng tiêu chuẩn tới Ha Noi là bao nhiêu?
+rag_search_chunks	800[.,]?000	Đơn hàng giao tới Da Nang từ bao nhiêu tiền thì được miễn phí giao hàng?
+rag_search_chunks	7 ngày	Hàng điện tử được đổi trả trong bao nhiêu ngày?
+rag_search_chunks	30 ngày	Hàng thời trang được đổi trả trong bao nhiêu ngày?
+rag_search_chunks	15 ngày	Hàng đồ gia dụng được đổi trả trong bao nhiêu ngày?
+rag_search_chunks	12 tháng	Sản phẩm electronics của thương hiệu SyntheticBrand-00 được bảo hành bao lâu?
+rag_search_chunks	10 ?%	Mã giảm giá DEMO10 giảm bao nhiêu?
+rag_search_chunks	một mã|1 mã	Mỗi đơn hàng dùng được mấy mã giảm giá?
+feature_get_user_features rag_search_chunks	(^|[^0-9])23([^0-9]|$) & 30 ngày	Khách hàng 7 có bao nhiêu đơn hàng trong 90 ngày qua, và hàng thời trang được đổi trả trong bao lâu?
+feature_get_user_features rag_search_chunks	(^|[^0-9])15([^0-9]|$) & 25[.,]?000	Khách hàng 12 có bao nhiêu đơn hàng trong 90 ngày qua, và phí giao hàng tiêu chuẩn tới Ha Noi là bao nhiêu?
+feature_get_chunk	15 ngày	Đọc giúp tôi đoạn tài liệu có chunk_id 949e5fce409e8d5e và cho biết thời hạn đổi trả trong đó.
+feature_get_user_features	[Cc]hưa có|[Kk]hông có|[Kk]hông tìm thấy|[Kk]hông tồn tại	Khách hàng 888888 đã chi tiêu bao nhiêu trong 90 ngày qua?
+feature_get_user_features	[Cc]hưa có|[Kk]hông có|[Kk]hông tìm thấy|[Kk]hông tồn tại	Khách hàng 999999 đã chi tiêu bao nhiêu trong 90 ngày qua?

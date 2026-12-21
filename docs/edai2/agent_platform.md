@@ -89,7 +89,12 @@ Prometheus. KEDA lấy số worker đang có actor (`partial` + `at_capacity`) v
 số worker bận: mỗi worker bận luôn có một worker rảnh đã khởi động sẵn. Thêm worker rảnh không làm đổi số worker bận nên
 không dao động. Mất metric thì ScaledObject báo lỗi và HPA giữ nguyên số worker (`ignoreNullValues: "false"`).
 
-**Scale xuống.** Chờ ổn định 60 giây. Worker có `terminationGracePeriodSeconds: 3600` để actor đang chạy kịp xong việc.
+**Scale xuống.** Chờ ổn định 60 giây. Pod có `terminationGracePeriodSeconds: 3600`, nhưng worker của Substrate 1.0.0 vẫn thoát
+sau chưa đầy 1 giây và bỏ dở câu hỏi đang trả lời; người gọi nhận lỗi JSON-RPC `-32603`. `WorkerPool` không có tuỳ chọn nào để
+chờ. Lỗi này gặp thật trong thử nghiệm A/B (T62), khi câu hỏi mới đến đúng lúc pool rảnh đang thu nhỏ. Cách xử lý:
+- `a2a-delegate` hỏi lại một lần, vì các agent chỉ đọc dữ liệu. Xoá worker giữa chừng: người gọi vẫn có câu trả lời đúng sau
+  9,6 giây.
+- Câu hỏi gửi thẳng tới một agent (kagent UI, CLI) không được hỏi lại tự động; người dùng phải gửi lại.
 
 Kết quả 2026-12-21 (4 actor): lên 4 worker sau 8–15 giây, về 2 worker sau khoảng 75 giây kể từ khi bỏ tải, ở cả hai pool.
 
@@ -144,7 +149,8 @@ flowchart LR
 kagent 1.x không có loại tool gọi agent A2A ở xa, nên coordinator gọi MCP tool `a2a_delegate(agent, task)` của service
 [a2a-delegate](../../services/a2a-delegate/app/main.py). Service gửi A2A 1.0 `SendMessage` tới
 [A2A gateway](../../infra/k8s/agents/a2a-gateway.yaml). Lỗi của agent con trả về dạng `upstream_timeout` hoặc
-`upstream_5xx`, để coordinator nói rõ phần nào chưa có câu trả lời. Test: 29 ca, coverage 100%.
+`upstream_5xx`, để coordinator nói rõ phần nào chưa có câu trả lời. Lỗi khác hết hạn thì hỏi lại một lần (mục 3). Test: 34 ca,
+coverage 100%.
 
 | Đường gọi | Kết quả |
 |---|---|

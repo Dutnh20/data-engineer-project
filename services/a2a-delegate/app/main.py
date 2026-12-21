@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints, ValidationE
 from edai_service import EdaiMCPServer, ServiceSettings, ToolFailure, create_app
 
 log = logging.getLogger("a2a_delegate")
+RETRY_PAUSE_S = 1.0  # long enough for Substrate to stop using a worker that is being removed
 
 Agent = Annotated[Literal["data-agent", "ml-rag-agent"], Field(
     description="data-agent: customer orders/spend/behaviour and store documents. "
@@ -78,14 +79,24 @@ def build(settings: Settings | None = None) -> FastAPI:
     state: dict[str, httpx.AsyncClient] = {}
     mcp = EdaiMCPServer("a2a-delegate")
 
-    async def send(agent: str, text: str) -> Task:
+    async def ask(agent: str, text: str) -> Task:
         body = {"jsonrpc": "2.0", "id": "1", "method": "SendMessage", "params": {
             "message": {"messageId": str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": text}]}}}
+        reply = await state["client"].post(f"/{agent}", json=body)
+        reply.raise_for_status()
+        return Reply.model_validate_json(reply.content).result.task
+
+    async def send(agent: str, text: str) -> Task:
         try:
             async with asyncio.timeout(settings.a2a_timeout_s):
-                reply = await state["client"].post(f"/{agent}", json=body)
-            reply.raise_for_status()
-            return Reply.model_validate_json(reply.content).result.task
+                try:
+                    return await ask(agent, text)
+                except (httpx.HTTPError, ValidationError):
+                    # Substrate 1.0.0 does not drain: a scale-down drops the question its worker is answering. Asking again
+                    # is safe because the agents only read data.
+                    log.warning("A2A call to %s failed, asking once more", agent, exc_info=True)
+                    await asyncio.sleep(RETRY_PAUSE_S)
+                    return await ask(agent, text)
         except TimeoutError as exc:
             raise ToolFailure("upstream_timeout", f"{agent} did not answer in time") from exc
         except (httpx.HTTPError, ValidationError) as exc:

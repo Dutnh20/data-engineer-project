@@ -8,7 +8,7 @@ Cập nhật lần cuối: 2026-12-21.
 
 - Docker Desktop, WSL và Ollama chỉ bật khi làm việc; cuối phiên dừng hết (`k3d cluster stop edai`, Compose stop,
   `wsl --shutdown`).
-- Disk Docker đã compact ngày 2026-12-21; D: còn khoảng 7 GB trống (pagefile của Windows nở tới 17 GB, disk ảo 118 GB). Watchdog dừng node nếu D: < 4 GB.
+- Disk Docker đã compact ngày 2026-12-21; D: còn 7–15 GB trống tuỳ pagefile của Windows (nở tới 17 GB; disk ảo 118 GB). Watchdog dừng node nếu D: < 4 GB.
 - RAM là giới hạn chính: VM 11,7 GB không chạy nổi mọi thứ cùng lúc. Đang để 0 replica: KFP, MLflow, agentregistry,
   `llm-d-router-epp`, Elasticsearch + Kibana và monitoring (cách bật lại: [observability.md](edai2/observability.md) mục 5),
   `kagent-tools`, `kserve-controller-manager`.
@@ -70,7 +70,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T45 | Agent 1 (Data/RAG) | VERIFIED (local) | T43, T44, T34 | `infra/k8s/agents/data-agent.yaml`, `cluster.sh golden data-agent` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 5/5 | Trace: `cluster.sh trace-check` | Prompt từ Langfuse: T54 |
 | T46 | Agent 2 (ML + RAG) | VERIFIED (local) | T45 | `infra/k8s/agents/ml-rag-agent.yaml`, `cluster.sh golden ml-rag-agent` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 4/4, có câu dùng cả 3 tool | — | — |
 | T47 | Coordinator + A2A gateway | VERIFIED (local) | T45, T46 | `services/a2a-delegate/`, `infra/k8s/agents/{a2a-gateway,coordinator}.yaml`, `cluster.sh a2a-check` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 3/3; [a2a_gateway_v1.txt](edai2/evidence/a2a_gateway_v1.txt): 9/9 | Hai chặng A2A trong một trace: [observability_v1.txt](edai2/evidence/observability_v1.txt) | — |
-| T48 | KEDA | VERIFIED (local) | T44 | `infra/k8s/agents/worker-pools.yaml`, `cluster.sh agents`, `cluster.sh scale-check` | [keda_scale_v1.txt](edai2/evidence/keda_scale_v1.txt): cả hai pool 2 → 4 → 2 | — | — |
+| T48 | KEDA | VERIFIED (local) | T44 | `infra/k8s/agents/worker-pools.yaml`, `cluster.sh agents`, `cluster.sh scale-check` | [keda_scale_v1.txt](edai2/evidence/keda_scale_v1.txt): cả hai pool 2 → 4 → 2; `a2a-delegate` hỏi lại khi worker bị rút giữa chừng | — | — |
 | T49 | Warm-up, fleet | VERIFIED (local) | T48 | `cluster.sh fleet-check` | [fleet_v1.txt](edai2/evidence/fleet_v1.txt): 20 phiên / tối đa 6 worker; lạnh 2,80 s, ấm 0,35 s | — | — |
 | T50 | agentregistry | VERIFIED (local) | T45 | `infra/agentregistry/`, `infra/helm/values/agentregistry.yaml`, `cluster.sh registry` | [agentregistry_v1.txt](edai2/evidence/agentregistry_v1.txt): 4 MCP server, 3 agent; UI 401/401/200 | — | Đăng tự động từ CI: T54, T55 |
 | T51 | Route kagent UI | VERIFIED (local) | T08, T44 | VirtualServer `agents` (`cluster.sh routes`), `loadtest/agents_ui_check.py` | [agents_ui_v1.txt](edai2/evidence/agents_ui_v1.txt): 401/401/200; chat qua UI trong Edge PASS; 300 request → 116 × 200, 184 × 429 | — | — |
@@ -83,8 +83,8 @@ Cập nhật lần cuối: 2026-12-21.
 | T58 | Dashboard Web API | VERIFIED (local) | T36 | `infra/k8s/monitoring/edai-web-api-dashboard.json`, `install.sh mcp` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt), [observability.md](edai2/observability.md) | — | — |
 | T59 | Dashboard tài nguyên tính toán | VERIFIED (local) | T07 | `infra/k8s/monitoring/edai-compute-dashboard.json`, `install.sh base` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt) | — | Hàng GPU thêm ở T32 |
 | T60 | Liên kết trace và log | VERIFIED (local) | T09, T10 | `loadtest/trace_check.sh`, `cluster.sh trace-check` | [observability_v1.txt](edai2/evidence/observability_v1.txt): một trace ID tìm ra log của 4 service | — | — |
-| T61 | Telemetry agent | VERIFIED (local) | T43, T47, T10 | `infra/k8s/monitoring/edai-agents-dashboard.json`, `install.sh agents` | [agent_telemetry_v1.txt](edai2/evidence/agent_telemetry_v1.txt): 8/8 truy vấn; [ảnh](edai2/evidence/agent_dashboard_v1.png) | — | Hàng A/B thêm ở T62 |
-| T62 | A/B agent | NOT_STARTED | T47, T61 | — | — | — | — |
+| T61 | Telemetry agent | VERIFIED (local) | T43, T47, T10 | `infra/k8s/monitoring/edai-agents-dashboard.json`, `install.sh agents` | [agent_telemetry_v1.txt](edai2/evidence/agent_telemetry_v1.txt): 8/8 truy vấn; [ảnh](edai2/evidence/agent_dashboard_v1.png) | — | — |
+| T62 | A/B agent | VERIFIED (local) | T47, T61 | `infra/k8s/agents/data-agent-b.yaml`, `loadtest/agent_ab_check.sh`, `cluster.sh ab` | [agent_ab_v1.txt](edai2/evidence/agent_ab_v1.txt): hai lần đo, 30/30 mỗi nhánh, giữ A; [ảnh](edai2/evidence/agent_ab_dashboard_v1.png) | — | Tìm ra và xử lý lỗi scale xuống bỏ dở câu hỏi (T48) |
 | T63 | Ragas gate | NOT_STARTED | T18 | — | — | — | — |
 | T64 | Chaos Mesh | NOT_STARTED | T39, T41 | — | — | — | — |
 | T65 | README, docs | NOT_STARTED | tất cả | — | — | — | — |
