@@ -25,7 +25,7 @@ Cùng session: kagent agent invoke qua port-forward -> "2 + 3 equals 5." (43 s);
 kagent-ui (không NGINX) -> "4 + 4 equals 8." Vậy lỗi nằm ở route: NGINX chuyển tiếp header Authorization (Basic)
 xuống kagent. Sửa: action.proxy.requestHeaders đặt Authorization rỗng. Sau khi sửa: chat mới qua route PASS (trên).
 
-== Chưa kiểm lại
-Rate limit: route dùng chung Policy ui-rate-limit (20 r/s, burst 100) đã kiểm ở T42 với Grafana (300 song song ->
-120 x 200, 180 x 429). Trên route agents mới chạy 60 song song (60 x 200, trong burst). Lượt 300 song song bị dừng
-giữa chừng vì watchdog dừng node k3d khi D: còn dưới 4 GB.
+== Rate limit (Policy ui-rate-limit: 20 r/s, burst 100) trên route agents, sau khi sửa header
+curl --parallel --parallel-max 100 "https://agents.edai.localhost/?n=[1-300]" (có mật khẩu): 300 request trong 1.1 s
+-> 116 x 200, 184 x 429. Xác thực kiểm lại cùng lượt: 401 (không có), 401 (sai), 200 (đúng).
+Lưu ý: mở 300 process curl (xargs -P 100) trên Windows chậm hơn 20 r/s nên trả 300 x 200; phải dùng một process.

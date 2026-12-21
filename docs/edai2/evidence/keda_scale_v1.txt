@@ -1,0 +1,32 @@
+# T48 (R19, R25): KEDA 2.21.2 scale WorkerPool của Agent Substrate. k3d local, 2026-12-21.
+# Cài: bash infra/local/cluster.sh agents (install.sh agents: chart kedacore/keda + infra/k8s/agents/worker-pools.yaml)
+# Thử: bash infra/local/cluster.sh scale-check <pool> (loadtest/worker_pool_scale_check.sh)
+# Tải: 4 Actor (sandbox độc lập, không cần LLM), mỗi worker nhận 2 actor -> 2 worker bận -> mong muốn 2 / 0.5 = 4 worker.
+# metric = giá trị trung bình mỗi worker mà HPA thấy (ngưỡng 500m).
+
+   1s  desired=2 workers=2 metric=500m
+   2s  load on: 4 actors
+wp-specialists-6d8b55b655-9jg2s   1/1   Running   0     27s
+wp-specialists-6d8b55b655-ppxx9   1/1   Running   0     29s
+  15s  desired=4 workers=4 metric=1
+  15s  load off
+  31s  desired=4 workers=4 metric=500m
+  46s  desired=4 workers=4 metric=0
+  91s  desired=2 workers=2 metric=0
+PASS wp-specialists: 2 -> 4 -> 2 workers
+   1s  desired=2 workers=2 metric=0
+   1s  load on: 4 actors
+wp-coordinator-6c8b5c55-9v6f2   1/1   Running   0     2m50s
+wp-coordinator-6c8b5c55-b692c   1/1   Running   0     2m51s
+   8s  desired=4 workers=4 metric=1
+   8s  load off
+  22s  desired=4 workers=4 metric=500m
+  37s  desired=4 workers=4 metric=0
+  82s  desired=2 workers=2 metric=0
+PASS wp-coordinator: 2 -> 4 -> 2 workers
+
+== Sửa trong lúc làm
+- Pool tự tạo phải có nhãn kagent.dev/worker-pool-name và -namespace trên WorkerPool. Thiếu nhãn thì không worker nào
+  khớp, SandboxTemplate/Agent đứng mãi ở "Waiting for the prepared sandbox snapshot".
+- Không đặt limits: worker khai cpu 16000m, 11.6Gi, 1000 actor -> mọi actor dồn vào một worker.
+- limits 2Gi chỉ khai 1984Mi (worker giữ 64Mi) -> vừa 1 actor 1Gi. Dùng 2304Mi để nhận 2 actor.

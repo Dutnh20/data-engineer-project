@@ -3,7 +3,7 @@
 # Chạy lại được nhiều lần (helm upgrade --install, kubectl apply).
 # Cần: kubectl trỏ vào cluster, helm >= 3.8 (OCI), envsubst; Vault đã có secret ở các file có comment "vault kv put".
 #
-#   install.sh [base|ml|mcp|llm|routes|all]   (mặc định all)
+#   install.sh [base|ml|mcp|llm|agents|routes|all]   (mặc định all)
 #     base   : bước 1-4, namespace/CRD, ESO + Vault store, cert-manager, monitoring, NGINX (T07)
 #     ml     : MLflow (T22), Kubeflow Pipelines (T23); MLflow cần Postgres/MinIO ở Service data/postgres, data/minio
 #              và secret/edai/mlflow, pipeline huấn luyện (T24) cần secret/edai/ml-training trong Vault;
@@ -11,6 +11,7 @@
 #     mcp    : MCP gateway (T43): agentgateway + infra/k8s/mcp/gateway.yaml, cần secret/edai/mcp-agent-keys trong Vault;
 #              3 MCP server là release Helm do CI / infra/local/cluster.sh mcp deploy (tag image = bản build)
 #     llm    : bước 5, agentgateway, model server, kagent ModelConfig
+#     agents : KEDA + WorkerPool của agent (T48); cần kagent + Substrate đã cài (`kagent install`), nên không nằm trong all
 #     routes : bước 6, VirtualServer ra ngoài (T08, T42), cần secret/edai/ingress và secret/edai/web-api-keys trong Vault
 # Cloud:
 #   EDAI_DOMAIN=edai.example.com ACME_EMAIL=... INGRESS_IP=... CLUSTER_ISSUER=letsencrypt-staging \
@@ -20,7 +21,7 @@
 set -euo pipefail
 stage=${1:-all}
 target=${EDAI_TARGET:-cloud}
-case "$stage" in base|ml|mcp|llm|routes|all) ;; *) echo "usage: $0 [base|ml|mcp|llm|routes|all]" >&2; exit 2 ;; esac
+case "$stage" in base|ml|mcp|llm|agents|routes|all) ;; *) echo "usage: $0 [base|ml|mcp|llm|agents|routes|all]" >&2; exit 2 ;; esac
 if [[ $target == local ]]; then
   : "${VAULT_SERVER:=http://vault.vault.svc:8200}" "${CLUSTER_ISSUER:=edai-local-ca}" "${INGRESS_IP:=}"
   if [[ $stage == routes || $stage == all ]]; then : "${EDAI_DOMAIN:?}"; fi
@@ -130,6 +131,12 @@ if [[ $stage == llm || $stage == all ]]; then
   kubectl apply -f infra/k8s/llm/jobs/secrets.yaml
   up kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds 1.0.1 kagent
   kubectl apply -f infra/k8s/llm/kagent-modelconfig.yaml
+fi
+
+if [[ $stage == agents ]]; then
+  kubectl apply -f infra/k8s/base/namespaces.yaml
+  up keda keda 2.21.2 keda --repo https://kedacore.github.io/charts
+  kubectl apply -f infra/k8s/agents/worker-pools.yaml
 fi
 
 if [[ $stage == routes || $stage == all ]]; then

@@ -5,8 +5,9 @@
 | Task | Trạng thái | Bằng chứng |
 |---|---|---|
 | T44: kagent 1.x + Agent Substrate, sandbox gVisor có egress mặc định bị chặn (R20) | Xong ngày 2026-12-21 (k3d local) | Mục 1, [evidence/sandbox_egress_v1.txt](evidence/sandbox_egress_v1.txt) |
-| T51: kagent UI qua NGINX, basic auth + rate limit (R40, R42) | Chat qua UI đã chạy được (2026-12-21); còn chạy lại phép thử rate limit | Mục 2, [evidence/agents_ui_v1.txt](evidence/agents_ui_v1.txt) |
-| T45–T50: agent, coordinator, KEDA, fleet, registry | Chưa làm | |
+| T51: kagent UI qua NGINX, basic auth + rate limit (R40, R42) | Xong ngày 2026-12-21 (k3d local) | Mục 2, [evidence/agents_ui_v1.txt](evidence/agents_ui_v1.txt) |
+| T48: KEDA scale WorkerPool 2..6 (R19, R25) | Xong ngày 2026-12-21 (k3d local) | Mục 3, [evidence/keda_scale_v1.txt](evidence/keda_scale_v1.txt) |
+| T45–T47, T49, T50: agent, coordinator, fleet, registry | Chưa làm | |
 
 ## 1. T44: kagent và sandbox
 
@@ -62,4 +63,28 @@ nên vẫn chạy.
 
 **Kiểm.** [loadtest/agents_ui_check.py](../../loadtest/agents_ui_check.py) dùng Playwright điều khiển Edge đã cài trên
 máy (headless), đăng nhập basic auth, mở chat mới, gửi câu hỏi và chờ câu trả lời có chuỗi mong đợi. Kết quả: trả lời
-"6 + 7 equals 13." sau 7 s ([ảnh](evidence/agents_ui_chat_v1.png)).
+"6 + 7 equals 13." sau 7 s ([ảnh](evidence/agents_ui_chat_v1.png)). Rate limit: 300 request trong 1,1 s cho 116 × 200 và 184 × 429.
+
+## 3. T48: WorkerPool và KEDA
+
+```bash
+bash infra/local/cluster.sh agents                      # KEDA 2.21.2 + hai WorkerPool + ScaledObject
+bash infra/local/cluster.sh scale-check wp-specialists  # 2 -> 4 -> 2 worker, khoảng 90 giây
+```
+
+| WorkerPool | Agent chạy trên đó | Worker |
+|---|---|---|
+| `wp-specialists` | Agent 1, Agent 2 | 2 đến 6 |
+| `wp-coordinator` | Coordinator | 2 đến 6 |
+
+**Sức chứa.** Actor của kagent cần 1 CPU / 1 GiB. Worker đặt limits 2 CPU / 2304 MiB (Substrate giữ lại 64 MiB) nên nhận
+2 actor. Worker rảnh chỉ dùng khoảng 30 MiB.
+
+**Tín hiệu scale.** `ate-api-server` xuất `ate_workerpool_workers{ate_worker_state}`; PodMonitor `ate-api-server` đưa vào
+Prometheus. KEDA lấy số worker đang có actor (`partial` + `at_capacity`) với ngưỡng 0,5, nên số worker mong muốn gấp đôi
+số worker bận: mỗi worker bận luôn có một worker rảnh đã khởi động sẵn. Thêm worker rảnh không làm đổi số worker bận nên
+không dao động. Mất metric thì ScaledObject báo lỗi và HPA giữ nguyên số worker (`ignoreNullValues: "false"`).
+
+**Scale xuống.** Chờ ổn định 60 giây. Worker có `terminationGracePeriodSeconds: 3600` để actor đang chạy kịp xong việc.
+
+Kết quả 2026-12-21 (4 actor): lên 4 worker sau 8–15 giây, về 2 worker sau khoảng 75 giây kể từ khi bỏ tải, ở cả hai pool.

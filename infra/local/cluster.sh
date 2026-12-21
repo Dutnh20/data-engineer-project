@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|sandbox-check|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -265,15 +265,24 @@ EOF
     kubectl --context k3d-edai -n kagent patch modelconfig default-model-config --type merge \
       -p '{"spec":{"model":"qwen3:4b","ollama":{"options":{"num_ctx":"8192"}}}}'
     ;;
+  agents)
+    # T48: KEDA + the agents' WorkerPools (needs `cluster.sh kagent` once).
+    docker build -q -t edai/local-tools:dev tools >/dev/null
+    tools bash infra/helm/install.sh agents
+    ;;
   sandbox-check)
     # R20 (T44): egress from a Substrate sandbox is limited to its EgressPolicy origins.
     tools bash loadtest/sandbox_egress_check.sh
+    ;;
+  scale-check)
+    # R19/R25 (T48): KEDA takes a WorkerPool from 2 to 4 workers and back. Optional argument: the pool.
+    tools bash loadtest/worker_pool_scale_check.sh "${@:2}"
     ;;
   down)
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|sandbox-check|down" >&2
+    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|agents|sandbox-check|scale-check|down" >&2
     exit 2
     ;;
 esac

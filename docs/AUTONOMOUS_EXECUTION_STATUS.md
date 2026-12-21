@@ -67,10 +67,10 @@ Cập nhật lần cuối: 2026-12-21.
 | T45 | Agent 1 (Data/RAG) | NOT_STARTED | T43, T44, T34 | — | — | — | — |
 | T46 | Agent 2 (ML + RAG) | NOT_STARTED | T45 | — | — | — | — |
 | T47 | Coordinator + A2A gateway | NOT_STARTED | T45, T46 | — | — | — | — |
-| T48 | KEDA | NOT_STARTED | T45 | — | — | — | — |
+| T48 | KEDA | VERIFIED (local) | T44 | `infra/k8s/agents/worker-pools.yaml`, `cluster.sh agents`, `cluster.sh scale-check` | [keda_scale_v1.txt](edai2/evidence/keda_scale_v1.txt): cả hai pool 2 → 4 → 2 | — | — |
 | T49 | Warm-up, fleet | NOT_STARTED | T48 | — | — | — | — |
 | T50 | agentregistry | NOT_STARTED | T45 | — | — | — | — |
-| T51 | Route kagent UI | TESTING | T08, T44 | VirtualServer `agents` (`cluster.sh routes`), `loadtest/agents_ui_check.py` | [agents_ui_v1.txt](edai2/evidence/agents_ui_v1.txt): 401/401/200; chat qua UI trong Edge PASS | Phép thử rate limit 300 song song bị ngắt do watchdog dừng node (D: < 4 GB) | Chạy lại phép thử rate limit sau khi xử lý disk |
+| T51 | Route kagent UI | VERIFIED (local) | T08, T44 | VirtualServer `agents` (`cluster.sh routes`), `loadtest/agents_ui_check.py` | [agents_ui_v1.txt](edai2/evidence/agents_ui_v1.txt): 401/401/200; chat qua UI trong Edge PASS; 300 request → 116 × 200, 184 × 429 | — | — |
 | T52 | Jenkins nền | NOT_STARTED | T05 | — | — | Cần VM (T04, T05) | — |
 | T53 | CI/CD RAG | NOT_STARTED | T52 | — | — | — | — |
 | T54 | CI/CD MCP + agent | NOT_STARTED | T52, T45 | — | — | — | — |
