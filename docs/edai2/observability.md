@@ -1,4 +1,4 @@
-# Observability EDAI-2 (T58–T62)
+# Observability EDAI-2 (T09, T10, T58–T62)
 
 ## Tóm tắt kết quả
 
@@ -6,11 +6,17 @@
 |---|---|---|
 | T58: dashboard Web API và MCP server (R46) | Xong ngày 2026-12-21 (k3d local) | Mục 1, [evidence/dashboards_v1.txt](evidence/dashboards_v1.txt) |
 | T59: dashboard tài nguyên tính toán theo namespace (R47) | Xong ngày 2026-12-21 (k3d local) | Mục 2, [evidence/dashboards_v1.txt](evidence/dashboards_v1.txt) |
-| T60–T62: log, trace, telemetry agent | Chưa làm | |
+| T09: log mọi namespace trong Kibana (R38, R48) | Xong ngày 2026-12-21 (k3d local) | Mục 3, [evidence/observability_v1.txt](evidence/observability_v1.txt), [ảnh Kibana](evidence/kibana_ui_v1.png) |
+| T10: trace trong Jaeger (R39, R49) | Xong ngày 2026-12-21 (k3d local) | Mục 4, [evidence/observability_v1.txt](evidence/observability_v1.txt), [ảnh Jaeger](evidence/jaeger_trace_v1.png) |
+| T60: từ trace ID tìm ra log | Xong ngày 2026-12-21 (k3d local) | Mục 5, [evidence/observability_v1.txt](evidence/observability_v1.txt) |
+| T61, T62: telemetry agent, A/B agent | Chưa làm | |
 
 ```bash
 bash infra/local/cluster.sh base   # monitoring + dashboard compute
 bash infra/local/cluster.sh mcp    # MCP server + dashboard Web API
+bash infra/local/cluster.sh observability   # Elasticsearch, Kibana, Fluent Bit, OTel Collector, Jaeger
+bash infra/local/cluster.sh obs-check       # log mọi namespace, quyền tối thiểu, span thử (~5 giây)
+bash infra/local/cluster.sh trace-check     # một câu hỏi = một trace, trace ID -> log (~45 giây, cần LLM)
 # Grafana: https://grafana.edai.localhost (basic auth của NGINX, rồi đăng nhập Grafana), tìm "EDAI"
 ```
 
@@ -68,3 +74,79 @@ namespace; các dashboard có sẵn "Kubernetes / Compute Resources / *" vẫn d
 Kết quả 2026-12-21: cả 8 truy vấn đều có dữ liệu (15 namespace).
 
 **Chưa có:** hàng GPU (DCGM exporter). Hàng này thêm ở T32 cùng telemetry LLM, khi vLLM chạy được trên GPU (T27).
+
+## 3. T09: log (R38, R48)
+
+```
+stdout của mọi container -> Fluent Bit (DaemonSet) -> Elasticsearch, data stream logs-k8s-edai -> Kibana
+```
+
+| Thành phần | Cấu hình |
+|---|---|
+| ECK 3.6.0, Elasticsearch và Kibana 9.5.8 | [elastic.yaml](../../infra/k8s/observability/elastic.yaml): 1 node, heap 512 MB, chỉ quản namespace `logging` |
+| Fluent Bit 5.2.2 | [fluent-bit.yaml](../../infra/helm/values/fluent-bit.yaml): đọc `/var/log/containers`, gắn nhãn Kubernetes |
+| Giữ log | ILM `logs-7d`: đổi index sau 1 ngày hoặc 5 GB, xoá sau 7 ngày ([elastic-setup.yaml](../../infra/k8s/observability/elastic-setup.yaml)) |
+| Kibana | Data view `logs-k8s-*`, hai tìm kiếm lưu sẵn: "Lỗi theo service" và "Log theo trace_id" |
+
+**Dòng log JSON** được tách vào một field `app` kiểu `flattened`, ví dụ `app.level`, `app.trace_id`. Mỗi ứng dụng đặt tên
+field tuỳ ý mà không làm phình mapping hay xung đột kiểu. Dòng gốc vẫn ở `message`.
+
+**Quyền.** Mỗi client một user, mật khẩu sinh ngẫu nhiên vào Vault `secret/edai/elastic`: `fluent-bit` chỉ ghi được
+`logs-k8s-*`, `jaeger` chỉ dùng `jaeger-*`, `kibana-viewer` chỉ đọc. NetworkPolicy chặn các namespace khác tới cổng 9200.
+Người đã qua basic auth của NGINX vào Kibana bằng `kibana-viewer`.
+
+**Giới hạn tần suất riêng cho Kibana.** Lần mở đầu, Kibana tải hơn 200 file JS. Với `ui-rate-limit` (burst 100), 96 file
+bị 429 và trang không lên, nên Kibana dùng `kibana-rate-limit` (cùng 20 request/giây, burst 400).
+
+## 4. T10: trace (R39, R49)
+
+```
+agent, gateway, service -> OTel Collector (4317 gRPC, 4318 HTTP) -> Jaeger -> Elasticsearch (jaeger-*)
+                                         \-> metric từ span (traces_*) -> Prometheus
+```
+
+| Nguồn trace | Bật ở đâu |
+|---|---|
+| 4 MCP server | `OTEL_EXPORTER_OTLP_ENDPOINT` trong [helm/mcp-server/values.yaml](../../helm/mcp-server/values.yaml) |
+| MCP gateway và A2A gateway | Policy `mcp-frontend` trong [gateway.yaml](../../infra/k8s/mcp/gateway.yaml) |
+| kagent controller và agent | `config.telemetry`, `config.runtimeDefaults.telemetry` (`cluster.sh kagent`) |
+
+Collector dùng bản `contrib`, vì bản `k8s` không có exporter Prometheus. Jaeger UI không có xác thực, nên NetworkPolicy chỉ
+cho NGINX (có basic auth) tới cổng giao diện.
+
+**Dữ liệu khách không vào trace.** kagent ghi tham số và kết quả của mỗi lời gọi tool vào span. Collector xoá hai thuộc tính
+đó (`gcp.vertex.agent.tool_call_args`, `gcp.vertex.agent.tool_response`) trước khi lưu; `trace-check` kiểm lại điều này. Câu
+hỏi và câu trả lời của người dùng vốn không có trong span.
+
+**Giới hạn đã biết**
+- Jaeger báo "Incomplete" cho trace của agent. Cổng ra của Agent Substrate 1.0.0 (`atenet-egress`) tạo span riêng nhưng chart
+  không cho gửi span đó đi, nên các span phía sau mất span cha. Chúng vẫn cùng một trace ID.
+- Mọi request đều được lấy mẫu. Khi tải lớn cần giảm `randomSampling` ở gateway.
+
+## 5. T60: từ trace ID tìm ra log
+
+[loadtest/trace_check.sh](../../loadtest/trace_check.sh) hỏi coordinator một câu cần cả hai agent. Kết quả là một trace duy
+nhất: 9 service, khoảng 650 span, 24 giây, đủ hai chặng A2A (`/a2a/data-agent`, `/a2a/ml-rag-agent`) và ba tool. Tìm
+`app.trace_id` bằng ID đó trong Elasticsearch trả về log của `a2a-delegate`, `feature-mcp`, `ml-mcp` và `rag-mcp`.
+
+Trong Kibana: mở "Log theo trace_id", thêm `and app.trace_id: "<ID trong Jaeger>"`.
+
+**Lỗi thật tìm được nhờ trace.** Câu hỏi đầu tiên sau khi predictor khởi động lại trả "mô hình không khả dụng". Trace chỉ ra
+lời gọi KServe vượt hạn 1 giây của `ml-mcp`: dự đoán đầu tiên của mỗi pod mất 369 ms khi node rảnh và lâu hơn khi node bận,
+các lần sau 3–7 ms. [predictor.py](../../ml/serving/predictor.py) nay chạy thử một dự đoán trước khi pod báo Ready; lời gọi
+đầu còn 180 ms.
+
+**RAM trên máy local.** Stack này cần khoảng 2,5 GB, trong đó Kibana gần 1 GB. Máy 16 GB không chạy nổi log, trace,
+monitoring, ba agent và LLM cùng lúc: Windows đẩy RAM của VM ra pagefile, `rag-mcp` hết hạn 2 giây và 3/12 câu golden trượt, lần sau còn mất kết nối tới controller.
+Khi tạm dừng log và monitoring, cả 12 câu đạt, mỗi câu 2–7 giây (riêng lần tìm tài liệu đầu tiên 20 giây). Vì vậy ở local
+chỉ bật từng phần khi cần:
+
+```bash
+kubectl -n logging patch kibana edai --type merge -p '{"spec":{"count":0}}'      # chỉ tắt giao diện; bật lại: count 1
+kubectl -n elastic-system scale sts elastic-operator --replicas=0                # tắt cả Elasticsearch: dừng operator trước
+kubectl -n logging scale sts edai-es-default --replicas=0                        # bật lại: scale operator về 1
+kubectl -n monitoring scale deploy,sts --all --replicas=0                        # bật lại: --replicas=1
+```
+
+**Vault làm nghẽn đĩa.** Vault local từng bị giới hạn 256 MB, bằng đúng mức nó dùng, nên phải đọc lại file chương trình từ đĩa
+khoảng 300 MB/giây. Giới hạn nay là 768 MB ([vault.yaml](../../infra/local/values/vault.yaml)).

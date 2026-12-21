@@ -299,7 +299,7 @@ Các quyết định khi cài đặt:
 | Tag image = version MLflow | Lần đầu cả 2 pod chạy `edai/purchase-model:3`. Sau khi T25 promote version 6, `cluster.sh serve` rolling update sang `edai/purchase-model:6` (33 giây) |
 | Gọi `:predict` thành công | 200 `{"predictions": [0.4165, 0.0843], "model_version": "6"}` cho một khách nhiều đơn và một khách không có dữ liệu; feature lạ hoặc chuỗi trả 400 kèm danh sách feature model cần |
 | Model trong image đúng là model trong registry | 200 dòng của training frame (38 dòng có NaN): KServe và `models:/purchase-propensity@production` chênh lệch tối đa 0,0, ở cả version 3 và version 6 |
-| Test | `ml/tests/test_predictor.py` 19 ca (EP/BVA cho input V1, khớp model đã train, idempotent), chạy trong image predictor |
+| Test | `ml/tests/test_predictor.py` 19 ca (EP/BVA cho input V1, khớp model đã train, idempotent), chạy trong image predictor. `load()` chạy thử một dự đoán trước khi pod Ready, vì lời gọi đầu chậm hơn khoảng 100 lần |
 
 **Chưa làm hoặc để task sau:**
 - Gọi qua `ml-mcp` trên cluster (tiêu chí còn lại của T38) cần `ml-mcp` được deploy (T39).

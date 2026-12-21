@@ -50,6 +50,7 @@ class PurchaseModel(Model):
         # The MLflow sklearn flavor reads MLmodel, so the skops trusted types recorded at training time apply here.
         self.clf = mlflow.sklearn.load_model(self.path)
         self.names = list(self.clf.feature_names_in_)
+        self.predict({"instances": [{}]})  # the first call takes ~100x longer; ml-mcp gives up after 1 s
         self.ready = True
         return self.ready
 

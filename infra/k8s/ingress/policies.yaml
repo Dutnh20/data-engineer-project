@@ -61,6 +61,21 @@ spec:
     zoneSize: 10M
     rejectCode: 429
 ---
+# Kibana tải hơn 200 file JS trong lần mở đầu: với burst 100 của ui-rate-limit, 96 file bị 429 và trang không lên.
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata:
+  name: kibana-rate-limit
+  namespace: ingress
+spec:
+  rateLimit:
+    rate: 20r/s
+    burst: 400
+    noDelay: true
+    key: ${binary_remote_addr}
+    zoneSize: 10M
+    rejectCode: 429
+---
 # Web API (REST của feature-mcp, T42): mỗi client một API key trong header X-API-Key. Vault secret/edai/web-api-keys
 # giữ {"<client>": "<key>"}; Policy và Secret phải cùng namespace với nhau (mcp).
 apiVersion: external-secrets.io/v1

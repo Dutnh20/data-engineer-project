@@ -7,9 +7,9 @@
 | T44: kagent 1.x + Agent Substrate, sandbox gVisor có egress mặc định bị chặn (R20) | Xong ngày 2026-12-21 (k3d local) | Mục 1, [evidence/sandbox_egress_v1.txt](evidence/sandbox_egress_v1.txt) |
 | T51: kagent UI qua NGINX, basic auth + rate limit (R40, R42) | Xong ngày 2026-12-21 (k3d local) | Mục 2, [evidence/agents_ui_v1.txt](evidence/agents_ui_v1.txt) |
 | T48: KEDA scale WorkerPool 2..6 (R19, R25) | Xong ngày 2026-12-21 (k3d local) | Mục 3, [evidence/keda_scale_v1.txt](evidence/keda_scale_v1.txt) |
-| T45: Agent 1 `data-agent` (R19) | Chạy ngày 2026-12-21, golden 5/5; còn thiếu trace (T10) | Mục 4, [evidence/agents_golden_v1.txt](evidence/agents_golden_v1.txt) |
+| T45: Agent 1 `data-agent` (R19) | Chạy ngày 2026-12-21, golden 5/5; trace trong Jaeger ([observability.md](observability.md) mục 5) | Mục 4, [evidence/agents_golden_v1.txt](evidence/agents_golden_v1.txt) |
 | T46: Agent 2 `ml-rag-agent` (R22) | Xong ngày 2026-12-21 (k3d local), golden 4/4 | Mục 4, cùng file |
-| T47: coordinator + A2A gateway (R24, R25) | Chạy ngày 2026-12-21, golden 3/3; còn thiếu trace hai chặng (T10) | Mục 5, [evidence/a2a_gateway_v1.txt](evidence/a2a_gateway_v1.txt) |
+| T47: coordinator + A2A gateway (R24, R25) | Chạy ngày 2026-12-21, golden 3/3; hai chặng A2A trong một trace ([observability.md](observability.md) mục 5) | Mục 5, [evidence/a2a_gateway_v1.txt](evidence/a2a_gateway_v1.txt) |
 | T49: warm-up và agent fleet (R27) | Xong ngày 2026-12-21 (k3d local) | Mục 6, [evidence/fleet_v1.txt](evidence/fleet_v1.txt) |
 | T50: agentregistry (R08, R21, R26, R41) | Xong ngày 2026-12-21 (k3d local) | Mục 7, [evidence/agentregistry_v1.txt](evidence/agentregistry_v1.txt) |
 

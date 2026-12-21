@@ -8,6 +8,7 @@ items:
   - {apiVersion: v1, kind: Namespace, metadata: {name: external-secrets}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: keda}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: monitoring}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: elastic-system}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: logging}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: tracing}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: data}}

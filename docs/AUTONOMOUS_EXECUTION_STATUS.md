@@ -6,12 +6,15 @@ Cập nhật lần cuối: 2026-12-21.
 
 ## Trạng thái máy và cluster (để phiên sau tiếp tục)
 
-- Docker Desktop, WSL và Ollama đang tắt. Node k3d đã dừng (`k3d cluster stop edai`), Compose `edai-synthetic` dừng.
-- Disk Docker `D:\wsl\DockerDesktopWSL\disk\docker_data.vhdx` đã cấp phát 129 GB (bên trong dùng ~106 GB sau
-  `fstrim`). D: (250 GB, gồm dữ liệu khác của user) chỉ còn ~4,6 GB trống; C: còn ~128 GB. Watchdog đã dừng node khi
-  D: < 4 GB. Compact cần quyền admin (UAC); lần chạy 2026-12-21 bị huỷ ở bước UAC.
-- Trong cluster: KFP 0 replica (RAM). 3 MCP server mỗi cái 1 replica. Release `llm-d-router` (ns `llm`) `deployed`,
-  không có release `llm-server` (chờ driver, xem T27). kagent có `guestImage`; SandboxTemplate `r20-egress-probe`.
+- Docker Desktop, WSL và Ollama chỉ bật khi làm việc; cuối phiên dừng hết (`k3d cluster stop edai`, Compose stop,
+  `wsl --shutdown`).
+- Disk Docker đã compact ngày 2026-12-21; D: còn khoảng 15 GB trống. Watchdog dừng node nếu D: < 4 GB.
+- RAM là giới hạn chính: VM 11,7 GB không chạy nổi mọi thứ cùng lúc. Đang để 0 replica: KFP, MLflow, agentregistry,
+  `llm-d-router-epp`, Elasticsearch + Kibana và monitoring (cách bật lại: [observability.md](edai2/observability.md) mục 5),
+  `kagent-tools`, `kserve-controller-manager`.
+  Mỗi MCP server 1 replica, predictor `minReplicas: 1`. `k3s server` phình dần (3,6 GB sau 19 giờ): khởi động lại node
+  để trả RAM.
+- Không có release `llm-server` (chờ driver, xem T27).
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
   `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`
   → xoá pod MCP đang CrashLoop. Chat với agent cần Ollama trên host (`ollama serve`) cho tới T34.
@@ -28,8 +31,8 @@ Cập nhật lần cuối: 2026-12-21.
 | T06 | Nạp secret vào Vault | IMPLEMENTED | T05 | Local: `cluster.sh` sinh secret vào Vault trong cluster | Local ExternalSecret đều synced | Cloud cần T05 | Chạy sau T05 |
 | T07 | Nền cluster | VERIFIED | — | `cluster.sh base`, `install.sh base` | [cluster_base_local_v1.txt](edai2/evidence/cluster_base_local_v1.txt) | — | Cloud làm cùng T04 |
 | T08 | DNS, TLS, route Grafana | VERIFIED (local) | T07 | `cluster.sh routes` | [ingress_https_v1.txt](edai2/evidence/ingress_https_v1.txt) | Cloud cần domain (T01) | — |
-| T09 | Logs (ECK, Fluent Bit, Kibana) | NOT_STARTED | T07 | — | — | RAM local | Sau Bước 5 |
-| T10 | Traces (OTel, Jaeger) | NOT_STARTED | T09 | — | — | — | Sau T09 |
+| T09 | Logs (ECK, Fluent Bit, Kibana) | VERIFIED (local) | T07 | `infra/k8s/observability/`, `infra/helm/values/fluent-bit.yaml`, `cluster.sh observability` | [observability_v1.txt](edai2/evidence/observability_v1.txt): mọi namespace có log, quyền tối thiểu; [ảnh](edai2/evidence/kibana_ui_v1.png) | Kibana tắt khi không xem (RAM) | — |
+| T10 | Traces (OTel, Jaeger) | VERIFIED (local) | T09 | `infra/helm/values/{otel-collector,jaeger}.yaml`, `cluster.sh obs-check` | [observability_v1.txt](edai2/evidence/observability_v1.txt); [ảnh](edai2/evidence/jaeger_trace_v1.png) | Chặng `atenet-egress` không gửi span (chart Substrate 1.0.0) | — |
 | T11 | MinIO | VERIFIED (local) | — | Compose MinIO, nối vào cluster bằng `cluster.sh link` | MLflow, KFP, RAG dùng được | Bản cloud gộp vào Bước 7 (S3/EKS) | — |
 | T12 | PostgreSQL + pgvector | VERIFIED (local) | — | Compose `feast-pg`, `cluster.sh link` | Feast online store chạy (T17–T20) | Bản cloud gộp vào Bước 7 | — |
 | T13 | Kafka | VERIFIED (local) | — | Compose Kafka | [stream_push_e2e_v1.json](edai2/evidence/stream_push_e2e_v1.json) | Bản cloud gộp vào Bước 7 | — |
@@ -64,9 +67,9 @@ Cập nhật lần cuối: 2026-12-21.
 | T42 | Web API HTTPS | VERIFIED (local) | T08, T39 | `cluster.sh routes` | [ingress_https_v1.txt](edai2/evidence/ingress_https_v1.txt) | — | — |
 | T43 | MCP gateway | VERIFIED | T39 | `infra/k8s/mcp/gateway.yaml` | [mcp_gateway_v1.txt](edai2/evidence/mcp_gateway_v1.txt) | — | — |
 | T44 | kagent 1.x + Substrate | VERIFIED (local) | T07 | `cluster.sh kagent` (thêm guest image), `cluster.sh sandbox-check` | [sandbox_egress_v1.txt](edai2/evidence/sandbox_egress_v1.txt), [agent_platform.md](edai2/agent_platform.md): 8/8 kiểm tra egress R20 PASS | — | — |
-| T45 | Agent 1 (Data/RAG) | IMPLEMENTED | T43, T44, T34 | `infra/k8s/agents/data-agent.yaml`, `cluster.sh golden data-agent` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 5/5 | Tiêu chí "trace visible" cần T10 | Prompt từ Langfuse: T54 |
+| T45 | Agent 1 (Data/RAG) | VERIFIED (local) | T43, T44, T34 | `infra/k8s/agents/data-agent.yaml`, `cluster.sh golden data-agent` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 5/5 | Trace: `cluster.sh trace-check` | Prompt từ Langfuse: T54 |
 | T46 | Agent 2 (ML + RAG) | VERIFIED (local) | T45 | `infra/k8s/agents/ml-rag-agent.yaml`, `cluster.sh golden ml-rag-agent` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 4/4, có câu dùng cả 3 tool | — | — |
-| T47 | Coordinator + A2A gateway | IMPLEMENTED | T45, T46 | `services/a2a-delegate/`, `infra/k8s/agents/{a2a-gateway,coordinator}.yaml`, `cluster.sh a2a-check` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 3/3; [a2a_gateway_v1.txt](edai2/evidence/a2a_gateway_v1.txt): 9/9 | Tiêu chí "two A2A hops in the trace" cần T10; hiện có metric theo route | — |
+| T47 | Coordinator + A2A gateway | VERIFIED (local) | T45, T46 | `services/a2a-delegate/`, `infra/k8s/agents/{a2a-gateway,coordinator}.yaml`, `cluster.sh a2a-check` | [agents_golden_v1.txt](edai2/evidence/agents_golden_v1.txt): 3/3; [a2a_gateway_v1.txt](edai2/evidence/a2a_gateway_v1.txt): 9/9 | Hai chặng A2A trong một trace: [observability_v1.txt](edai2/evidence/observability_v1.txt) | — |
 | T48 | KEDA | VERIFIED (local) | T44 | `infra/k8s/agents/worker-pools.yaml`, `cluster.sh agents`, `cluster.sh scale-check` | [keda_scale_v1.txt](edai2/evidence/keda_scale_v1.txt): cả hai pool 2 → 4 → 2 | — | — |
 | T49 | Warm-up, fleet | VERIFIED (local) | T48 | `cluster.sh fleet-check` | [fleet_v1.txt](edai2/evidence/fleet_v1.txt): 20 phiên / tối đa 6 worker; lạnh 2,80 s, ấm 0,35 s | — | — |
 | T50 | agentregistry | VERIFIED (local) | T45 | `infra/agentregistry/`, `infra/helm/values/agentregistry.yaml`, `cluster.sh registry` | [agentregistry_v1.txt](edai2/evidence/agentregistry_v1.txt): 4 MCP server, 3 agent; UI 401/401/200 | — | Đăng tự động từ CI: T54, T55 |
@@ -79,7 +82,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T57 | CI/CD ML (tùy chọn) | NOT_STARTED | T52 | — | — | — | — |
 | T58 | Dashboard Web API | VERIFIED (local) | T36 | `infra/k8s/monitoring/edai-web-api-dashboard.json`, `install.sh mcp` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt), [observability.md](edai2/observability.md) | — | — |
 | T59 | Dashboard tài nguyên tính toán | VERIFIED (local) | T07 | `infra/k8s/monitoring/edai-compute-dashboard.json`, `install.sh base` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt) | — | Hàng GPU thêm ở T32 |
-| T60 | Liên kết trace và log | NOT_STARTED | T09, T10 | — | — | — | — |
+| T60 | Liên kết trace và log | VERIFIED (local) | T09, T10 | `loadtest/trace_check.sh`, `cluster.sh trace-check` | [observability_v1.txt](edai2/evidence/observability_v1.txt): một trace ID tìm ra log của 4 service | — | — |
 | T61 | Telemetry agent | NOT_STARTED | T43, T47 | — | — | — | — |
 | T62 | A/B agent | NOT_STARTED | T47, T61 | — | — | — | — |
 | T63 | Ragas gate | NOT_STARTED | T18 | — | — | — | — |

@@ -257,5 +257,5 @@ thì trình duyệt báo chứng chỉ không tin cậy, nhưng vẫn vào đư�
 - Chỉ map cổng 443: chuyển hướng HTTP sang HTTPS chỉ có tác dụng trên cloud.
 - Curl của Git Bash dùng Schannel, phải thêm `--ssl-no-revoke` vì CA local không có CRL. Chuỗi chứng chỉ vẫn được
   xác minh.
-- Route cho Kibana, Jaeger, kagent UI và registry UI (R38–R41) sẽ thêm khi có service (T09, T10, T44, T50).
+- Kibana, Jaeger, kagent UI và registry UI (R38–R41) có route cùng basic auth: `kibana.`, `jaeger.`, `agents.`, `registry.<domain>`.
 - Bản cloud cần domain thật (T01) và Let's Encrypt (`CLUSTER_ISSUER=letsencrypt-*`).

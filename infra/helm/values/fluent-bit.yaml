@@ -1,0 +1,54 @@
+# Fluent Bit (T09, R48): log của mọi container trên node -> Elasticsearch, data stream logs-k8s-edai.
+env:
+  - name: ES_PASSWORD
+    valueFrom: {secretKeyRef: {name: es-user-fluent-bit, key: password}}
+config:
+  inputs: |
+    [INPUT]
+        Name tail
+        Path /var/log/containers/*.log
+        Exclude_Path /var/log/containers/fluent-bit-*.log
+        multiline.parser docker, cri
+        Tag kube.*
+        DB /var/log/flb_kube.db
+        Read_from_Head On
+        Mem_Buf_Limit 5MB
+        Skip_Long_Lines On
+  # Dòng log JSON được tách vào field app (kiểu flattened, xem elastic-setup.yaml); message giữ nguyên dòng gốc.
+  filters: |
+    [FILTER]
+        Name kubernetes
+        Match kube.*
+        Buffer_Size 0
+        Merge_Log On
+        Merge_Log_Key app
+        Keep_Log On
+        Annotations Off
+        K8S-Logging.Parser Off
+        K8S-Logging.Exclude On
+    [FILTER]
+        Name modify
+        Match kube.*
+        Rename log message
+        Remove _p
+  outputs: |
+    [OUTPUT]
+        Name es
+        Match kube.*
+        Host edai-es-http
+        Port 9200
+        HTTP_User fluent-bit
+        HTTP_Passwd ${ES_PASSWORD}
+        Index logs-k8s-edai
+        Write_Operation create
+        Suppress_Type_Name On
+        Replace_Dots On
+        Buffer_Size False
+        Trace_Error On
+        Retry_Limit 10
+serviceMonitor: {enabled: true}
+tolerations:
+  - {operator: Exists} # node nào cũng phải gửi log
+resources:
+  requests: {cpu: 50m, memory: 48Mi}
+  limits: {memory: 160Mi}

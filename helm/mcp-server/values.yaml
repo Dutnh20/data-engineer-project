@@ -11,8 +11,9 @@ startupSeconds: 60
 # Phải dài hơn lời gọi lâu nhất của service, để rolling update không cắt lời gọi đang chạy.
 terminationGracePeriodSeconds: 30
 
-# Biến EDAI_* của service (services/<svc>/app/main.py, Settings); không chứa secret.
-env: {}
+# Biến của service (services/<svc>/app/main.py, Settings); không chứa secret. values/<release>.yaml thêm vào, không thay.
+env:
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.tracing.svc.cluster.local:4318   # trace (T10)
 # Biến lấy từ Vault: TÊN_BIẾN: {key: <đường dẫn Vault>, property: <trường>}.
 secretEnv: {}
 

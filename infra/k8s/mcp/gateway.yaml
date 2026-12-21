@@ -48,6 +48,27 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: mcp
 ---
+# Traces of MCP and A2A calls go to the OpenTelemetry Collector (T10). A caller's traceparent is kept, so agent -> gateway ->
+# tool stays one trace.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: mcp-frontend
+  namespace: agentgateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway-mcp
+  frontend:
+    tracing:
+      backendRef:
+        name: otel-collector
+        namespace: tracing
+        port: 4317
+      protocol: GRPC
+      randomSampling: "true"
+---
 # One virtual MCP server. Tool names are unique across servers (feature_*, rag_*, ml_*, a2a_*), so they stay unprefixed.
 # FailOpen: a server that is down drops its tools from the session instead of failing every agent call.
 apiVersion: agentgateway.dev/v1alpha1

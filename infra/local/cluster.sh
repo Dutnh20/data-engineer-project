@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|ml|train|serve|mcp|routes|kagent|agents|registry|sandbox-check|scale-check|golden|a2a-check|fleet-check|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|a2a-check|fleet-check|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -110,6 +110,17 @@ case "${1:-}" in
     ;;
   link)
     link_data
+    ;;
+  observability)
+    # T09 + T10: logs (ECK, Fluent Bit) and traces (OTel Collector, Jaeger). About 2.5 GB of RAM in the VM. Passwords of the
+    # Elasticsearch users are generated once into Vault secret/edai/elastic and never printed.
+    docker build -q -t edai/local-tools:dev tools >/dev/null
+    if ! vault_root 'vault kv get secret/edai/elastic >/dev/null 2>&1' </dev/null; then
+      printf '{"fluent-bit":"%s","jaeger":"%s","kibana-viewer":"%s"}' \
+        "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" |
+        vault_root 'vault kv put secret/edai/elastic - >/dev/null'
+    fi
+    tools bash infra/helm/install.sh observability
     ;;
   ml)
     # T22: MLflow on the Compose Postgres (role + database mlflow) and MinIO (user mlflow, bucket mlflow only).
@@ -246,6 +257,8 @@ EOF
     kubectl --context k3d-edai -n mcp wait --for=condition=Ready certificate/api-tls --timeout=2m
     kubectl --context k3d-edai -n kagent wait --for=condition=Ready certificate/agents-tls --timeout=2m
     kubectl --context k3d-edai -n agentregistry wait --for=condition=Ready certificate/registry-tls --timeout=2m
+    kubectl --context k3d-edai -n logging wait --for=condition=Ready certificate/kibana-tls --timeout=2m
+    kubectl --context k3d-edai -n tracing wait --for=condition=Ready certificate/jaeger-tls --timeout=2m
     # The CA certificate (public) for curl --cacert or to trust it in the OS/browser.
     kubectl --context k3d-edai -n cert-manager get secret edai-local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d \
       > "$(dirname "$VAULT_INIT")/edai-local-ca.crt"
@@ -261,7 +274,10 @@ EOF
       docker run --rm -i --network k3d-edai -e OLLAMA_API_KEY=unused-placeholder -e GUEST=$guest edai/local-tools:dev \
         sh -c 'mkdir -p /root/.kube && cat > /root/.kube/config && cd /tmp && kagent install --provider Ollama &&
           helm upgrade kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent --version 1.0.1 -n kagent --reuse-values \
-            --wait --set config.sandboxes.guestImage=$GUEST'
+            --wait --set config.sandboxes.guestImage=$GUEST \
+            --set config.telemetry.traces.endpoint=http://otel-collector.tracing.svc.cluster.local:4317 \
+            --set config.runtimeDefaults.telemetry.traces.endpoint=http://otel-collector.tracing.svc.cluster.local:4318/v1/traces \
+            --set config.runtimeDefaults.telemetry.traces.protocol=http/protobuf'
     # qwen3:4b-instruct is Qwen3-4B-Instruct-2507, the model vLLM will serve (T27); plain qwen3:4b spends ~500 thinking
     # tokens per step. 8k context keeps it fully in the 8 GB VRAM; the 64k default spills to CPU (~4x slower).
     kubectl --context k3d-edai -n kagent patch modelconfig default-model-config --type merge \
@@ -294,6 +310,14 @@ EOF
       for f in mcp-servers data-agent ml-rag-agent coordinator; do arctl apply -f infra/agentregistry/$f.yaml; done
       arctl get mcps; arctl get agents'
     ;;
+  obs-check)
+    # T09 + T10: logs of every namespace, least privilege of the Elasticsearch users, a test span in Jaeger.
+    tools bash loadtest/observability_check.sh
+    ;;
+  trace-check)
+    # T45 + T47 + T60: one coordinator question is one trace with both A2A hops; its ID finds the services' logs.
+    tools bash loadtest/trace_check.sh
+    ;;
   sandbox-check)
     # R20 (T44): egress from a Substrate sandbox is limited to its EgressPolicy origins.
     tools bash loadtest/sandbox_egress_check.sh
@@ -318,7 +342,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|ml|train|serve|mcp|routes|kagent|agents|registry|sandbox-check|scale-check|golden|a2a-check|fleet-check|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|a2a-check|fleet-check|down" >&2
     exit 2
     ;;
 esac

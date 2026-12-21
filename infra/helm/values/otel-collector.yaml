@@ -1,0 +1,52 @@
+# OTel Collector (T10, R49): nhận OTLP ở otel-collector.tracing:4317 (gRPC) và :4318 (HTTP), gửi trace sang Jaeger, đồng thời
+# tính metric từ span (số lần gọi, thời gian theo service và span) cho Prometheus.
+mode: deployment
+fullnameOverride: otel-collector
+image: {repository: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib} # bản k8s không có exporter prometheus
+command: {name: otelcol-contrib}
+config:
+  receivers:
+    jaeger: null
+    prometheus: null
+    zipkin: null
+    otlp:
+      protocols:
+        grpc: {endpoint: "0.0.0.0:4317"}
+        http: {endpoint: "0.0.0.0:4318"}
+  processors:
+    # kagent ghi tham số và kết quả tool vào span (mã khách, số liệu khách): xoá trước khi lưu, như quy ước của log.
+    attributes/no-tool-data:
+      actions:
+        - {key: gcp.vertex.agent.tool_call_args, action: delete}
+        - {key: gcp.vertex.agent.tool_response, action: delete}
+  connectors:
+    spanmetrics:
+      namespace: traces
+      histogram:
+        explicit: {buckets: [10ms, 50ms, 100ms, 250ms, 500ms, 1s, 2500ms, 5s, 10s, 30s, 60s]}
+  exporters:
+    debug: null
+    otlp/jaeger:
+      endpoint: jaeger.tracing.svc.cluster.local:4317
+      tls: {insecure: true}
+    prometheus: {endpoint: "0.0.0.0:8889"}
+  service:
+    pipelines:
+      logs: null
+      metrics: {receivers: [spanmetrics], processors: [memory_limiter, batch], exporters: [prometheus]}
+      traces: {receivers: [otlp], processors: [memory_limiter, attributes/no-tool-data, batch], exporters: [otlp/jaeger, spanmetrics]}
+ports:
+  jaeger-compact: {enabled: false}
+  jaeger-thrift: {enabled: false}
+  jaeger-grpc: {enabled: false}
+  zipkin: {enabled: false}
+  metrics: {enabled: true}
+  spanmetrics: {enabled: true, containerPort: 8889, servicePort: 8889, protocol: TCP}
+podMonitor:
+  enabled: true
+  metricsEndpoints:
+    - port: metrics
+    - port: spanmetrics
+resources:
+  requests: {cpu: 50m, memory: 96Mi}
+  limits: {memory: 512Mi}

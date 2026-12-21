@@ -3,8 +3,9 @@
 # Chạy lại được nhiều lần (helm upgrade --install, kubectl apply).
 # Cần: kubectl trỏ vào cluster, helm >= 3.8 (OCI), envsubst; Vault đã có secret ở các file có comment "vault kv put".
 #
-#   install.sh [base|ml|mcp|llm|agents|registry|routes|all]   (mặc định all)
+#   install.sh [base|observability|ml|mcp|llm|agents|registry|routes|all]   (mặc định all)
 #     base   : bước 1-4, namespace/CRD, ESO + Vault store, cert-manager, monitoring, NGINX (T07)
+#     observability : log (T09: ECK, Fluent Bit) và trace (T10: OTel Collector, Jaeger), cần secret/edai/elastic trong Vault
 #     ml     : MLflow (T22), Kubeflow Pipelines (T23); MLflow cần Postgres/MinIO ở Service data/postgres, data/minio
 #              và secret/edai/mlflow, pipeline huấn luyện (T24) cần secret/edai/ml-training trong Vault;
 #              KServe (T26) chế độ Standard
@@ -22,7 +23,7 @@
 set -euo pipefail
 stage=${1:-all}
 target=${EDAI_TARGET:-cloud}
-case "$stage" in base|ml|mcp|llm|agents|registry|routes|all) ;; *) echo "usage: $0 [base|ml|mcp|llm|agents|registry|routes|all]" >&2; exit 2 ;; esac
+case "$stage" in base|observability|ml|mcp|llm|agents|registry|routes|all) ;; *) echo "usage: $0 [base|observability|ml|mcp|llm|agents|registry|routes|all]" >&2; exit 2 ;; esac
 if [[ $target == local ]]; then
   : "${VAULT_SERVER:=http://vault.vault.svc:8200}" "${CLUSTER_ISSUER:=edai-local-ca}" "${INGRESS_IP:=}"
   if [[ $stage == routes || $stage == all ]]; then : "${EDAI_DOMAIN:?}"; fi
@@ -84,6 +85,26 @@ if [[ $stage == base || $stage == all ]]; then
   # 4. Ingress. Cloud: IP tĩnh từ Terraform; local: servicelb của k3s cấp IP của node.
   up nginx-ingress oci://ghcr.io/nginx/charts/nginx-ingress 2.9.2 ingress -f $values/nginx-ingress.yaml \
     ${INGRESS_IP:+--set controller.service.loadBalancerIP="$INGRESS_IP"}
+fi
+
+if [[ $stage == observability || $stage == all ]]; then
+  # Elasticsearch trước, vì Fluent Bit và Jaeger ghi vào đó.
+  obs=infra/k8s/observability
+  kubectl apply -f infra/k8s/base/namespaces.yaml
+  up elastic-operator eck-operator 3.6.0 elastic-system --repo https://helm.elastic.co \
+    --set 'managedNamespaces={logging}' --set telemetry.disabled=true --set resources.limits.memory=256Mi
+  kubectl apply -f $obs/elastic.yaml
+  kubectl -n logging wait --for=condition=Ready externalsecret --all --timeout=2m
+  kubectl -n logging wait --for=jsonpath='{.status.phase}'=Ready elasticsearch/edai --timeout=10m
+  kubectl -n logging wait --for=jsonpath='{.status.health}'=green kibana/edai --timeout=10m
+  kubectl -n logging delete job elastic-setup --ignore-not-found
+  kubectl apply -f $obs/elastic-setup.yaml
+  kubectl -n logging wait --for=condition=Complete job/elastic-setup --timeout=5m
+  up fluent-bit fluent-bit 0.59.1 logging --repo https://fluent.github.io/helm-charts -f $values/fluent-bit.yaml
+  kubectl apply -f $obs/tracing-policy.yaml
+  up jaeger jaeger 4.21.0 tracing --repo https://jaegertracing.github.io/helm-charts -f $values/jaeger.yaml
+  up otel-collector opentelemetry-collector 0.185.0 tracing \
+    --repo https://open-telemetry.github.io/opentelemetry-helm-charts -f $values/otel-collector.yaml
 fi
 
 if [[ $stage == ml || $stage == all ]]; then
@@ -150,7 +171,7 @@ if [[ $stage == registry || $stage == all ]]; then
 fi
 
 if [[ $stage == routes || $stage == all ]]; then
-  # 6. Route ra ngoài (sau cùng, khi Service đích đã có): grafana., api., llm., agents., registry.<domain>.
+  # 6. Route ra ngoài (sau cùng, khi Service đích đã có): grafana., kibana., jaeger., api., llm., agents., registry.<domain>.
   kubectl apply -f infra/k8s/ingress/policies.yaml
   subst infra/k8s/ingress/virtualservers.yaml | kubectl apply -f -
 fi

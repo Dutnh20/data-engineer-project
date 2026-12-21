@@ -95,6 +95,74 @@ spec:
               - name: Authorization # header basic auth không được đi tiếp xuống kagent
                 value: ""
 ---
+# Kibana (R38, T09). Người đã qua basic auth vào thẳng với quyền chỉ đọc (infra/k8s/observability/elastic.yaml).
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: kibana
+  namespace: logging
+spec:
+  ingressClassName: nginx
+  host: kibana.${EDAI_DOMAIN}
+  tls:
+    secret: kibana-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: basic-auth
+      namespace: ingress
+    - name: kibana-rate-limit
+      namespace: ingress
+  upstreams:
+    - name: kibana
+      service: edai-kb-http
+      port: 5601
+  routes:
+    - path: /
+      action:
+        proxy:
+          upstream: kibana
+          requestHeaders:
+            set:
+              - name: Authorization
+                value: ""
+---
+# Jaeger UI (R39, T10). Jaeger không có xác thực: basic auth ở đây là lớp duy nhất.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: jaeger
+  namespace: tracing
+spec:
+  ingressClassName: nginx
+  host: jaeger.${EDAI_DOMAIN}
+  tls:
+    secret: jaeger-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: basic-auth
+      namespace: ingress
+    - name: ui-rate-limit
+      namespace: ingress
+  upstreams:
+    - name: jaeger
+      service: jaeger
+      port: 16686
+  routes:
+    - path: /
+      action:
+        proxy:
+          upstream: jaeger
+          requestHeaders:
+            set:
+              - name: Authorization
+                value: ""
+---
 # agentregistry UI (R41, T50). Bản OSS không có phân quyền: basic auth ở đây là lớp xác thực duy nhất.
 apiVersion: k8s.nginx.org/v1
 kind: VirtualServer

@@ -1,0 +1,47 @@
+T09 + T10 (R38, R39, R48, R49), 2026-12-21, k3d local
+$ bash infra/local/cluster.sh obs-check
+== Logs
+namespaces with logs: agentgateway-system ate-system cert-manager elastic-system external-secrets ingress kagent keda kserve kserve-models kube-system kubeflow logging mcp monitoring podcertificate-controller-system tracing vault
+PASS  namespaces with running pods but no logs: 
+PASS  logs from the last 2 minutes: yes
+PASS  JSON fields searchable (app.service): yes
+PASS  retention policy on the index: logs-7d
+== Least privilege
+PASS  fluent-bit reads logs: 403
+PASS  jaeger reads logs: 403
+PASS  kibana-viewer writes logs: 403
+PASS  no password: 401
+PASS  mcp -> Elasticsearch: blocked
+PASS  mcp -> Jaeger UI: blocked
+PASS  mcp -> collector: open
+== Trace
+collector answered 200
+PASS  test span in Jaeger: yes
+exit 0
+
+T45 + T47 + T60 (R48, R49)
+$ bash infra/local/cluster.sh trace-check
+trace: 3d37386a306293f26a7d6c9cfd331d71, 659 spans
+PASS  service kagent-controller in the trace
+PASS  service coordinator in the trace
+PASS  service agentgateway-mcp in the trace
+PASS  service a2a-delegate in the trace
+PASS  service data-agent in the trace
+PASS  service ml-rag-agent in the trace
+PASS  service feature-mcp in the trace
+PASS  service ml-mcp in the trace
+PASS  A2A hop through the gateway to data-agent
+PASS  A2A hop through the gateway to ml-rag-agent
+PASS  tool call a2a_delegate
+PASS  tool call feature_get_user_features
+PASS  tool call ml_predict_purchase
+PASS  no tool arguments or results stored
+logs with this trace_id: a2a-delegate=17 ml-mcp=15 feature-mcp=14 rag-mcp=13
+PASS  logs of a2a-delegate found by trace_id
+PASS  logs of feature-mcp found by trace_id
+PASS  logs of ml-mcp found by trace_id
+exit 0
+
+Route NGINX (không đăng nhập / sai mật khẩu / đúng mật khẩu)
+https://kibana.edai.localhost  401 401 200
+https://jaeger.edai.localhost  401 401 200
