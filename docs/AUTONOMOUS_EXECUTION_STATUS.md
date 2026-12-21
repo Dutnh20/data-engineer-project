@@ -14,6 +14,10 @@ Cập nhật lần cuối: 2026-12-21.
   `kagent-tools`. `kserve-controller-manager` phải chạy: thiếu nó thì pod predictor không tạo lại được.
   Mỗi MCP server 1 replica, predictor `minReplicas: 1`. `k3s server` phình dần (3,6 GB sau 19 giờ): khởi động lại node
   để trả RAM.
+- Cũng đang tạm về 0 replica từ T64 để có RAM. Số replica cần trả lại: monitoring (operator, Grafana, kube-state-metrics,
+  Prometheus, Alertmanager: 1), keda (3 deployment: 1), ate-system (`ate-api-server`, `ate-idp-server`: 2; các deployment còn lại: 1),
+  kagent (controller, default, ui: 1; `wp-coordinator`, `wp-specialists`: 2), tracing (`jaeger`: 1).
+- Jenkins (`edai-ci`): bật lại bằng `cluster.sh jenkins`, tắt bằng `docker compose -p edai-ci stop`.
 - Không có release `llm-server` (chờ driver, xem T27).
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
   `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`
@@ -75,7 +79,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T50 | agentregistry | VERIFIED (local) | T45 | `infra/agentregistry/`, `infra/helm/values/agentregistry.yaml`, `cluster.sh registry` | [agentregistry_v1.txt](edai2/evidence/agentregistry_v1.txt): 4 MCP server, 3 agent; UI 401/401/200 | — | Đăng tự động từ CI: T54, T55 |
 | T51 | Route kagent UI | VERIFIED (local) | T08, T44 | VirtualServer `agents` (`cluster.sh routes`), `loadtest/agents_ui_check.py` | [agents_ui_v1.txt](edai2/evidence/agents_ui_v1.txt): 401/401/200; chat qua UI trong Edge PASS; 300 request → 116 × 200, 184 × 429 | — | — |
 | T52 | Jenkins nền | VERIFIED (local) | T05 | `infra/ansible/roles/jenkins/files/`, `infra/local/jenkins/`, `cluster.sh jenkins`, [cicd.md](edai2/cicd.md) | [jenkins_base_v1.txt](edai2/evidence/jenkins_base_v1.txt): đọc Vault có che, đẩy/kéo image, quyền đúng phạm vi, tự chạy khi có commit | Bản VM cần T04, T05 | — |
-| T53 | CI/CD RAG | NOT_STARTED | T52 | — | — | — | — |
+| T53 | CI/CD RAG | NOT_STARTED | T52 | — | — | — | Làm kế tiếp. Dự kiến: Jenkins copy DAG vào Airflow, đổi Variable `edai_rag_image`, chạy DAG, gọi thử `rag_search_chunks`; lỗi thì trả bản cũ và chạy lại DAG. Tách lớp thư viện của image Feast để không tải lại torch |
 | T54 | CI/CD MCP + agent | NOT_STARTED | T52, T45 | — | — | — | — |
 | T55 | CI/CD coordinator | NOT_STARTED | T52, T47 | — | — | — | — |
 | T56 | CI/CD stream jobs | NOT_STARTED | T52 | — | — | — | — |
