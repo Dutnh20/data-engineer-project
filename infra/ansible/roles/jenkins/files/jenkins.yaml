@@ -1,6 +1,7 @@
-# Jenkins Configuration as Code. Mật khẩu admin đến từ biến môi trường (file .env 0600 do Ansible sinh), không nằm trong image.
+# Jenkins Configuration as Code, dùng cho cả VM và máy dev. Mật khẩu admin và AppRole của Vault đến từ biến môi trường (file .env
+# 0600), không nằm trong image. Mọi secret khác được pipeline đọc từ Vault lúc chạy.
 jenkins:
-  systemMessage: "EDAI CI/CD - cấu hình bởi Ansible (infra/ansible/roles/jenkins)"
+  systemMessage: "EDAI CI/CD - cấu hình bằng code (infra/ansible/roles/jenkins)"
   numExecutors: 2
   securityRealm:
     local:
@@ -11,6 +12,49 @@ jenkins:
   authorizationStrategy:
     loggedInUsersCanDoAnything:
       allowAnonymousRead: false
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - vaultAppRoleCredential:
+              scope: GLOBAL
+              id: vault-approle
+              description: "Vault, policy jenkins (chỉ đọc)"
+              path: approle
+              roleId: "${VAULT_ROLE_ID:-}"
+              secretId: "${VAULT_SECRET_ID:-}"
 unclassified:
   location:
-    url: "http://localhost:8080/"
+    url: "${JENKINS_URL:-http://localhost:8080/}"
+  hashicorpVault:
+    configuration:
+      vaultUrl: "${VAULT_ADDR:-}"
+      vaultCredentialId: vault-approle
+      engineVersion: 2
+jobs:
+  # Mỗi pipeline một job: tự kiểm tra commit mới mỗi 2 phút (VM không có IP công khai nên GitHub không gọi vào được) và chỉ chạy
+  # khi commit đụng tới các đường dẫn của nó.
+  - script: |
+      def pipelines = [
+        'base-check': ['jenkins/base-check.Jenkinsfile', 'jenkins/common.groovy'],
+      ]
+      pipelines.each { name, paths ->
+        pipelineJob(name) {
+          properties {
+            disableConcurrentBuilds()
+            pipelineTriggers { triggers { pollSCM { scmpoll_spec('H/2 * * * *') } } }
+          }
+          definition {
+            cpsScm {
+              scm {
+                git {
+                  remote { url(System.getenv('EDAI_GIT_URL') ?: 'https://github.com/Dutnh20/data-engineer-project.git') }
+                  branch(System.getenv('EDAI_GIT_BRANCH') ?: 'main')
+                  extensions { pathRestriction { includedRegions(paths.join('\n')); excludedRegions('') } }
+                }
+              }
+              scriptPath('jenkins/' + name + '.Jenkinsfile')
+            }
+          }
+        }
+      }

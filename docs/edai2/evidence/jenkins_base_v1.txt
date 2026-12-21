@@ -1,0 +1,23 @@
+T52 - Jenkins nền trên máy dev, 2026-12-21. Lệnh: infra/local/cluster.sh jenkins (48 s), job base-check
+
+== Build 5: SUCCESS, 8 s (rút gọn log: chỉ các dòng kết quả)
+[2026-12-21T16:24:45.701Z] + test -n ****
+[2026-12-21T16:24:45.701Z] + echo Giá trị đọc từ Vault: ****
+[2026-12-21T16:24:45.701Z] Giá trị đọc từ Vault: ****
+[2026-12-21T16:24:47.104Z] + docker push -q localhost:5000/edai/ci-probe:c8c8690f4679
+[2026-12-21T16:24:48.332Z] + docker pull -q localhost:5000/edai/ci-probe:c8c8690f4679
+[2026-12-21T16:24:50.218Z] PASS được deploy vào mcp
+[2026-12-21T16:24:50.218Z] PASS không đọc được Secret của vault
+[2026-12-21T16:24:50.218Z] PASS không xoá được namespace
+[2026-12-21T16:24:50.218Z] PASS không tự nâng quyền được
+Finished: SUCCESS
+
+== Build 4: FAILURE, 11 s. Cố ý đảo kỳ vọng của bước quyền để chắc bước này trượt được
+PASS được deploy vào mcp
+PASS không đọc được Secret của vault
+FAIL không xoá được namespace
+
+== Build 6: SUCCESS, lý do 'Started by an SCM change': Jenkins tự chạy 67 s sau commit mới (quét mỗi 2 phút)
+
+== Node k3d kéo image Jenkins vừa đẩy: crictl pull localhost:5000/edai/ci-probe:<commit>
+Image is up to date for sha256:54d39c716c89e0178ae685043b68c09c8c25629bb26c96d5fb2a6aff76f93c61

@@ -7,3 +7,5 @@ hashicorp-vault-plugin
 pipeline-stage-view
 timestamper
 ws-cleanup
+job-dsl
+junit

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -334,6 +334,41 @@ EOF
     # T62 (R52): A/B of the data agent, 50/50 at the A2A gateway only while it runs (~3 minutes)
     tools bash loadtest/agent_ab_check.sh "${2:-}"
     ;;
+  jenkins)
+    # T52 (R33-R36): Jenkins + image registry next to the cluster, from the same files as the cloud VM. UI http://localhost:8088,
+    # user admin, password in Vault secret/edai/jenkins/admin. Safe to re-run: it renews the Vault AppRole secret and the kubeconfig.
+    kubectl --context k3d-edai apply -f ../k8s/ci/jenkins-deployer.yaml -f k8s/vault-ci.yaml
+    # The node pulls localhost:5000/* (where Docker pushes) from the registry container; containerd reads this file on each pull.
+    MSYS_NO_PATHCONV=1 docker exec -i k3d-edai-server-0 sh -c 'd=/var/lib/rancher/k3s/agent/etc/containerd/certs.d/localhost:5000; mkdir -p "$d" && cat > "$d/hosts.toml"
+      printf "mirrors:\n  localhost:5000:\n    endpoint: [http://edai-registry:5000]\n" > /etc/rancher/k3s/registries.yaml' <<'EOF'
+server = "http://edai-registry:5000"
+[host."http://edai-registry:5000"]
+  capabilities = ["pull", "resolve"]
+EOF
+    deployer() { kubectl --context k3d-edai -n ci get secret jenkins-deployer-token -o jsonpath="{.data.$1}"; }
+    kubeconfig=$(printf 'apiVersion: v1\nkind: Config\ncurrent-context: edai\nclusters: [{name: edai, cluster: {server: "https://k3d-edai-serverlb:6443", certificate-authority-data: "%s"}}]\nusers: [{name: jenkins, user: {token: "%s"}}]\ncontexts: [{name: edai, context: {cluster: edai, user: jenkins}}]\n' \
+      "$(deployer 'ca\.crt')" "$(deployer token | base64 -d)")
+    printf '%s' "$kubeconfig" | vault_root 'vault kv put secret/edai/jenkins/deployer kubeconfig=- >/dev/null'
+    if ! vault_root 'vault kv get secret/edai/jenkins/admin >/dev/null 2>&1' </dev/null; then
+      printf '%s' "$(openssl rand -hex 16)" | vault_root 'vault kv put secret/edai/jenkins/admin password=- >/dev/null'
+      printf '%s' "$(openssl rand -hex 16)" | vault_root 'vault kv put secret/edai/jenkins/probe value=- >/dev/null'
+    fi
+    # Jenkins may only read secret/edai/jenkins/*; a token lives 20 minutes, the AppRole secret 30 days.
+    vault_root 'vault auth list | grep -q "^approle/" || vault auth enable approle >/dev/null
+      printf "path \"secret/data/edai/jenkins/*\" { capabilities = [\"read\"] }\n" | vault policy write jenkins - >/dev/null
+      vault write auth/approle/role/jenkins token_policies=jenkins token_ttl=20m token_max_ttl=1h secret_id_ttl=720h >/dev/null' </dev/null
+    export EDAI_JENKINS_ENV=$HOME/.edai/jenkins.env
+    (umask 077; {
+      echo "VAULT_ROLE_ID=$(vault_root 'vault read -field=role_id auth/approle/role/jenkins/role-id' </dev/null | tr -d '\r')"
+      echo "VAULT_SECRET_ID=$(vault_root 'vault write -f -field=secret_id auth/approle/role/jenkins/secret-id' </dev/null | tr -d '\r')"
+      echo "JENKINS_ADMIN_PASSWORD=$(vault_root 'vault kv get -field=password secret/edai/jenkins/admin' </dev/null | tr -d '\r')"
+      echo "JENKINS_URL=http://localhost:8088/"
+      echo "EDAI_GIT_BRANCH=${EDAI_GIT_BRANCH:-$(git -C "$REPO" rev-parse --abbrev-ref HEAD)}"
+    } > "$EDAI_JENKINS_ENV")
+    docker compose -f jenkins/compose.yml up -d --build
+    until curl -fsS -o /dev/null http://localhost:8088/login 2>/dev/null; do sleep 3; done
+    echo "Jenkins: http://localhost:8088"
+    ;;
   chaos)
     # T64 (R57): faults E1-E4 with and without protection (~8 minutes, no LLM). Chaos Mesh is only there while this runs: its
     # daemon is privileged. PYTHON = a python with loadtest/requirements.txt.
@@ -357,7 +392,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down" >&2
     exit 2
     ;;
 esac
