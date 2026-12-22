@@ -1,0 +1,66 @@
+T33 (R53) - A/B hai phiên bản LLM (LoRA edai-sql-v1 và v2) qua agentgateway, chấm bằng cách chạy SQL thật trên warehouse. Ngày 2026-12-23.
+Lệnh: infra/local/cluster.sh llm-ab   (Job infra/local/k8s/ab-eval.yaml chạy llm/ab_eval.py; bản cloud infra/k8s/llm/jobs/ab-eval.yaml)
+Client gọi model ảo edai-sql (key client abeval); gateway chia theo trọng số 50/50 sang edai-sql-v1/v2, trường model của response cho biết nhánh.
+33 câu eval (tổ hợp tham số không có trong train) x 4 vòng = 132 request. SQL chạy read-only (role reader chỉ có SELECT, default_transaction_read_only, statement_timeout 5 s).
+Chỉ chấm câu có đáp án mẫu khác rỗng/0: warehouse local (edai_dw, 12.000 đơn) chỉ có đơn ngày 2025-01-01, câu về tháng/quý khác không phân biệt được đúng sai.
+
+== kết quả (ab_eval summary)
+{
+  "edai-sql-v1": {
+    "samples": 57,
+    "scored": 25,
+    "accuracy": 0.8,
+    "sql_error_rate": 0.0,
+    "latency_mean_s": 1.3630305241228056,
+    "latency_p95_s": 1.8611926630001108,
+    "completion_tokens_mean": 54.280701754385966
+  },
+  "edai-sql-v2": {
+    "samples": 75,
+    "scored": 35,
+    "accuracy": 1.0,
+    "sql_error_rate": 0.0,
+    "latency_mean_s": 1.4252064452533704,
+    "latency_p95_s": 1.8783212369999092,
+    "completion_tokens_mean": 55.57333333333333
+  }
+}
+
+== PushGateway (job llm_ab_eval)
+edai_llm_ab_accuracy{job="llm_ab_eval",variant="edai-sql-v1"} 0.8
+edai_llm_ab_accuracy{job="llm_ab_eval",variant="edai-sql-v2"} 1
+edai_llm_ab_latency_p95_seconds{job="llm_ab_eval",variant="edai-sql-v1"} 1.8611926630001108
+edai_llm_ab_latency_p95_seconds{job="llm_ab_eval",variant="edai-sql-v2"} 1.8783212369999092
+edai_llm_ab_samples{job="llm_ab_eval",variant="edai-sql-v1"} 57
+edai_llm_ab_samples{job="llm_ab_eval",variant="edai-sql-v2"} 75
+edai_llm_ab_sql_error_rate{job="llm_ab_eval",variant="edai-sql-v1"} 0
+edai_llm_ab_sql_error_rate{job="llm_ab_eval",variant="edai-sql-v2"} 0
+
+== scripts/dashboard_check.py http://127.0.0.1:9090 infra/k8s/llm/llm-telemetry-dashboard.json (sau khi chạy thêm loadtest/llm_gateway_check.sh)
+== EDAI LLM telemetry (infra/k8s/llm/llm-telemetry-dashboard.json)
+OK      4 series, first      2.967 | Request/s theo HTTP status (451 = bị chặn PII, 429 = vượt rate limit)
+OK      6 series, first      90.04 | Token/s theo loại và model trả lời
+OK      4 series, first      358.4 | Token trung bình mỗi request (input/output/total) theo client
+OK      2 series, first      414.6 | Token trung bình mỗi request (input/output/total) theo client
+OK      3 series, first     0.2514 | A/B: request/s theo phiên bản đã trả lời
+OK      1 series, first        nan | TTFT p95 qua gateway (giây)
+OK      4 series, first      2.468 | Thời gian cả request p95 qua gateway (giây)
+OK      1 series, first          0 | Tỷ lệ prompt bị chặn PII (451) và lượt kiểm tra guardrail/s
+OK      1 series, first      4.643 | Tỷ lệ prompt bị chặn PII (451) và lượt kiểm tra guardrail/s
+OK      1 series, first          0 | KV cache đã dùng
+OK      1 series, first          0 | Request đang chạy / đang chờ
+OK      1 series, first          0 | Request đang chạy / đang chờ
+OK      1 series, first     0.7195 | Prefix cache hit rate
+OK      1 series, first      198.9 | Token/s sinh ra tại vLLM
+OK      1 series, first      29.29 | Token/s sinh ra tại vLLM
+OK      2 series, first        0.8 | Độ đúng khi chạy SQL thật
+OK      2 series, first          0 | Tỷ lệ lỗi SQL
+OK      2 series, first      1.861 | Độ trễ p95 (giây)
+exit 0
+  (TTFT p95 = nan trong lần này: 2 lần gọi stream chạy trước đợt 1500 request nên đã ra khỏi cửa sổ rate; giá trị đo ở T32: 0,0597 s)
+ảnh: llm_dashboard_ab_v1.png
+
+== quyết định
+v2 đúng 35/35 câu được chấm, v1 đúng 20/25; không nhánh nào có lỗi SQL; p95 và số token trả lời như nhau (1,88 s / 1,86 s; 55,6 / 54,3 token).
+Chọn v2: promote bằng cách đổi trọng số AgentgatewayModel edai-sql trong infra/k8s/llm/agentgateway.yaml (v1 0, v2 100), client không đổi.
+Giới hạn: số câu được chấm nhỏ và warehouse chỉ có một ngày dữ liệu; nên chạy lại trên warehouse đầy đủ trước khi bỏ hẳn v1.

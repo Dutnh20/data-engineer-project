@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -44,9 +44,10 @@ minio_user() { # bucket, user, policy, actions on that bucket (JSON items); the 
     esac' sh "$@"
 }
 
-link_data() {
-  local spec svc port container ip
-  for spec in minio:9000:edai-synthetic-minio-1 postgres:5432:edai-synthetic-feast-pg-1; do
+link_data() { # [service:port:container ...], default MinIO and feast-pg
+  local spec svc port container ip specs=("$@")
+  (( ${#specs[@]} )) || specs=(minio:9000:edai-synthetic-minio-1 postgres:5432:edai-synthetic-feast-pg-1)
+  for spec in "${specs[@]}"; do
     IFS=: read -r svc port container <<<"$spec"
     docker network connect k3d-edai "$container" 2>/dev/null || true # already connected
     ip=$(docker inspect -f '{{with index .NetworkSettings.Networks "k3d-edai"}}{{.IPAddress}}{{end}}' "$container")
@@ -373,6 +374,40 @@ EOF
     # T45-T47: golden conversations of an agent: cluster.sh golden data-agent [question set]. Needs the agent's model to be up.
     tools bash loadtest/agent_golden_check.sh "$2" "${3:-}"
     ;;
+  llm-ab)
+    # T33 (R53): edai-sql-v1 vs v2 through the LLM gateway (virtual model edai-sql, 50/50). Each answer runs read-only on
+    # the Compose warehouse edai_dw as role reader (SELECT only); its password is generated once into Vault
+    # secret/edai/warehouse-reader, never printed. Per-variant results go to PushGateway (Grafana "LLM telemetry").
+    docker compose --project-directory ../.. -p edai-synthetic -f ../../compose.yaml -f ../../compose.warehouse.yaml \
+      up -d --wait warehouse >/dev/null
+    link_data warehouse:5432:edai-synthetic-warehouse-1
+    if vault_root 'vault kv get secret/edai/warehouse-reader >/dev/null 2>&1' </dev/null; then
+      dw_pw=$(vault_root 'vault kv get -field=password secret/edai/warehouse-reader' </dev/null | tr -d '\r')
+    else
+      dw_pw=$(openssl rand -hex 24)
+      printf '{"password":"%s","dsn":"postgresql://reader:%s@warehouse.data:5432/edai_dw"}' "$dw_pw" "$dw_pw" |
+        vault_root 'vault kv put secret/edai/warehouse-reader - >/dev/null'
+    fi
+    docker exec -i edai-synthetic-warehouse-1 psql -q -U edai -d edai_dw -v ON_ERROR_STOP=1 >/dev/null <<SQL
+SELECT 'CREATE ROLE reader LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'reader')\gexec
+ALTER ROLE reader PASSWORD '$dw_pw';
+ALTER ROLE reader SET default_transaction_read_only = on;
+GRANT CONNECT ON DATABASE edai_dw TO reader;
+GRANT USAGE ON SCHEMA public TO reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO reader;
+SQL
+    k() { kubectl --context k3d-edai -n llm "$@"; }
+    k annotate externalsecret llm-clients force-sync="$(date +%s)" --overwrite >/dev/null
+    k wait --for=condition=Ready externalsecret/llm-clients --timeout=2m
+    k create configmap llm-code --from-file=../../llm --dry-run=client -o yaml | k apply -f - >/dev/null
+    k delete job llm-ab-eval --ignore-not-found --wait
+    k apply -f k8s/ab-eval.yaml
+    until result=$(k get job llm-ab-eval -o jsonpath='{.status.succeeded}{.status.failed}') && [[ -n $result ]]; do
+      sleep 15
+    done
+    k logs job/llm-ab-eval -c eval | tail -40
+    [[ $(k get job llm-ab-eval -o jsonpath='{.status.succeeded}') == 1 ]]
+    ;;
   ab)
     # T62 (R52): A/B of the data agent, 50/50 at the A2A gateway only while it runs (~3 minutes)
     tools bash loadtest/agent_ab_check.sh "${2:-}"
@@ -435,7 +470,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down" >&2
     exit 2
     ;;
 esac

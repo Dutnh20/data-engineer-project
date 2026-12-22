@@ -154,3 +154,38 @@ v1 "sai" chỉ thừa một JOIN hoặc đổi thứ tự điều kiện. Độ 
 **Khác roadmap:** roadmap định gộp cấu hình vLLM vào overlay của llm-d và bỏ `helm/llm-server`. Từ T27, llm-d chạy chart
 router standalone (EPP + Envoy) và chỉ cần biết pod vLLM qua label, nên giữ chart riêng cho vLLM. Chart này đã có đủ cache
 PVC, adapter, cờ LoRA, probe và PodMonitor, không cần chuyển sang overlay.
+
+## 7. A/B hai phiên bản LLM (T33, R53)
+
+```bash
+bash infra/local/cluster.sh llm-ab   # warehouse + role reader, Job llm-ab-eval, kết quả lên PushGateway
+```
+
+Client chỉ gọi model ảo `edai-sql`. Gateway chia 50/50 sang `edai-sql-v1` và `edai-sql-v2`, và trường `model` của
+response cho biết nhánh nào đã trả lời. [llm/ab_eval.py](../../llm/ab_eval.py) gửi 33 câu eval × 4 vòng, rồi chạy từng
+câu SQL do model sinh trên warehouse `edai_dw`:
+- Kết nối read-only, timeout 5 s, role `reader` chỉ có quyền SELECT.
+- Mật khẩu của `reader` sinh một lần vào Vault `secret/edai/warehouse-reader`.
+- Kết quả được so với đáp án mẫu, không phân biệt thứ tự dòng.
+
+| | edai-sql-v1 (r8, 1 epoch) | edai-sql-v2 (r16, 3 epoch) |
+|---|---|---|
+| Request gateway chia cho | 57 | 75 |
+| Câu được chấm | 25 | 35 |
+| Đúng khi chạy SQL thật | 80 % | 100 % |
+| Lỗi SQL | 0 % | 0 % |
+| Thời gian p95 / trung bình | 1,86 s / 1,36 s | 1,88 s / 1,43 s |
+| Token trả lời trung bình | 54,3 | 55,6 |
+
+Kết quả lên PushGateway (`edai_llm_ab_*{variant}`) và hiện ở nhóm "A/B eval" của dashboard `edai-llm`. Dashboard giờ đủ 18/18
+truy vấn có dữ liệu. Bằng chứng: [evidence/llm_ab_v1.txt](evidence/llm_ab_v1.txt) và [ảnh](evidence/llm_dashboard_ab_v1.png).
+
+**Quyết định: chọn v2.** v2 đúng hơn mà không chậm hơn hay tốn thêm token. Phần dung lượng thêm (rank 16, adapter 126 MiB)
+chỉ tốn lúc train. Muốn promote thì đổi trọng số của `edai-sql` trong
+[infra/k8s/llm/agentgateway.yaml](../../infra/k8s/llm/agentgateway.yaml) thành v1 0, v2 100; client không phải đổi gì. Repo
+vẫn giữ 50/50 để chạy lại được thí nghiệm.
+
+**Giới hạn:**
+- Warehouse local chỉ có 12.000 đơn của ngày 2025-01-01, nên chỉ chấm các câu có đáp án mẫu khác rỗng hoặc 0 (60/132).
+  Nên chạy lại trên warehouse đầy đủ trước khi bỏ hẳn v1.
+- Trọng số là ngẫu nhiên theo từng request: 57/75 thay vì 66/66, vẫn nằm trong dao động bình thường.
