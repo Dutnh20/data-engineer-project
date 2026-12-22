@@ -16,7 +16,9 @@ from airflow.providers.docker.operators.docker import DockerOperator
 
 from edai_common import BASE_DAG, COMMON, DATAHUB_ENV, FEAST_ENV, S3_ENV, params, var
 
-RAG_IMAGE = os.environ.get("EDAI_RAG_IMAGE", "edai/rag-tasks:dev")
+# Image do Jenkins deploy (T53) nằm ở Variable edai_rag_image; không có thì dùng bản build tay. Không cho đặt qua Param của
+# form Trigger: chọn image là chọn code sẽ chạy.
+RAG_IMAGE = "{{ var.value.get('edai_rag_image', '%s') }}" % os.environ.get("EDAI_RAG_IMAGE", "edai/rag-tasks:dev")
 
 with DAG(dag_id="edai_rag_pipeline", description="RAG: rag-raw -> chunk -> embedding -> Feast",
          start_date=datetime(2026, 12, 1), params=params("corpus_version"), tags=["edai2", "rag", "feast"],

@@ -2,7 +2,7 @@
 # 0600), không nằm trong image. Mọi secret khác được pipeline đọc từ Vault lúc chạy.
 jenkins:
   systemMessage: "EDAI CI/CD - cấu hình bằng code (infra/ansible/roles/jenkins)"
-  numExecutors: 2
+  numExecutors: 1 # mỗi pipeline build image vài GB và deploy vào cùng cluster: chạy lần lượt, không tranh RAM và không deploy chồng
   securityRealm:
     local:
       allowsSignup: false
@@ -35,8 +35,12 @@ jobs:
   # Mỗi pipeline một job: tự kiểm tra commit mới mỗi 2 phút (VM không có IP công khai nên GitHub không gọi vào được) và chỉ chạy
   # khi commit đụng tới các đường dẫn của nó.
   - script: |
+      // tên job: [Jenkinsfile, các đường dẫn khác mà commit đụng tới thì job chạy]
       def pipelines = [
         'base-check': ['jenkins/base-check.Jenkinsfile', 'jenkins/common.groovy'],
+        'rag-pipeline': ['jenkins/rag-pipeline.Jenkinsfile', 'jenkins/rag_smoke.py', 'jenkins/common.groovy', 'pipelines/.*',
+                         'feature_repo/.*', 'airflow/dags/edai_rag_pipeline.py', 'airflow/dags/edai_common.py',
+                         'tests/test_rag_.*', 'tests_airflow/test_dags.py'],
       ]
       pipelines.each { name, paths ->
         pipelineJob(name) {
@@ -53,7 +57,7 @@ jobs:
                   extensions { pathRestriction { includedRegions(paths.join('\n')); excludedRegions('') } }
                 }
               }
-              scriptPath('jenkins/' + name + '.Jenkinsfile')
+              scriptPath(paths[0])
             }
           }
         }

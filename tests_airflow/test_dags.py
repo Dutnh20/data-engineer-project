@@ -156,6 +156,10 @@ def test_rag_commands_and_params():
     assert render(emit.environment["DATAHUB_GMS_URL"], None, {"edai_datahub_gms": "http://gms:8080"}) == "http://gms:8080"
     apply = dag.get_task("feast_apply")
     assert apply.entrypoint == ["sh", "-c"] and apply.command == ["feast apply && python init_offline.py"]
+    # Image do Jenkins deploy qua Variable edai_rag_image (T53), mọi task cùng một bản.
+    ref = "localhost:5000/edai/rag-tasks:abc"
+    assert {render(t.image) for t in dag.tasks} == {"edai/rag-tasks:dev"}
+    assert {render(t.image, None, {"edai_rag_image": ref}) for t in dag.tasks} == {ref}
     validate(dag, {"corpus_version": "v1.2-b_c"})
     for bad in ["V1", "../v1", "v1;id", "", "-v1"]:
         try:

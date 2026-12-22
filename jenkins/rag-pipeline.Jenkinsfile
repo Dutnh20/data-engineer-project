@@ -1,0 +1,92 @@
+// CI/CD của RAG pipeline (T53, R33): build image -> test -> deploy vào Airflow -> chạy DAG -> smoke rag-mcp.
+// Deploy = đổi Variable edai_rag_image mà DAG edai_rag_pipeline đọc; lỗi sau bước đó thì trả image cũ và chạy lại DAG,
+// để online store về đúng index của bản trước.
+// shortcut: Airflow là container Compose trên cùng Docker với Jenkins (docker exec), chỉ có ở máy dev; lên cloud thì đổi sang REST API.
+def ci, ref, previous
+def deployed = false
+AIRFLOW = 'edai-synthetic-airflow-1' // không có def: hàm bên dưới chỉ thấy biến của binding
+DAG = 'edai_rag_pipeline'
+
+def airflow(String args) { return sh(returnStdout: true, script: "docker exec ${AIRFLOW} airflow ${args}").trim() }
+
+/** Chạy DAG với run_id cho trước, chờ tới khi xong; thất bại thì in trạng thái từng task rồi báo lỗi. */
+def runDag(String runId) {
+    airflow "dags unpause ${DAG}"
+    airflow "dags trigger ${DAG} -r '${runId}'"
+    def status = sh(returnStatus: true, script: """
+        while sleep 15; do
+            state=\$(docker exec ${AIRFLOW} airflow dags list-runs -d ${DAG} -o plain | awk '\$2 == "${runId}" { print \$3 }')
+            echo "${runId}: \$state"
+            case "\$state" in success) exit 0 ;; failed) exit 1 ;; esac
+        done""")
+    if (status != 0) {
+        echo airflow("tasks states-for-dag-run ${DAG} '${runId}' -o plain")
+        error "DAG ${DAG} run ${runId} failed"
+    }
+}
+
+pipeline {
+    agent any
+    options { timestamps(); timeout(time: 60, unit: 'MINUTES') }
+    stages {
+        stage('Nạp bước dùng chung') { steps { script { ci = load 'jenkins/common.groovy' } } }
+        stage('Build image') {
+            steps {
+                script {
+                    def base = ci.buildPush('feature-repo', 'feature_repo/Dockerfile', 'feature_repo')
+                    ref = ci.buildPush('rag-tasks', 'pipelines/rag/Dockerfile', 'pipelines', [FEATURE_REPO_IMAGE: base])
+                }
+            }
+        }
+        stage('Test') {
+            parallel {
+                stage('Chunking + governance') {
+                    steps {
+                        sh """docker run --rm --volumes-from "\$HOSTNAME" -w "\$WORKSPACE" -e PYTHONPATH="\$WORKSPACE:/repo" \
+                                -e PYTHONDONTWRITEBYTECODE=1 --entrypoint sh '${ref}' -c 'pip install -q --user pytest==9.2.0 hypothesis==6.173.3 &&
+                                python -m pytest -q -p no:cacheprovider tests/test_rag_chunk.py tests/test_rag_governance.py'"""
+                    }
+                }
+                stage('DAG') {
+                    steps {
+                        script {
+                            def dir = "/tmp/ci-dags-${env.BUILD_NUMBER}"
+                            sh "docker cp airflow/dags ${AIRFLOW}:${dir} && docker cp tests_airflow/test_dags.py ${AIRFLOW}:${dir}.py"
+                            try {
+                                // PYTHONPATH: DAG import edai_common của commit này, không phải bản đang chạy trong /opt/airflow/dags
+                                sh "docker exec -e DAGS_DIR=${dir} -e PYTHONPATH=${dir} ${AIRFLOW} python ${dir}.py"
+                            } finally {
+                                sh "docker exec -u 0 ${AIRFLOW} rm -rf ${dir} ${dir}.py"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        stage('Deploy + chạy DAG') {
+            steps {
+                script {
+                    previous = sh(returnStdout: true, script: "docker exec ${AIRFLOW} airflow variables get edai_rag_image 2>/dev/null || true").trim()
+                    echo "Image đang chạy: ${previous ?: '(mặc định của DAG)'} -> ${ref}"
+                    airflow "variables set edai_rag_image '${ref}'"
+                    deployed = true
+                    runDag "ci-${ci.tag()}-${env.BUILD_NUMBER}"
+                }
+            }
+        }
+        stage('Smoke rag-mcp') {
+            steps { script { ci.tools 'kubectl -n mcp exec -i deploy/rag-mcp -- python - < jenkins/rag_smoke.py' } }
+        }
+    }
+    post {
+        failure {
+            script {
+                if (deployed) {
+                    echo "Trả về image cũ: ${previous ?: '(mặc định của DAG)'}"
+                    airflow(previous ? "variables set edai_rag_image '${previous}'" : 'variables delete edai_rag_image')
+                    runDag "rollback-${ci.tag()}-${env.BUILD_NUMBER}"
+                }
+            }
+        }
+    }
+}

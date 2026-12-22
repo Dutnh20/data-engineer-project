@@ -13,10 +13,11 @@ def tools(String script) {
     }
 }
 
-/** Build một image rồi đẩy lên registry với tag của commit. */
-def buildPush(String image, String dockerfile, String context) {
+/** Build một image rồi đẩy lên registry với tag của commit. buildArgs: [TÊN: giá trị] cho các ARG của Dockerfile. */
+def buildPush(String image, String dockerfile, String context, Map buildArgs = [:]) {
     def ref = "${env.EDAI_REGISTRY}/edai/${image}:${tag()}"
-    sh "docker build -t '${ref}' -f '${dockerfile}' '${context}' && docker push -q '${ref}'"
+    def args = buildArgs.collect { k, v -> "--build-arg '${k}=${v}'" }.join(' ')
+    sh "docker build -t '${ref}' ${args} -f '${dockerfile}' '${context}' && docker push -q '${ref}'"
     return ref
 }
 
