@@ -17,6 +17,9 @@ Cập nhật lần cuối: 2026-12-22.
 - Cũng đang tạm về 0 replica từ T64 để có RAM. Số replica cần trả lại: monitoring (operator, Grafana, kube-state-metrics,
   Prometheus, Alertmanager: 1), keda (3 deployment: 1), ate-system (`ate-api-server`, `ate-idp-server`: 2; các deployment còn lại: 1),
   kagent (controller, default, ui: 1; `wp-coordinator`, `wp-specialists`: 2), tracing (`jaeger`: 1).
+- 2026-12-22 22:06: watchdog dừng node k3d vì D: còn 3,9 GB (pagefile.sys 19 GB, docker_data.vhdx 126 GB, bên trong
+  dùng 123 GB). Chưa bật lại: cần chuyển pagefile sang C:, compact vhdx và khởi động lại Windows trước. T30 cần thêm 10–20 GB.
+- AWS: chỉ còn bootstrap, budget, network, iam, registry, storage (EKS và VM đã gỡ).
 - Jenkins (`edai-ci`): bật lại bằng `cluster.sh jenkins`, tắt bằng `docker compose -p edai-ci stop`.
 - `llm-server` (vLLM) chạy trên GPU, dùng 6,6/8 GB VRAM. Tắt bằng `kubectl -n llm scale deploy/llm-server --replicas=0` trước khi bật Ollama.
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
@@ -30,7 +33,7 @@ Cập nhật lần cuối: 2026-12-22.
 | T01 | Truy cập cloud, domain | IMPLEMENTED | — | Thay GCP bằng AWS (profile `edai`, ap-southeast-2) | Đã kiểm kết nối AWS | Chưa chọn domain công khai cho HTTPS trên cloud | Chọn domain ở Bước 7 |
 | T02 | Commit bản nháp | VERIFIED | — | — | git log | — | — |
 | T03 | Chốt version | VERIFIED | — | [infrastructure.md](edai2/infrastructure.md) mục 1–3 | — | — | — |
-| T04 | Terraform apply | VERIFIED | T01 | `infra/aws/tf.sh <module> apply` (bootstrap → budget → network → iam, registry, storage → eks → vm) | [aws_terraform_v1.txt](edai2/evidence/aws_terraform_v1.txt): plan lại 7 module `No changes`, 2 node EKS Ready | EKS + VM tốn khoảng 0,49 USD/giờ (bật từ 21:25 ngày 22/12) | Gỡ `vm` → `eks` khi user đồng ý |
+| T04 | Terraform apply | VERIFIED | T01 | `infra/aws/tf.sh <module> apply` (bootstrap → budget → network → iam, registry, storage → eks → vm) | [aws_terraform_v1.txt](edai2/evidence/aws_terraform_v1.txt): plan lại 7 module `No changes`, 2 node EKS Ready | — | Đã gỡ `vm`, `eks` lúc 22:52 ngày 22/12; apply lại khoảng 15 phút khi cần |
 | T05 | Ansible VM (Jenkins, Vault, Langfuse) | VERIFIED | T04 | `infra/ansible/run.sh -i inventory/aws.yml playbooks/ops.yml` | [aws_ops_vm_v1.txt](edai2/evidence/aws_ops_vm_v1.txt): `failed=0`, Vault awskms tự unseal; ảnh [Jenkins](edai2/evidence/aws_jenkins_v1.png), [Vault](edai2/evidence/aws_vault_v1.png), [Langfuse](edai2/evidence/aws_langfuse_v1.png) | Job `base-check` trên cloud đỏ cho tới khi push nhánh | — |
 | T06 | Nạp secret vào Vault | VERIFIED | T05 | Local: `cluster.sh`; cloud: role `vault` (Kubernetes auth cho ESO trên EKS, `secret/edai/grafana`) | [aws_ops_vm_v1.txt](edai2/evidence/aws_ops_vm_v1.txt): `vault kv list secret/edai` = grafana, langfuse; ESO trên EKS `SecretSynced` | Path khác tạo khi dịch vụ dùng nó lên EKS | — |
 | T07 | Nền cluster | VERIFIED | — | `cluster.sh base`, `install.sh base` | [cluster_base_local_v1.txt](edai2/evidence/cluster_base_local_v1.txt) | — | Cloud làm cùng T04 |

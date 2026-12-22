@@ -303,7 +303,7 @@ Mật khẩu admin nằm ở `~/.edai/secrets/` (Jenkins: `jenkins-admin`, Langf
 **Chi phí và gỡ:** EKS 0,10 USD/giờ, mỗi m7i-flex.large 0,1197 USD/giờ, IPv4 public 0,005 USD/giờ mỗi địa chỉ, cộng EBS gp3.
 Tổng khoảng 0,49 USD/giờ, tức khoảng 11,7 USD/ngày, trừ vào 100 USD tín dụng. Không có NAT Gateway hay load balancer.
 Chụp bằng chứng xong thì gỡ theo thứ tự `vm` → `eks` (`infra/aws/tf.sh <module> destroy`), giữ network/iam/registry/storage/budget
-vì gần như không tốn tiền.
+vì gần như không tốn tiền. Đã gỡ `vm` và `eks` lúc 22:52 ngày 2026-12-22, sau khoảng 1,5 giờ chạy (khoảng 0,7 USD).
 
 **Giới hạn:**
 - Jenkins trên cloud lấy code từ GitHub, mặc định nhánh `main`. Job `base-check` chỉ chạy xanh sau khi các commit T52 đã được push

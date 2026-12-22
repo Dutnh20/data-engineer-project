@@ -58,3 +58,11 @@ aws_vpc_security_group_ingress_rule.api_from_ops: Creation complete after 1s
 Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
 plan lại:
 eks       No changes. (exit 0)
+
+== gỡ sau khi lấy bằng chứng (user đồng ý), 22:43 -> 22:52: vm rồi eks
+  Destroy complete! Resources: 2 destroyed.
+  vm exit 0
+  Destroy complete! Resources: 14 destroyed.
+  eks exit 0
+  kiểm lại: không còn EC2 instance, EKS cluster, EBS volume, Elastic IP, load balancer ở ap-southeast-2
+  giữ: bootstrap, budget, network, iam (gồm khoá KMS của Vault), registry, storage
