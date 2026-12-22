@@ -2,7 +2,7 @@
 
 Nguồn: [docs/plan/13-implementation-roadmap.md](plan/13-implementation-roadmap.md). Chỉ `VERIFIED` mới tính là xong.
 Trạng thái: NOT_STARTED, IN_PROGRESS, WAITING_FOR_USER, BLOCKED, IMPLEMENTED, TESTING, VERIFIED, FAILED.
-Cập nhật lần cuối: 2026-12-22.
+Cập nhật lần cuối: 2026-12-23.
 
 ## Trạng thái máy và cluster (để phiên sau tiếp tục)
 
@@ -19,6 +19,11 @@ Cập nhật lần cuối: 2026-12-22.
   kagent (controller, default, ui: 1; `wp-coordinator`, `wp-specialists`: 2), tracing (`jaeger`: 1).
 - 2026-12-22: pagefile đã chuyển sang C:, vhdx compact còn 124,4 GB, D: trống khoảng 24 GB trước T30. PVC cache của vLLM
   có thêm base bf16 (khoảng 8 GB) cho lần train lại.
+- 2026-12-23 (T54): vhdx 144,7 GB, D: còn khoảng 3,2 GB. Đã xoá trọng số bf16 trong PVC cache của vLLM (train lại thì Hugging Face tải
+  lại) và image không tag trong containerd, rồi fstrim: bên trong còn 9,5 GiB chỗ đã trim; ghi thử 500 MB không làm vhdx to thêm.
+  Watchdog đặt ở 2,5 GB. Muốn D: có lại chỗ thì phải compact vhdx (cần UAC).
+- Langfuse (`edai-langfuse`): `cluster.sh langfuse`; tắt bằng `docker compose -p edai-langfuse stop`. Khi chỉ cần prompt thì
+  để chạy web, Postgres và Redis.
 - AWS: chỉ còn bootstrap, budget, network, iam, registry, storage (EKS và VM đã gỡ).
 - Jenkins (`edai-ci`): bật lại bằng `cluster.sh jenkins`, tắt bằng `docker compose -p edai-ci stop`.
 - `llm-server` (vLLM) chạy trên GPU, dùng 6,6/8 GB VRAM. Tắt bằng `kubectl -n llm scale deploy/llm-server --replicas=0` trước khi bật Ollama.
@@ -83,7 +88,7 @@ Cập nhật lần cuối: 2026-12-22.
 | T51 | Route kagent UI | VERIFIED (local) | T08, T44 | VirtualServer `agents` (`cluster.sh routes`), `loadtest/agents_ui_check.py` | [agents_ui_v1.txt](edai2/evidence/agents_ui_v1.txt): 401/401/200; chat qua UI trong Edge PASS; 300 request → 116 × 200, 184 × 429 | — | — |
 | T52 | Jenkins nền | VERIFIED (local) | T05 | `infra/ansible/roles/jenkins/files/`, `infra/local/jenkins/`, `cluster.sh jenkins`, [cicd.md](edai2/cicd.md) | [jenkins_base_v1.txt](edai2/evidence/jenkins_base_v1.txt): đọc Vault có che, đẩy/kéo image, quyền đúng phạm vi, tự chạy khi có commit | Bản VM cần T04, T05 | — |
 | T53 | CI/CD RAG | VERIFIED (local) | T52, T18 | `jenkins/rag-pipeline.Jenkinsfile`, `jenkins/rag_smoke.py`, Variable `edai_rag_image` | [jenkins_rag_pipeline_v1.txt](edai2/evidence/jenkins_rag_pipeline_v1.txt): build 1 (tự chạy theo commit) smoke trượt, trả image cũ và chạy lại DAG; build 2 xanh 119 s | Airflow trên Docker của máy: Jenkins dùng `docker exec` | Build đầu chậm 6 phút (LF/CRLF làm trượt cache lớp torch) |
-| T54 | CI/CD MCP + agent | NOT_STARTED | T52, T45 | — | — | — | — |
+| T54 | CI/CD MCP + agent | VERIFIED (local) | T52, T45 | `jenkins/agent.Jenkinsfile`, `jenkins/langfuse_prompt.py`, `cluster.sh langfuse` | [jenkins_data_agent_v1.txt](edai2/evidence/jenkins_data_agent_v1.txt): build 4 (tự chạy theo commit) golden 4/5 -> helm rollback; build 6 prompt v2 sai -> rollback MCP + prompt; build 7 prompt v3 xanh, sha256 cluster = Langfuse | Langfuse trên Compose của máy; tạm dừng worker/ClickHouse/silo khi CI chạy (RAM) | Golden phụ thuộc RAM: máy thrash thì tool timeout 2 s |
 | T55 | CI/CD coordinator | NOT_STARTED | T52, T47 | — | — | — | — |
 | T56 | CI/CD stream jobs | NOT_STARTED | T52 | — | — | — | — |
 | T57 | CI/CD ML (tùy chọn) | NOT_STARTED | T52 | — | — | — | — |

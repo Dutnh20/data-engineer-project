@@ -43,6 +43,7 @@ flowchart LR
 |---|---|---|
 | `base-check` | Nền cho R33–R36 | Chạy xanh: [jenkins_base_v1.txt](evidence/jenkins_base_v1.txt) |
 | `rag-pipeline` | R33 | Chạy xanh, rollback đã thử: [jenkins_rag_pipeline_v1.txt](evidence/jenkins_rag_pipeline_v1.txt) |
+| `data-agent` | R34 | Chạy xanh, rollback và prompt mới từ Langfuse đã thử: [jenkins_data_agent_v1.txt](evidence/jenkins_data_agent_v1.txt) |
 
 Job chỉ chạy khi commit đụng tới đường dẫn của nó (danh sách trong
 [jenkins.yaml](../../infra/ansible/roles/jenkins/files/jenkins.yaml)). Bước dùng chung nằm ở
@@ -71,7 +72,40 @@ Kết quả 2026-12-23:
   Log Airflow cho thấy cả 6 task của lần chạy lại dùng `edai/rag-tasks:dev`.
 - Build 2 xanh trong 119 s. Câu hỏi về đổi trả nhận top-5 đều là tài liệu đổi trả.
 
-## 5. Lỗi đã gặp
+## 5. T54: MCP server + data-agent + prompt từ Langfuse (R34)
+
+[agent.Jenkinsfile](../../jenkins/agent.Jenkinsfile) dùng chung cho hai job. Tên job là tên agent: `data-agent` gồm feature-mcp và
+rag-mcp, `coordinator` (T55) gồm a2a-delegate.
+
+| Stage | Làm gì | Trượt thì |
+|---|---|---|
+| Build image | Image nền rồi từng MCP server, tag là commit | Dừng |
+| Test (song song) | pytest + coverage ≥ 90 % của từng service, chạy trong image vừa build ([test-service.sh](../../jenkins/test-service.sh)) | Dừng |
+| Deploy MCP server | `helm upgrade --install --atomic --wait`: pod mới không Ready thì Helm tự trả bản cũ | Helm tự trả bản cũ |
+| Prompt từ Langfuse | Lấy bản có nhãn `production` ([langfuse_prompt.py](../../jenkins/langfuse_prompt.py)), ghi lại version và sha256 | Rollback |
+| Deploy agent | Apply manifest agent, nhưng bỏ ConfigMap prompt trong file (nhãn `edai.dev/prompt`). Prompt khác bản đang chạy thì ghi vào ConfigMap rồi đợi kagent dựng xong revision mới. Cuối cùng so sha256 của prompt trong cluster với Langfuse | Rollback |
+| Golden check | Hội thoại mẫu của agent ([agent_golden_check.sh](../../loadtest/agent_golden_check.sh)): đúng tool, câu trả lời khớp regex | Rollback |
+| Đăng agentregistry | `arctl apply` MCP server và agent | Rollback |
+
+**Rollback.** Jenkins chạy `helm rollback` cho các MCP server đã deploy trong lượt đó. Nếu lượt đó đã ghi prompt mới thì trả lại
+prompt cũ rồi đợi kagent dựng lại revision của nó.
+
+**Đổi prompt.** Sửa prompt trong Langfuse rồi gắn nhãn `production`, sau đó bấm Build Now. Việc đổi prompt không tạo commit, nên
+Jenkins không tự chạy. ConfigMap ghi nguồn gốc của prompt trong annotation: `edai.dev/langfuse-version` và
+`edai.dev/prompt-sha256`.
+
+Kết quả 2026-12-23:
+- Build 4 do Jenkins tự chạy khi thấy commit. Golden đạt 4/5: tool tìm tài liệu quá thời hạn 2 s vì máy đang thiếu RAM, agent trả
+  lời "chưa có dữ liệu". Jenkins rollback cả hai MCP server.
+- Build 5 xanh.
+- Build 6 dùng prompt v2 cố tình sai: golden 2/5. Jenkins rollback MCP server, trả prompt v1 và kagent quay về revision cũ.
+- Build 7 dùng prompt v3 đúng: xanh. sha256 của prompt trong cluster khớp với v3 trong Langfuse.
+
+Chạy local: `bash infra/local/cluster.sh langfuse` dựng Langfuse từ template của VM, ghi khoá API vào Vault và đưa prompt hiện tại
+của ba agent thành version 1. Langfuse tốn khoảng 2 GB RAM. Trong lúc CI chạy có thể dừng worker, ClickHouse và silo, vì lấy và tạo
+prompt chỉ cần web, Postgres và Redis.
+
+## 6. Lỗi đã gặp
 
 | Hiện tượng | Nguyên nhân | Cách xử lý |
 |---|---|---|
@@ -79,3 +113,7 @@ Kết quả 2026-12-23:
 | Bước kiểm quyền không bao giờ trượt | Trong bash, `! lệnh && echo` không làm script dừng khi sai | Hàm `expect` so kết quả và `exit 1`; đã thử với kỳ vọng sai |
 | Job mới không có sau khi bật Jenkins (API 404), log không báo lỗi | Job DSL ghi job lúc khởi động, rồi Jenkins nạp danh sách job từ đĩa mà không có nó | `cluster.sh jenkins` khởi động lại Jenkins một lần sau khi bật |
 | Build đầu của `rag-tasks` mất 6 phút | Checkout của Jenkins là LF, image `:dev` build từ thư mục Windows (CRLF), nên cache trượt và lớp torch phải cài lại | Chỉ build đầu chậm; các build sau dùng cache (5 s) |
+| Container khác không gọi được Langfuse (connection refused), nhưng `localhost:3000` vẫn trả lời | Next.js bind vào `$HOSTNAME`. Docker đặt biến này là ID container, ứng với IP của mạng đầu tiên, nên nối thêm mạng `k3d-edai` cũng không vào được | `HOSTNAME: 0.0.0.0` trong template Compose |
+| Pipeline coi prompt là đã đổi, rồi đợi một revision không bao giờ đổi | File prompt cũ do `ci.tools` ghi (root, umask 077); user jenkins không đọc được nên `cmp -s` trượt mà không báo | `chmod 644` sau khi ghi; `cmp` trả 2 thì dừng pipeline |
+| `withVault` báo ConnectException sau khi node k3d khởi động lại | Vault bị seal nên pod không Ready, NodePort không có endpoint | Unseal (đoạn unseal của `cluster.sh base`) |
+| `helm upgrade` báo đang có thao tác khác | Lần upgrade trước bị cắt giữa chừng, release kẹt ở `pending-upgrade` | `helm rollback <release> <revision tốt cuối>` |
