@@ -7,7 +7,7 @@
     mode: "0750"
   loop:
     - {path: "", owner: root, group: root}
-    - {path: config, owner: root, group: root}
+    - {path: config, owner: root, group: "1000"} # vault (gid 1000) đọc được nhưng không sửa được cấu hình của chính nó
     - {path: data, owner: "100", group: "1000"} # uid/gid của user vault trong image
 
 - name: Cấu hình và compose
@@ -77,6 +77,10 @@
   loop:
     - vault secrets list | grep -q ^secret/ || vault secrets enable -path=secret kv-v2
     - vault policy write external-secrets /vault/config/external-secrets.hcl
+    # Mật khẩu admin Grafana sinh ngay trong container lần đầu, không rời VM (đọc lại từ secret monitoring/grafana-admin).
+    - >-
+      vault kv get secret/edai/grafana >/dev/null 2>&1 || vault kv put secret/edai/grafana admin-user=admin
+      admin-password="$(head -c 18 /dev/urandom | base64 | tr -d /+=)" >/dev/null
   changed_when: false
   no_log: true
 

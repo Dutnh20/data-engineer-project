@@ -8,9 +8,11 @@
 | T01: truy cập GCP, quota 2 × L4, domain | Chờ người dùng | Mục 4: các bước cần làm |
 | T07: nền cluster trên k3d local | Xong ngày 2026-12-16 | Mục 5, [evidence/cluster_base_local_v1.txt](evidence/cluster_base_local_v1.txt) |
 | T08 + T42: HTTPS qua NGINX trên local (Grafana basic auth + rate limit, Web API có API key) | Xong ngày 2026-12-20 | Mục 6, [evidence/ingress_https_v1.txt](evidence/ingress_https_v1.txt) |
-| T04–T06, T08–T10 trên cloud (Terraform, Ansible, Vault, DNS/TLS, logs, traces) | Chưa chạy | — |
+| T04: Terraform trên AWS (EKS 1.37, 2 node, VM ops) | Xong ngày 2026-12-22 | Mục 7, [evidence/aws_terraform_v1.txt](evidence/aws_terraform_v1.txt) |
+| T05 + T06: Ansible cho VM ops (Vault auto-unseal KMS, Jenkins, Langfuse), Vault nối với ESO trên EKS | Xong ngày 2026-12-22 | Mục 7, [evidence/aws_ops_vm_v1.txt](evidence/aws_ops_vm_v1.txt), ảnh [Jenkins](evidence/aws_jenkins_v1.png), [Vault](evidence/aws_vault_v1.png), [Langfuse](evidence/aws_langfuse_v1.png) |
+| T08–T10 trên cloud (DNS/TLS, logs, traces) | Chưa chạy | Cần domain (T01) |
 
-Kế hoạch đầy đủ nằm ở [docs/plan/](../plan/00-executive-summary.md). File này sẽ được bổ sung phần Terraform, Ansible và Vault (R44, R45, R54) khi T04–T06 chạy xong.
+Kế hoạch đầy đủ nằm ở [docs/plan/](../plan/00-executive-summary.md). Phần cloud chạy trên AWS (gói Free, region ap-southeast-2) thay cho GCP, xem mục 7.
 
 ## 1. Version đã chốt
 
@@ -259,3 +261,53 @@ thì trình duyệt báo chứng chỉ không tin cậy, nhưng vẫn vào đư�
   xác minh.
 - Kibana, Jaeger, kagent UI và registry UI (R38–R41) có route cùng basic auth: `kibana.`, `jaeger.`, `agents.`, `registry.<domain>`.
 - Bản cloud cần domain thật (T01) và Let's Encrypt (`CLUSTER_ISSUER=letsencrypt-*`).
+
+## 7. T04–T06: AWS (R44, R45, R54)
+
+Cloud chạy trên tài khoản AWS gói Free, region `ap-southeast-2`. GPU và vLLM vẫn ở máy local, nên EKS chỉ có một node group
+`platform` (2 × m7i-flex.large). Terraform và Ansible đều chạy trong Docker, máy Windows không cần cài.
+
+```bash
+# Terraform: state trên S3, khoá bằng file .tflock. Thứ tự dựng:
+infra/aws/tf.sh bootstrap apply    # bucket state, chạy một lần
+for m in budget network iam registry storage eks vm; do infra/aws/tf.sh $m apply; done
+# Ansible (image edai/ansible:14.7.0): khoá SSH ~/.ssh/edai_aws, secret sinh ra nằm ở ~/.edai/secrets, ngoài repo
+EDAI_OPS_HOST=<ops_public_ip> infra/ansible/run.sh -i inventory/aws.yml playbooks/ops.yml \
+  -e gke_host=<endpoint của eks> -e gke_ca_cert=<ca_certificate của eks, base64>
+```
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Apply eks + vm | 13 + 1 resource, khoảng 12 phút (control plane EKS mất 8 phút 41 giây) |
+| Plan lại cả 7 module | `No changes`, exit 0 |
+| `kubectl get nodes` | 2 node Ready, v1.37.4-eks; mọi pod `kube-system` Running (VPC CNI, CoreDNS, EBS CSI, Pod Identity) |
+| Ansible | `failed=0`; chạy lại lần 3 chỉ 1 task `changed` |
+| Vault | `Seal Type awskms`; restart container thì Vault tự mở, không cần nhập key |
+| Jenkins, Langfuse | `/login` 200, `/api/public/health` OK; đăng nhập UI qua SSH tunnel (ảnh) |
+| Vault ↔ EKS | ESO trên EKS đăng nhập Vault của VM bằng Kubernetes auth; `ClusterSecretStore vault` Valid, `ExternalSecret grafana-admin` SecretSynced |
+| `vault kv list secret/edai` | `grafana`, `langfuse`. Các path khác chỉ được tạo khi dịch vụ dùng chúng được deploy lên EKS |
+
+Hai lỗi gặp khi chạy và cách sửa:
+- Vault không đọc được cấu hình: thư mục `config` là `root:root 0750`, mà Vault chạy bằng uid 100, gid 1000. Nay thư mục
+  thuộc nhóm 1000 nên Vault đọc được nhưng không sửa được cấu hình của chính nó.
+- VM không gọi được EKS API qua endpoint private (timeout): security group do EKS tạo chỉ nhận traffic từ chính nó. Đã
+  thêm rule mở cổng 443 từ security group của VM (`api_from_ops` trong `infra/aws/eks`), dùng cho Jenkins và cho Vault TokenReview.
+
+**Vào UI trên VM:** các cổng 8080 (Jenkins), 8200 (Vault) và 3000 (Langfuse) chỉ mở cho IP trong `authorized_cidrs` và
+cho VPC. Nên dùng SSH tunnel:
+`ssh -i ~/.ssh/edai_aws -L 18080:10.10.0.10:8080 -L 18200:10.10.0.10:8200 -L 3000:10.10.0.10:3000 ubuntu@<ops_public_ip>`,
+rồi mở `http://localhost:18080`, `:18200`, `:3000`. Langfuse cần đúng cổng 3000 vì `NEXTAUTH_URL` là `localhost:3000`.
+Mật khẩu admin nằm ở `~/.edai/secrets/` (Jenkins: `jenkins-admin`, Langfuse: `langfuse-langfuse_admin_password`, user
+`admin@edai.local`). Root token Vault nằm ở `~/.edai/secrets/vault-init.json`.
+
+**Chi phí và gỡ:** EKS 0,10 USD/giờ, mỗi m7i-flex.large 0,1197 USD/giờ, IPv4 public 0,005 USD/giờ mỗi địa chỉ, cộng EBS gp3.
+Tổng khoảng 0,49 USD/giờ, tức khoảng 11,7 USD/ngày, trừ vào 100 USD tín dụng. Không có NAT Gateway hay load balancer.
+Chụp bằng chứng xong thì gỡ theo thứ tự `vm` → `eks` (`infra/aws/tf.sh <module> destroy`), giữ network/iam/registry/storage/budget
+vì gần như không tốn tiền.
+
+**Giới hạn:**
+- Jenkins trên cloud lấy code từ GitHub, mặc định nhánh `main`. Job `base-check` chỉ chạy xanh sau khi các commit T52 đã được push
+  và `EDAI_GIT_BRANCH` trỏ đúng nhánh.
+- `infra/k8s/base/storageclass.yaml` vẫn là StorageClass của GKE. Trên EKS, add-on EBS CSI đã tạo StorageClass gp3 mặc định.
+- ESO trên EKS được cài tắt `serviceMonitor` vì EKS chưa có kube-prometheus-stack. Phần còn lại của `install.sh base` (NGINX cần
+  load balancer, tốn tiền) chưa cài lên EKS.

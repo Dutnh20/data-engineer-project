@@ -1,6 +1,8 @@
 # VM edai-ops trên AWS (infra/aws/vm). SSH thẳng vào IP public; security group chỉ mở cổng 22 cho authorized_cidrs.
 # Dùng: cd infra/ansible && EDAI_OPS_HOST=<output ops_public_ip của infra/aws/vm> \
 #         ansible-playbook -i inventory/aws.yml playbooks/ops.yml
+#       Bật Kubernetes auth của Vault cho External Secrets trên EKS (sau khi apply infra/aws/eks):
+#         thêm -e gke_host=<output endpoint của infra/aws/eks> -e gke_ca_cert=<output ca_certificate (base64)>
 # Biến chung (base_dir, image, secrets_dir...) vẫn lấy từ group_vars/ops.yml; các biến dưới đây ghi đè phần GCP.
 ops:
   hosts:

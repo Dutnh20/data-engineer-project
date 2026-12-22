@@ -1,0 +1,60 @@
+T04 (R44) - Terraform trên AWS (ap-southeast-2, gói Free). Ngày 2026-12-22. Lệnh: infra/aws/tf.sh <module> plan|apply
+Trước đó (14/12) đã apply: bootstrap (bucket state), budget, network, iam, registry, storage. Hôm nay apply eks + vm (21:25 -> 21:37).
+
+== apply
+aws_instance.ops: Creation complete after 17s 
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+aws_iam_role.cluster: Creation complete after 2s 
+aws_iam_role.ebs_csi: Creation complete after 2s 
+aws_iam_role_policy_attachment.cluster: Creation complete after 1s 
+aws_iam_role_policy_attachment.ebs_csi: Creation complete after 1s 
+aws_eks_cluster.edai: Creation complete after 8m41s 
+aws_eks_access_entry.ops_vm: Creation complete after 1s 
+aws_eks_access_policy_association.ops_vm: Creation complete after 1s 
+aws_eks_addon.before_nodes["eks-pod-identity-agent"]: Creation complete after 10s 
+aws_eks_addon.before_nodes["vpc-cni"]: Creation complete after 10s 
+aws_eks_addon.before_nodes["kube-proxy"]: Creation complete after 10s 
+aws_eks_node_group.platform: Creation complete after 2m7s 
+aws_eks_addon.coredns: Creation complete after 20s 
+aws_eks_addon.ebs_csi: Creation complete after 44s 
+Apply complete! Resources: 13 added, 0 changed, 0 destroyed.
+
+== plan lại sau apply (-detailed-exitcode: 0 = không có thay đổi)
+budget    No changes. (exit 0)
+network   No changes. (exit 0)
+iam       No changes. (exit 0)
+registry  No changes. (exit 0)
+storage   No changes. (exit 0)
+eks       No changes. (exit 0)
+vm        No changes. (exit 0)
+
+== output
+ops_private_ip = "10.10.0.10"
+ops_public_ip = "<ip công khai>"
+cluster_name = "edai-eks"
+endpoint = "https://<id>.gr7.ap-southeast-2.eks.amazonaws.com"
+
+== kubectl get nodes (token ngắn hạn từ aws eks get-token)
+NAME STATUS VERSION INTERNAL-IP OS-IMAGE
+ip-10-10-28-10.ap-southeast-2.compute.internal Ready v1.37.4-eks-8332631 10.10.28.10 Amazon
+ip-10-10-5-242.ap-southeast-2.compute.internal Ready v1.37.4-eks-8332631 10.10.5.242 Amazon
+
+== kubectl get pods -n kube-system
+aws-node-h8vxr 2/2 Running
+aws-node-zgvzq 2/2 Running
+coredns-f78db564f-9n24d 1/1 Running
+coredns-f78db564f-nlk97 1/1 Running
+ebs-csi-controller-68d5868654-v855k 6/6 Running
+ebs-csi-controller-68d5868654-wt8xk 6/6 Running
+ebs-csi-node-9q4gq 3/3 Running
+ebs-csi-node-vj5fc 3/3 Running
+eks-pod-identity-agent-pq8zg 1/1 Running
+eks-pod-identity-agent-rgtwc 1/1 Running
+kube-proxy-8f5np 1/1 Running
+kube-proxy-xvkqb 1/1 Running
+
+== thêm sau T05 (cùng ngày): rule security group cho VM ops gọi EKS API qua endpoint private (Jenkins, Vault TokenReview)
+aws_vpc_security_group_ingress_rule.api_from_ops: Creation complete after 1s 
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+plan lại:
+eks       No changes. (exit 0)

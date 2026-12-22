@@ -2,7 +2,7 @@
 
 Nguồn: [docs/plan/13-implementation-roadmap.md](plan/13-implementation-roadmap.md). Chỉ `VERIFIED` mới tính là xong.
 Trạng thái: NOT_STARTED, IN_PROGRESS, WAITING_FOR_USER, BLOCKED, IMPLEMENTED, TESTING, VERIFIED, FAILED.
-Cập nhật lần cuối: 2026-12-21.
+Cập nhật lần cuối: 2026-12-22.
 
 ## Trạng thái máy và cluster (để phiên sau tiếp tục)
 
@@ -30,9 +30,9 @@ Cập nhật lần cuối: 2026-12-21.
 | T01 | Truy cập cloud, domain | IMPLEMENTED | — | Thay GCP bằng AWS (profile `edai`, ap-southeast-2) | Đã kiểm kết nối AWS | Chưa chọn domain công khai cho HTTPS trên cloud | Chọn domain ở Bước 7 |
 | T02 | Commit bản nháp | VERIFIED | — | — | git log | — | — |
 | T03 | Chốt version | VERIFIED | — | [infrastructure.md](edai2/infrastructure.md) mục 1–3 | — | — | — |
-| T04 | Terraform apply | WAITING_FOR_USER | T01 | `infra/aws/*` (bootstrap đã apply; network, eks, vm, …) | `terraform validate` | Apply tốn tiền AWS: cần user cho phép | Plan, báo chi phí, chờ duyệt |
-| T05 | Ansible VM (Jenkins, Vault, Langfuse) | IMPLEMENTED | T04 | `infra/ansible/` | syntax-check, ansible-lint | Cần VM của T04 | Chạy sau T04 |
-| T06 | Nạp secret vào Vault | IMPLEMENTED | T05 | Local: `cluster.sh` sinh secret vào Vault trong cluster | Local ExternalSecret đều synced | Cloud cần T05 | Chạy sau T05 |
+| T04 | Terraform apply | VERIFIED | T01 | `infra/aws/tf.sh <module> apply` (bootstrap → budget → network → iam, registry, storage → eks → vm) | [aws_terraform_v1.txt](edai2/evidence/aws_terraform_v1.txt): plan lại 7 module `No changes`, 2 node EKS Ready | EKS + VM tốn khoảng 0,49 USD/giờ (bật từ 21:25 ngày 22/12) | Gỡ `vm` → `eks` khi user đồng ý |
+| T05 | Ansible VM (Jenkins, Vault, Langfuse) | VERIFIED | T04 | `infra/ansible/run.sh -i inventory/aws.yml playbooks/ops.yml` | [aws_ops_vm_v1.txt](edai2/evidence/aws_ops_vm_v1.txt): `failed=0`, Vault awskms tự unseal; ảnh [Jenkins](edai2/evidence/aws_jenkins_v1.png), [Vault](edai2/evidence/aws_vault_v1.png), [Langfuse](edai2/evidence/aws_langfuse_v1.png) | Job `base-check` trên cloud đỏ cho tới khi push nhánh | — |
+| T06 | Nạp secret vào Vault | VERIFIED | T05 | Local: `cluster.sh`; cloud: role `vault` (Kubernetes auth cho ESO trên EKS, `secret/edai/grafana`) | [aws_ops_vm_v1.txt](edai2/evidence/aws_ops_vm_v1.txt): `vault kv list secret/edai` = grafana, langfuse; ESO trên EKS `SecretSynced` | Path khác tạo khi dịch vụ dùng nó lên EKS | — |
 | T07 | Nền cluster | VERIFIED | — | `cluster.sh base`, `install.sh base` | [cluster_base_local_v1.txt](edai2/evidence/cluster_base_local_v1.txt) | — | Cloud làm cùng T04 |
 | T08 | DNS, TLS, route Grafana | VERIFIED (local) | T07 | `cluster.sh routes` | [ingress_https_v1.txt](edai2/evidence/ingress_https_v1.txt) | Cloud cần domain (T01) | — |
 | T09 | Logs (ECK, Fluent Bit, Kibana) | VERIFIED (local) | T07 | `infra/k8s/observability/`, `infra/helm/values/fluent-bit.yaml`, `cluster.sh observability` | [observability_v1.txt](edai2/evidence/observability_v1.txt): mọi namespace có log, quyền tối thiểu; [ảnh](edai2/evidence/kibana_ui_v1.png) | Kibana tắt khi không xem (RAM) | — |

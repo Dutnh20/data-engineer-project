@@ -78,6 +78,17 @@ resource "aws_eks_cluster" "edai" {
   depends_on = [aws_iam_role_policy_attachment.cluster]
 }
 
+# Security group do EKS tạo chỉ nhận traffic từ chính nó (control plane + node). Mở 443 cho VM ops để Jenkins gọi API
+# và Vault gọi TokenReview khi External Secrets đăng nhập.
+resource "aws_vpc_security_group_ingress_rule" "api_from_ops" {
+  security_group_id            = aws_eks_cluster.edai.vpc_config[0].cluster_security_group_id
+  referenced_security_group_id = local.net.ops_security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = 443
+  to_port                      = 443
+  description                  = "EKS API from the ops VM"
+}
+
 # Add-on phải chạy trước khi node vào cluster: không có VPC CNI thì node không Ready.
 resource "aws_eks_addon" "before_nodes" {
   for_each     = toset(["vpc-cni", "kube-proxy", "eks-pod-identity-agent"])
