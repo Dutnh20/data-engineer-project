@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -473,6 +473,39 @@ EOF
     until curl -fsS -o /dev/null http://localhost:8088/login 2>/dev/null; do sleep 3; done
     echo "Jenkins: http://localhost:8088"
     ;;
+  langfuse)
+    # T54 (R34): Langfuse v3 for the agents' prompts, from the cloud VM's Compose template (infra/ansible/roles/langfuse).
+    # Secrets are generated once into ~/.edai/langfuse/.env (0600); the API key pair goes to Vault secret/edai/jenkins/langfuse
+    # for Jenkins. Each agent's current prompt becomes version 1 with label production. UI http://localhost:3000, user admin@edai.local.
+    # ~2 GB RAM: stop with `docker compose -p edai-langfuse stop` when no deploy is running.
+    lf=$HOME/.edai/langfuse vars=../ansible/inventory/group_vars/ops.yml
+    mkdir -p "$lf"
+    ver=$(sed -n 's/^langfuse_version: "\(.*\)"/\1/p' $vars) silo=$(sed -n 's/^silo_image: //p' $vars)
+    sed "s/{{ langfuse_version }}/$ver/g; s#{{ silo_image }}#$silo#g; s/{{ ops_ip }}/127.0.0.1/g" \
+      ../ansible/roles/langfuse/templates/compose.yml.j2 > "$lf/compose.yml"
+    [[ -f $lf/.env ]] || (umask 077; {
+      for name in POSTGRES_PASSWORD CLICKHOUSE_PASSWORD REDIS_PASSWORD SILO_PASSWORD NEXTAUTH_SECRET SALT LANGFUSE_ADMIN_PASSWORD; do
+        echo "$name=$(openssl rand -hex 16)"
+      done
+      echo "ENCRYPTION_KEY=$(openssl rand -hex 32)"
+      echo "LANGFUSE_PUBLIC_KEY=pk-lf-$(openssl rand -hex 16)"
+      echo "LANGFUSE_SECRET_KEY=sk-lf-$(openssl rand -hex 16)"
+    } > "$lf/.env")
+    docker compose -p edai-langfuse --project-directory "$lf" up -d --wait
+    docker network connect k3d-edai edai-langfuse-langfuse-web-1 2>/dev/null || true # Jenkins and the seed container reach it by name
+    until curl -fsS -o /dev/null http://127.0.0.1:3000/api/public/health; do sleep 5; done
+    host=http://edai-langfuse-langfuse-web-1:3000
+    key() { sed -n "s/^$1=//p" "$lf/.env"; }
+    printf '{"host":"%s","public_key":"%s","secret_key":"%s"}' "$host" "$(key LANGFUSE_PUBLIC_KEY)" "$(key LANGFUSE_SECRET_KEY)" |
+      vault_root 'vault kv put secret/edai/jenkins/langfuse - >/dev/null'
+    lfw=$(cd "$lf" && (pwd -W 2>/dev/null || pwd)) # docker.exe needs the Windows path when MSYS_NO_PATHCONV is set
+    for agent in data-agent ml-rag-agent coordinator; do
+      kubectl --context k3d-edai -n kagent get configmap "prompt-$agent" -o jsonpath='{.data.prompt}' > "$lf/prompt-$agent.txt"
+      MSYS_NO_PATHCONV=1 docker run --rm --network k3d-edai --env-file "$lfw/.env" -e LANGFUSE_HOST=$host -v "$REPO/jenkins:/j:ro" \
+        -v "$lfw:/p:ro" python:3.12-slim python /j/langfuse_prompt.py seed "$agent" "/p/prompt-$agent.txt"
+    done
+    echo "Langfuse: http://localhost:3000"
+    ;;
   chaos)
     # T64 (R57): faults E1-E4 with and without protection (~8 minutes, no LLM). Chaos Mesh is only there while this runs: its
     # daemon is privileged. PYTHON = a python with loadtest/requirements.txt.
@@ -496,7 +529,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|down" >&2
     exit 2
     ;;
 esac

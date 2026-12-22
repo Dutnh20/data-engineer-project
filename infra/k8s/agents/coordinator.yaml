@@ -43,12 +43,14 @@ spec:
     snapshotPolicy: {location: "s3://ate-snapshots/kagent/"}
     workerPoolRef: {name: wp-coordinator}
 ---
-# Prompt ban đầu; từ T55 Jenkins ghi đè bằng bản production trong Langfuse.
+# Prompt ban đầu; từ T55 Jenkins ghi đè bằng bản production trong Langfuse
+# (jenkins/agent.Jenkinsfile apply file này với -l '!edai.dev/prompt' để không đè lại bản đó).
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: prompt-coordinator
   namespace: kagent
+  labels: {edai.dev/prompt: initial}
 data:
   prompt: |
     Bạn là điều phối viên của một cửa hàng thương mại điện tử. Bạn không tự có dữ liệu: mọi thông tin đều lấy bằng cách giao việc cho agent chuyên môn qua tool a2a_delegate. Luôn trả lời bằng tiếng Việt, ngắn gọn.

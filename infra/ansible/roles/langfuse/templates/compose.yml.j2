@@ -51,6 +51,8 @@ services:
     environment:
       <<: *langfuse-env
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+      # Next.js bind vào $HOSTNAME (Docker đặt là ID container = IP của mạng đầu tiên); container nối thêm mạng thì bị từ chối.
+      HOSTNAME: 0.0.0.0
       # Khởi tạo sẵn org/project/user và cặp API key, để agent dùng mà không phải bấm UI.
       LANGFUSE_INIT_ORG_ID: edai
       LANGFUSE_INIT_ORG_NAME: EDAI

@@ -53,3 +53,37 @@ kind: RoleBinding
 metadata: {name: jenkins-deployer, namespace: mcp}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: jenkins-deployer}
 subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]
+---
+# Deploy agent (T54, T55): manifest của agent, prompt lấy từ Langfuse vào ConfigMap, golden check và đăng agentregistry qua
+# port-forward. Không có Secret, Deployment hay Helm: agent chạy trên WorkerPool do kagent quản lý.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: jenkins-agent-deployer}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, create, update, patch]
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/portforward]
+    verbs: [create]
+  - apiGroups: [api.kagent.dev]
+    resources: [agents, remotemcpservers, harnesses]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [external-secrets.io]
+    resources: [externalsecrets]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-agent-deployer, namespace: kagent}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: jenkins-agent-deployer}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-agent-deployer, namespace: agentregistry}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: jenkins-agent-deployer}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]

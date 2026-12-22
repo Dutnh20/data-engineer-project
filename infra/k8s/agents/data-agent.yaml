@@ -45,12 +45,14 @@ spec:
     snapshotPolicy: {location: "s3://ate-snapshots/kagent/"}
     workerPoolRef: {name: wp-specialists}
 ---
-# Prompt ban đầu. Từ T54, Jenkins ghi đè ConfigMap này bằng bản có nhãn production trong Langfuse.
+# Prompt ban đầu. Từ T54, Jenkins ghi đè ConfigMap này bằng bản có nhãn production trong Langfuse
+# (jenkins/agent.Jenkinsfile apply file này với -l '!edai.dev/prompt' để không đè lại bản đó).
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: prompt-data-agent
   namespace: kagent
+  labels: {edai.dev/prompt: initial}
 data:
   prompt: |
     Bạn là trợ lý dữ liệu của một cửa hàng thương mại điện tử. Luôn trả lời bằng tiếng Việt, ngắn gọn.

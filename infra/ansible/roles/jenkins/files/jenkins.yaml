@@ -41,6 +41,13 @@ jobs:
         'rag-pipeline': ['jenkins/rag-pipeline.Jenkinsfile', 'jenkins/rag_smoke.py', 'jenkins/common.groovy', 'pipelines/.*',
                          'feature_repo/.*', 'airflow/dags/edai_rag_pipeline.py', 'airflow/dags/edai_common.py',
                          'tests/test_rag_.*', 'tests_airflow/test_dags.py'],
+        'data-agent': ['jenkins/agent.Jenkinsfile', 'jenkins/langfuse_prompt.py', 'jenkins/test-service.sh', 'jenkins/common.groovy',
+                       'services/common/.*', 'services/feature-mcp/.*', 'services/rag-mcp/.*', 'helm/mcp-server/.*', 'feature_repo/.*',
+                       'pipelines/.*', 'infra/k8s/agents/data-agent.yaml', 'infra/agentregistry/.*', 'loadtest/golden/data-agent.tsv',
+                       'loadtest/agent_golden_check.sh'],
+        'coordinator': ['jenkins/agent.Jenkinsfile', 'jenkins/langfuse_prompt.py', 'jenkins/test-service.sh', 'jenkins/common.groovy',
+                        'services/common/.*', 'services/a2a-delegate/.*', 'helm/mcp-server/.*', 'infra/k8s/agents/coordinator.yaml',
+                        'infra/agentregistry/.*', 'loadtest/golden/coordinator.tsv', 'loadtest/agent_golden_check.sh'],
       ]
       pipelines.each { name, paths ->
         pipelineJob(name) {
