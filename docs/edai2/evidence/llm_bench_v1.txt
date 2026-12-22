@@ -1,0 +1,65 @@
+T31 (R06) - Benchmark vLLM: cấu hình tối ưu so với cấu hình gốc, 2026-12-23, k3d local, RTX 4060 Laptop 8 GB
+Lệnh: bash infra/local/cluster.sh llm-bench   (01:18:48 -> 01:46:43, 28 phút)
+
+== Cách đo
+Công cụ: vllm bench serve (image vllm/vllm-openai:v0.34.0), Job infra/local/k8s/bench.yaml, model edai-base
+  (Qwen/Qwen3-4B-Instruct-2507-FP8, có nạp 2 LoRA edai-sql-v1/v2 như lúc chạy thật).
+Dữ liệu: random, mỗi request = prefix chung 1024 token + 256 token riêng, trả 128 token (--ignore-eos, --seed 42).
+  Prefix chung giống system prompt chứa schema của text-to-SQL.
+Hai đường: gọi thẳng vLLM (Service llm-server) với 1/4/16 request đồng thời; qua LLM gateway (model edai-chat,
+  API key bench) với 1/16. Một GPU nên 16 là trần: --max-num-seqs=16.
+
+Hai cấu hình chỉ khác hai tối ưu, cùng 1 GiB KV cache, batch 2048 token, 16 chuỗi:
+  optimized (infra/local/values/llm-server.yaml):          --enable-prefix-caching --kv-cache-dtype=fp8, max-model-len 8192
+  baseline  (+ infra/local/values/llm-server-baseline.yaml): --no-enable-prefix-caching, KV bf16, max-model-len 4096
+KV cache: 147.456 byte/token ở bf16 (36 layer x 8 KV head x 128 x 2 (K,V) x 2 byte) -> 1 GiB chứa 7.281 token;
+  fp8 chứa 14.563. Request dài 1.408 token: bf16 chứa được ~5 request cùng lúc, fp8 ~10, prefix caching dùng chung
+  1024 token prefix nên cả 16 request đều vừa.
+
+Lệch so với kế hoạch: kế hoạch so 1 với 2 replica sau router llm-d. Máy chỉ có 1 GPU, nên đo cùng một replica
+  với cấu hình gốc và cấu hình tối ưu.
+
+== Kết quả (python -m llm.bench_summary trên log hai Job)
+| Cấu hình | Đồng thời | Xong | Req/s | Token ra/s | TTFT TB (ms) | TTFT p99 (ms) | TPOT TB (ms) | E2E TB (ms) |
+|---|---|---|---|---|---|---|---|---|
+| optimized/vllm | 1 | 32 | 0.36 | 45.53 | 163.86 | 838.56 | 20.84 | 2810.85 |
+| optimized/vllm | 4 | 64 | 1.21 | 155.25 | 434.62 | 1251.47 | 22.53 | 3295.60 |
+| optimized/vllm | 16 | 256 | 3.13 | 400.42 | 1263.20 | 2508.92 | 30.28 | 5109.03 |
+| optimized/gateway | 1 | 64 | 0.36 | 45.47 | 150.40 | 550.98 | 20.96 | 2812.38 |
+| optimized/gateway | 16 | 64 | 3.08 | 394.06 | 1350.19 | 2203.61 | 30.24 | 5191.05 |
+| baseline/vllm | 1 | 32 | 0.31 | 39.69 | 533.48 | 817.65 | 21.18 | 3223.39 |
+| baseline/vllm | 4 | 64 | 0.78 | 100.17 | 1237.95 | 2385.06 | 30.47 | 5107.49 |
+| baseline/vllm | 16 | 256 | 0.80 | 102.46 | 14874.83 | 18990.95 | 36.43 | 19501.56 |
+| baseline/gateway | 1 | 64 | 0.31 | 39.57 | 532.61 | 707.44 | 21.26 | 3233.06 |
+| baseline/gateway | 16 | 64 | 0.80 | 102.70 | 13675.57 | 18422.15 | 35.92 | 18236.87 |
+
+So sánh (gọi thẳng vLLM):
+  16 đồng thời: 400 so với 102 token/s (x3,9); TTFT trung bình 1,26 s so với 14,9 s; E2E 5,1 s so với 19,5 s.
+  4 đồng thời: 155 so với 100 token/s (x1,55); TTFT 0,43 s so với 1,24 s.
+  1 request: TTFT 164 so với 533 ms (prefix 1024 token đã có trong cache); token/s 45,5 so với 39,7.
+  Cấu hình gốc dừng ở 0,8 req/s từ 4 đồng thời trở lên: KV cache đầy, request phải xếp hàng (TTFT 15 s).
+Gateway: cùng throughput với gọi thẳng (394 so với 400 token/s ở 16; 45,5 so với 45,5 ở 1), TTFT chênh dưới 100 ms.
+
+Lặp lại được: cấu hình tối ưu đo hai lần (00:50 và 01:18), cùng tham số:
+  1 đồng thời: 45,60 / 45,53 token/s, TTFT 153 / 164 ms
+  4 đồng thời: 155,14 / 155,25 token/s
+  16 đồng thời: 401,78 / 400,42 token/s, TTFT 1252 / 1263 ms
+  gateway 16: 396,89 / 394,06 token/s
+
+== Trạng thái máy lúc đo
+Tạm dừng trước khi đo (khôi phục sau): monitoring (operator trước), 4 MCP server, otel-collector, predictor KServe.
+Đọc lại trang từ đĩa (workingset_refault_file trong /proc/vmstat, đo 10 s mỗi phút, 28 mẫu): trung vị 14 MB/s,
+  p90 103, cao nhất 141 MB/s lúc pod bench hoặc vLLM khởi động; RAM còn trống trong VM thấp nhất 3,2 GB.
+Lần đo đầu (00:35) bị huỷ: 703 MB/s, load 26 trên 16 nhân, kubectl báo TLS handshake timeout. Ngưỡng tin được
+  là 100 MB/s (docs/edai2/observability.md mục 5).
+
+== Lỗi gặp và cách sửa
+Lần chạy 00:50: vLLM cấu hình gốc không khởi động (CrashLoopBackOff), helm báo "UPGRADE FAILED: context deadline
+  exceeded" sau 15 phút. Nguyên nhân: 1 GiB KV bf16 chứa 7.281 token < max-model-len 8.192, vLLM từ chối chạy.
+  Sửa: cấu hình gốc dùng max-model-len 4096 (request dài nhất 1.408 token nên không đổi kết quả đo). Target in thêm
+  log của pod lỗi trước khi trả về cấu hình tối ưu.
+Bảng cuối lỗi UnicodeEncodeError (console Windows cp1252, tên cột tiếng Việt): thêm PYTHONIOENCODING=utf-8.
+
+== Sau khi đo
+helm history llm-server: revision 8 deployed (trap EXIT trả về cấu hình tối ưu); pod Ready; args có
+  --enable-prefix-caching, --kv-cache-dtype=fp8, --max-model-len=8192; /v1/models = edai-base, edai-sql-v1, edai-sql-v2.

@@ -54,8 +54,8 @@ Bằng chứng: [llm_gateway_v1.txt](evidence/llm_gateway_v1.txt). Chạy lại:
 - Mỗi client (`kagent`, `abeval`, `bench`) có một khoá riêng, do `cluster.sh llm` sinh một lần vào Vault `secret/edai/llm-api-keys`.
 - Giới hạn tính theo client và theo từng replica proxy: 600 request và 300 000 token mỗi phút. Có 2 replica nên trong một phút
   qua được khoảng 1200 request.
-- `edai-sql-v1`, `edai-sql-v2` trỏ tới LoRA adapter chưa có (T30).
-- Secret `llm-clients` cho Job benchmark và A/B chưa đồng bộ được, vì Vault thiếu `secret/edai/warehouse-reader` (cần ở T31, T33).
+- `edai-sql-v1`, `edai-sql-v2` trỏ tới hai LoRA adapter của T30 (mục 5, 6).
+- Secret `llm-clients` cho Job benchmark và A/B lấy từ Vault `secret/edai/llm-api-keys` và `secret/edai/warehouse-reader` (mục 7, 8).
 
 ## 3. ModelConfig chung cho mọi agent (T34, R07)
 
@@ -189,3 +189,34 @@ vẫn giữ 50/50 để chạy lại được thí nghiệm.
 - Warehouse local chỉ có 12.000 đơn của ngày 2025-01-01, nên chỉ chấm các câu có đáp án mẫu khác rỗng hoặc 0 (60/132).
   Nên chạy lại trên warehouse đầy đủ trước khi bỏ hẳn v1.
 - Trọng số là ngẫu nhiên theo từng request: 57/75 thay vì 66/66, vẫn nằm trong dao động bình thường.
+
+## 8. Benchmark và tối ưu vLLM (T31, R06)
+
+```bash
+bash infra/local/cluster.sh llm-bench   # ~30 phút: đo cấu hình tối ưu, đổi sang cấu hình gốc, đo lại, trả về tối ưu
+```
+
+[Job benchmark](../../infra/local/k8s/bench.yaml) chạy `vllm bench serve` với 1, 4 và 16 request đồng thời. Job gọi thẳng vLLM và
+gọi qua LLM gateway. Mỗi request gồm prefix chung 1024 token (giống system prompt chứa schema) cộng 256 token riêng, và trả
+về 128 token. Hai cấu hình cùng 1 GiB KV cache, chỉ khác hai tối ưu:
+
+| | Tối ưu ([llm-server.yaml](../../infra/local/values/llm-server.yaml)) | Gốc ([llm-server-baseline.yaml](../../infra/local/values/llm-server-baseline.yaml)) |
+|---|---|---|
+| Prefix caching | bật | tắt |
+| KV cache | fp8, chứa 14.563 token | bf16, chứa 7.281 token |
+| 16 đồng thời: token ra/s | **400** | 102 |
+| 16 đồng thời: TTFT trung bình | **1,26 s** | 14,9 s |
+| 4 đồng thời: token ra/s | **155** | 100 |
+| 1 request: TTFT | **164 ms** | 533 ms |
+
+Ở mức 16 đồng thời, cấu hình tối ưu cho throughput gấp 3,9 lần và TTFT thấp hơn 12 lần. Cấu hình gốc đầy KV cache từ khoảng 5
+request, nên các request còn lại phải xếp hàng. Gateway không làm chậm: 394 so với 400 token/s. Cấu hình tối ưu đo hai lần,
+hai kết quả chênh nhau dưới 1 %. Bằng chứng: [evidence/llm_bench_v1.txt](evidence/llm_bench_v1.txt).
+
+**Lệch so với kế hoạch.** Kế hoạch so 1 với 2 replica sau router llm-d. Máy chỉ có 1 GPU, nên đo một replica với hai bộ tham số.
+Bản cho cloud vẫn ở [infra/k8s/llm/jobs/bench.yaml](../../infra/k8s/llm/jobs/bench.yaml).
+
+**Lưu ý khi chạy lại:**
+- Tạm dừng monitoring, MCP server và tracing trước khi đo. Ở lần đo đầu, máy đọc lại trang từ đĩa 703 MB/s, nên kết quả bị huỷ.
+  Lần đo dùng được có trung vị 14 MB/s.
+- Cấu hình gốc phải hạ `max-model-len` xuống 4096. Lý do: 1 GiB KV bf16 không chứa nổi 8192 token, nên vLLM không khởi động.

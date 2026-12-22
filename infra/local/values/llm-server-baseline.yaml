@@ -1,0 +1,10 @@
+# T31 mốc so sánh trên GPU local, dùng sau infra/local/values/llm-server.yaml (cluster.sh llm-bench): tắt prefix caching,
+# KV cache bf16 (mặc định của vLLM). Batch, số chuỗi và 1 GiB KV cache giữ nguyên, nên chỉ hai tối ưu đó khác nhau.
+# 1 GiB bf16 chỉ chứa 7.281 token (147.456 byte/token: 36 layer x 8 KV head x 128 x 2 x 2 byte) < 8.192 thì vLLM không chịu
+# khởi động; request của bench dài tối đa 1.408 token nên 4.096 không đổi kết quả.
+maxModelLen: 4096
+extraArgs:
+  - --no-enable-prefix-caching
+  - --max-num-batched-tokens=2048
+  - --max-num-seqs=16
+  - --kv-cache-memory=1073741824

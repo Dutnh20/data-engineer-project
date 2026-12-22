@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -408,6 +408,28 @@ SQL
     k logs job/llm-ab-eval -c eval | tail -40
     [[ $(k get job llm-ab-eval -o jsonpath='{.status.succeeded}') == 1 ]]
     ;;
+  llm-bench)
+    # T31 (R06): `vllm bench serve` (k8s/bench.yaml) on the optimized server (values/llm-server.yaml), then on the
+    # baseline (+ values/llm-server-baseline.yaml), then vLLM goes back to optimized, also on failure. ~30 minutes.
+    k() { kubectl --context k3d-edai -n llm "$@"; }
+    serve() { tools helm upgrade llm-server helm/llm-server -n llm -f infra/local/values/llm-server.yaml "$@" \
+      --wait --timeout 15m >/dev/null; }
+    bench() {
+      k delete job "llm-bench-$1" --ignore-not-found --wait
+      sed "s/\${BENCH_CONFIG}/$1/g" k8s/bench.yaml | k apply -f -
+      until result=$(k get job "llm-bench-$1" -o jsonpath='{.status.succeeded}{.status.failed}') && [[ -n $result ]]; do
+        sleep 20
+      done
+      k logs "job/llm-bench-$1" | tail -35
+      [[ $(k get job "llm-bench-$1" -o jsonpath='{.status.succeeded}') == 1 ]]
+    }
+    k create configmap llm-code --from-file=../../llm --dry-run=client -o yaml | k apply -f - >/dev/null
+    bench optimized
+    trap serve EXIT
+    serve -f infra/local/values/llm-server-baseline.yaml || { k logs -l app=llm-server --previous --tail=20; exit 1; }
+    bench baseline
+    (k logs job/llm-bench-optimized; k logs job/llm-bench-baseline) | (cd ../.. && PYTHONIOENCODING=utf-8 python -m llm.bench_summary)
+    ;;
   ab)
     # T62 (R52): A/B of the data agent, 50/50 at the A2A gateway only while it runs (~3 minutes)
     tools bash loadtest/agent_ab_check.sh "${2:-}"
@@ -470,7 +492,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down" >&2
     exit 2
     ;;
 esac
