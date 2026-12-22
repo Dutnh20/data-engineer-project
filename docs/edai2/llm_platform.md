@@ -127,3 +127,30 @@ theo bước và sha256 của file train, nên biết adapter học từ dữ li
 
 Loss v2 gần 0 sau 3 epoch, có thể là học thuộc các mẫu câu. Tập eval gồm tổ hợp tham số chưa thấy sẽ cho biết mức tổng
 quát hoá.
+
+## 6. vLLM phục vụ hai adapter (T28, R04)
+
+```bash
+tools bash infra/helm/install.sh llm-serve   # hoặc cluster.sh llm; values local không còn tắt lora
+bash loadtest/llm_lora_check.sh              # /v1/models qua router + 6 câu eval cho base, v1, v2
+```
+
+Chart [helm/llm-server](../../helm/llm-server) có init container `fetch-adapters`. Init container này `mc mirror` từng
+adapter từ `s3://llm/adapters/<tên>/` bằng khoá `llm-s3`; khoá được ESO lấy từ Vault `secret/edai/llm-s3`. Sau đó vLLM
+chạy với `--enable-lora --max-lora-rank=16 --max-loras=2` và `--lora-modules edai-sql-v1=… edai-sql-v2=…`. Tên adapter
+cũng chính là tên model client gửi lên.
+
+| Kiểm tra | Kết quả |
+|---|---|
+| `/v1/models` qua router llm-d | `edai-base`, `edai-sql-v1`, `edai-sql-v2` |
+| VRAM | Model + bộ đệm LoRA 4,46 GiB, KV cache 1 GiB, CUDA graph 0,25 GiB; tổng 7,25/8 GB. Không phải giảm KV cache |
+| 6 câu eval (tổ hợp tham số chưa có khi train), số câu khớp nguyên văn SQL mẫu | base 1/6, v1 4/6, v2 6/6 |
+
+Bằng chứng: [evidence/llm_lora_serve_v1.txt](evidence/llm_lora_serve_v1.txt). Base model sai theo cách giống nhau ở
+nhiều câu: lọc `status = 'completed'` thay vì `is_completed`, và lấy thành phố của khách (`dim_customer.city`) thay vì
+thành phố giao hàng. Hai adapter học được đúng quy ước trong system prompt. Khớp nguyên văn là thước đo khắt khe: hai câu
+v1 "sai" chỉ thừa một JOIN hoặc đổi thứ tự điều kiện. Độ chính xác khi chạy thật trên warehouse đo ở A/B (T33).
+
+**Khác roadmap:** roadmap định gộp cấu hình vLLM vào overlay của llm-d và bỏ `helm/llm-server`. Từ T27, llm-d chạy chart
+router standalone (EPP + Envoy) và chỉ cần biết pod vLLM qua label, nên giữ chart riêng cho vLLM. Chart này đã có đủ cache
+PVC, adapter, cờ LoRA, probe và PodMonitor, không cần chuyển sang overlay.

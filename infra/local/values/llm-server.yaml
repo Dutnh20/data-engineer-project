@@ -11,8 +11,6 @@ extraArgs:
   - --max-num-batched-tokens=2048
   - --max-num-seqs=16
   - --kv-cache-memory=1073741824
-lora:
-  adapters: [] # adapter LoRA có ở T30
 cache:
   size: 20Gi
 resources:

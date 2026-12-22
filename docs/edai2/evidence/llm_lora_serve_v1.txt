@@ -1,0 +1,72 @@
+T28 (R04) - vLLM v0.34.0 (Qwen3-4B-Instruct-2507-FP8) phục vụ 2 LoRA adapter cạnh base model, sau router llm-d. Ngày 2026-12-23.
+Lệnh: tools bash infra/helm/install.sh llm-serve (values local không còn tắt lora) ; bash loadtest/llm_lora_check.sh
+
+== helm history llm-server
+REVISION	UPDATED                 	STATUS    	CHART           	APP VERSION	DESCRIPTION     
+3       	Tue Dec 22 13:40:11 2026	superseded	llm-server-0.1.0	v0.34.0    	Upgrade complete
+4       	Tue Dec 22 17:21:05 2026	deployed  	llm-server-0.1.0	v0.34.0    	Upgrade complete
+
+== init container fetch-adapters (mc mirror từ s3://llm/adapters/)
+│ 63.07 MiB │ 63.07 MiB   │ 00m01s   │ 40.72 MiB/s │
+│ 126.07 MiB │ 126.07 MiB  │ 00m01s   │ 71.43 MiB/s │
+
+== log vLLM lúc khởi động
+INFO 12-22 17:18:08 [model_runner.py:441] Model loading took 4.46 GiB memory and 15.808646 seconds
+INFO 12-22 17:18:51 [gpu_worker.py:708] Initial free memory 6.88 GiB, reserved 1.0 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not resp
+INFO 12-22 17:18:51 [kv_cache_utils.py:1168] GPU KV cache size: 14,528 tokens, Maximum concurrency for 8,192 tokens per request: 1.77x
+INFO 12-22 17:19:00 [model_runner.py:1216] Graph capturing finished in 8 secs, took 0.25 GiB
+INFO 12-22 17:19:04 [serving.py:229] Loaded new LoRA adapter: name 'edai-sql-v1', path '/adapters/edai-sql-v1'
+INFO 12-22 17:19:04 [serving.py:229] Loaded new LoRA adapter: name 'edai-sql-v2', path '/adapters/edai-sql-v2'
+INFO:     Application startup complete.
+
+== args LoRA của container
+--enable-lora
+--max-lora-rank=16
+--max-loras=2
+--lora-modules
+edai-sql-v1=/adapters/edai-sql-v1
+edai-sql-v2=/adapters/edai-sql-v2
+
+== VRAM
+NVIDIA GeForce RTX 4060 Laptop GPU, 7252 MiB, 8188 MiB
+
+== loadtest/llm_lora_check.sh (6 câu eval, tổ hợp tham số không có trong train; '=' là khớp nguyên văn gold)
+/v1/models: ['edai-base', 'edai-sql-v1', 'edai-sql-v2']
+
+Q: Có bao nhiêu đơn hàng giao tới Hà Nội?
+   gold:        SELECT count(*) FROM fact_orders WHERE shipping_city = 'Ha Noi';
+   edai-base    ≠ SELECT COUNT(f.order_id) AS order_count FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk JOIN dim_customer c ON f.customer_sk = c.customer_sk WHERE f.shipping_city = 'Ha Noi' AND f.status = 'completed'
+   edai-sql-v1  ≠ SELECT count(*) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.shipping_city = 'Ha Noi'
+   edai-sql-v2  = SELECT count(*) FROM fact_orders WHERE shipping_city = 'Ha Noi'
+
+Q: Có bao nhiêu đơn bị hủy?
+   gold:        SELECT count(*) FROM fact_orders WHERE status = 'cancelled';
+   edai-base    = SELECT COUNT(*) FROM fact_orders WHERE status = 'cancelled'
+   edai-sql-v1  = SELECT count(*) FROM fact_orders WHERE status = 'cancelled'
+   edai-sql-v2  = SELECT count(*) FROM fact_orders WHERE status = 'cancelled'
+
+Q: Doanh thu tháng 4/2025 là bao nhiêu?
+   gold:        SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND d.year = 2025 AND d.month = 4;
+   edai-base    ≠ SELECT SUM(f.total_amount) AS revenue FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE d.year = 2025 AND d.month = 4 AND f.status = 'completed'
+   edai-sql-v1  = SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND d.year = 2025 AND d.month = 4
+   edai-sql-v2  = SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND d.year = 2025 AND d.month = 4
+
+Q: Tổng doanh thu trong tháng 3 năm 2025?
+   gold:        SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND d.year = 2025 AND d.month = 3;
+   edai-base    ≠ SELECT SUM(f.total_amount) AS total_revenue FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE d.year = 2025 AND d.month = 3 AND f.status = 'completed'
+   edai-sql-v1  = SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND d.year = 2025 AND d.month = 3
+   edai-sql-v2  = SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND d.year = 2025 AND d.month = 3
+
+Q: TP.HCM có doanh thu bao nhiêu trong quý 2 năm 2025?
+   gold:        SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND f.shipping_city = 'Ho Chi Minh' AND d.year = 2025 AND d.quarter = 2;
+   edai-base    ≠ SELECT SUM(f.total_amount) AS revenue FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk JOIN dim_customer c ON f.customer_sk = c.customer_sk WHERE d.year = 2025 AND d.quarter = 2 AND c.city = 'Ho Chi Minh City' AND f.status = 'completed'
+   edai-sql-v1  = SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND f.shipping_city = 'Ho Chi Minh' AND d.year = 2025 AND d.quarter = 2
+   edai-sql-v2  = SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND f.shipping_city = 'Ho Chi Minh' AND d.year = 2025 AND d.quarter = 2
+
+Q: Doanh thu tại Hà Nội quý 3/2025?
+   gold:        SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND f.shipping_city = 'Ha Noi' AND d.year = 2025 AND d.quarter = 3;
+   edai-base    ≠ SELECT SUM(f.total_amount) AS revenue FROM fact_orders f JOIN dim_customer c ON f.customer_sk = c.customer_sk JOIN dim_date d ON f.date_sk = d.date_sk WHERE c.city = 'Ha Noi' AND d.year = 2025 AND d.quarter = 3 AND f.status = 'completed'
+   edai-sql-v1  ≠ SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND d.year = 2025 AND d.quarter = 3 AND f.shipping_city = 'Ha Noi'
+   edai-sql-v2  = SELECT sum(f.total_amount) FROM fact_orders f JOIN dim_date d ON f.date_sk = d.date_sk WHERE f.is_completed AND f.shipping_city = 'Ha Noi' AND d.year = 2025 AND d.quarter = 3
+
+khớp nguyên văn gold (6 câu): {'edai-base': 1, 'edai-sql-v1': 4, 'edai-sql-v2': 6}
