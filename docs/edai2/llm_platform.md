@@ -92,3 +92,38 @@ Cả 13 metric dashboard dùng đều có trong `/metrics` đang chạy. 15/18 t
 
 TTFT chỉ đo được trên request stream (agent luôn stream), còn prefix cache chỉ có tác dụng với prompt dài từ 16 token trở lên.
 Vì vậy `llm_gateway_check.sh` gửi thêm 2 lần gọi stream có chung một system prompt dài.
+
+## 5. LoRA text-to-SQL v1/v2 (T30, R04)
+
+```bash
+bash infra/local/cluster.sh lora   # tắt vLLM, chạy Job train, đẩy adapter lên MinIO, bật lại vLLM (cả khi Job lỗi)
+```
+
+Hai phiên bản học trên cùng dữ liệu nhưng khác dung lượng, để A/B (T33) cho biết phần dung lượng thêm có đáng không:
+- `edai-sql-v1`: rank 8, 1 epoch.
+- `edai-sql-v2`: rank 16, 3 epoch.
+
+Dữ liệu sinh từ [llm/sql_dataset.py](../../llm/sql_dataset.py): 18 mẫu câu hỏi tiếng Việt → SQL trên warehouse gold. Có
+264 mẫu train và 33 mẫu eval; tập eval là các tổ hợp tham số không có trong tập train. Loss chỉ tính trên câu SQL.
+
+| | v1 | v2 |
+|---|---|---|
+| Tham số train | 16,5 triệu (0,41 %) | 33,0 triệu (0,81 %) |
+| Loss đầu → cuối | 1,51 → 0,098 | 1,32 → 0,00045 |
+| Thời gian | 232 s | 696 s |
+| Trên MinIO | `s3://llm/adapters/edai-sql-v1/` (63 MiB) | `s3://llm/adapters/edai-sql-v2/` (126 MiB) |
+
+Bằng chứng: [evidence/llm_lora_train_v1.txt](evidence/llm_lora_train_v1.txt). Mỗi adapter có `train_meta.json` lưu loss
+theo bước và sha256 của file train, nên biết adapter học từ dữ liệu nào.
+
+**Khác bản cloud (L4 24 GB) vì GPU local chỉ 8 GB:**
+- QLoRA: base `Qwen3-4B-Instruct-2507` bf16 nạp ở dạng NF4 4-bit (`--load-in-4bit`).
+- Mỗi bước 1 mẫu, tích lũy gradient 16 bước. Batch hiệu dụng vẫn là 16, nhưng logits của 4 mẫu (vocab 151.936) không
+  vừa VRAM.
+- Job dùng thẳng image vLLM node đã có, cài `peft` và `bitsandbytes` lúc chạy, code lấy từ ConfigMap `llm-code`. Build
+  [llm/Dockerfile](../../llm/Dockerfile) phải kéo image vLLM (khoảng 20 GB) về Docker của máy, mà disk D: không đủ.
+- Adapter học trên base bf16 nhưng phục vụ trên bản FP8 (T28): cùng kiến trúc và cùng tên module nên vLLM nạp được. Sai
+  khác nhỏ do lượng tử hoá được đo ở A/B.
+
+Loss v2 gần 0 sau 3 epoch, có thể là học thuộc các mẫu câu. Tập eval gồm tổ hợp tham số chưa thấy sẽ cho biết mức tổng
+quát hoá.

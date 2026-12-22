@@ -17,8 +17,8 @@ Cập nhật lần cuối: 2026-12-22.
 - Cũng đang tạm về 0 replica từ T64 để có RAM. Số replica cần trả lại: monitoring (operator, Grafana, kube-state-metrics,
   Prometheus, Alertmanager: 1), keda (3 deployment: 1), ate-system (`ate-api-server`, `ate-idp-server`: 2; các deployment còn lại: 1),
   kagent (controller, default, ui: 1; `wp-coordinator`, `wp-specialists`: 2), tracing (`jaeger`: 1).
-- 2026-12-22 22:06: watchdog dừng node k3d vì D: còn 3,9 GB (pagefile.sys 19 GB, docker_data.vhdx 126 GB, bên trong
-  dùng 123 GB). Chưa bật lại: cần chuyển pagefile sang C:, compact vhdx và khởi động lại Windows trước. T30 cần thêm 10–20 GB.
+- 2026-12-22: pagefile đã chuyển sang C:, vhdx compact còn 124,4 GB, D: trống khoảng 24 GB trước T30. PVC cache của vLLM
+  có thêm base bf16 (khoảng 8 GB) cho lần train lại.
 - AWS: chỉ còn bootstrap, budget, network, iam, registry, storage (EKS và VM đã gỡ).
 - Jenkins (`edai-ci`): bật lại bằng `cluster.sh jenkins`, tắt bằng `docker compose -p edai-ci stop`.
 - `llm-server` (vLLM) chạy trên GPU, dùng 6,6/8 GB VRAM. Tắt bằng `kubectl -n llm scale deploy/llm-server --replicas=0` trước khi bật Ollama.
@@ -59,7 +59,7 @@ Cập nhật lần cuối: 2026-12-22.
 | T27 | llm-d router + vLLM (Qwen3-4B FP8) | VERIFIED (local) | T03 | `infra/helm/values/llm-d-router.yaml`, `infra/local/values/llm-*.yaml`, `helm/llm-server`, `install.sh llm-serve`, `cluster.sh llm`, `loadtest/llm_router_check.sh`, [llm_platform.md](edai2/llm_platform.md) | [llm_router_v1.txt](edai2/evidence/llm_router_v1.txt): /v1/models và 3 lần chat qua router trả 200 (0,31–0,75 s), gọi tool được | GPU 8 GB chỉ đủ một model: đang chạy vLLM thì Ollama không có chỗ | T28 (LoRA) cần secret `edai/llm-s3` trong Vault |
 | T28 | Nạp LoRA vào vLLM | NOT_STARTED | T27, T30 | — | — | — | — |
 | T29 | LLM gateway (key, rate limit, PII 451) | VERIFIED (local) | T27, T06 | `infra/k8s/llm/agentgateway.yaml` (backend = router llm-d), `cluster.sh llm` (khoá vào Vault), `loadtest/llm_gateway_check.sh`, [llm_platform.md](edai2/llm_platform.md) mục 2 | [llm_gateway_v1.txt](edai2/evidence/llm_gateway_v1.txt): 200 / 401 / 451 / 429 | Secret `llm-clients` cần `secret/edai/warehouse-reader` (T31, T33) | T34 |
-| T30 | Train LoRA v1/v2 | NOT_STARTED | T11 | `llm/train_lora.py`, `infra/k8s/llm/jobs/train-lora.yaml` (bản nháp) | — | GPU 8 GB: cần QLoRA | — |
+| T30 | Train LoRA v1/v2 | VERIFIED (local) | T11 | `cluster.sh lora` (QLoRA, `infra/local/k8s/train-lora.yaml`) | [llm_lora_train_v1.txt](edai2/evidence/llm_lora_train_v1.txt): loss v1 1,51→0,098, v2 1,32→0,00045; adapter ở `s3://llm/adapters/` | — | T28 |
 | T31 | Benchmark | NOT_STARTED | T28 | `infra/k8s/llm/jobs/bench.yaml` (bản nháp) | — | Chỉ có 1 GPU: chưa có phương án 2 replica | — |
 | T32 | Telemetry LLM | VERIFIED (local) | T29 | `infra/k8s/llm/llm-telemetry-dashboard.json`, `scripts/dashboard_check.py`, [llm_platform.md](edai2/llm_platform.md) mục 4 | [llm_telemetry_v1.txt](edai2/evidence/llm_telemetry_v1.txt): 15/18 truy vấn có dữ liệu; [ảnh](edai2/evidence/llm_dashboard_v1.png) | 3 panel A/B eval cần Job của T33 | T33 |
 | T33 | A/B LLM | NOT_STARTED | T29, T30 | `llm/ab_eval.py` | — | — | — |

@@ -46,6 +46,8 @@ def main():
     parser.add_argument("--lr", type=float, default=2e-4)
     parser.add_argument("--max-len", type=int, default=1024)
     parser.add_argument("--upload", help="s3://bucket/prefix; bỏ trống thì chỉ lưu local")
+    parser.add_argument("--batch-size", type=int, default=4, help="Mẫu mỗi bước GPU; tích lũy gradient giữ batch hiệu dụng 16")
+    parser.add_argument("--load-in-4bit", action="store_true", help="QLoRA: base NF4 4-bit, cho GPU 8 GB")
     args = parser.parse_args()
 
     import torch
@@ -57,7 +59,13 @@ def main():
     rows = [json.loads(line) for line in args.train.read_text(encoding="utf-8").splitlines() if line.strip()]
     data = [tokenize_example(tokenizer, row["messages"], args.max_len) for row in rows]  # list = map-style dataset
 
-    model = AutoModelForCausalLM.from_pretrained(args.base, dtype=torch.bfloat16, device_map="auto")
+    quant = None
+    if args.load_in_4bit:  # adapter vẫn khớp base bf16/FP8 khi phục vụ: LoRA chỉ học phần cộng thêm trên cùng kiến trúc
+        from transformers import BitsAndBytesConfig
+        quant = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
+                                   bnb_4bit_compute_dtype=torch.bfloat16)
+    model = AutoModelForCausalLM.from_pretrained(args.base, dtype=torch.bfloat16, device_map="auto",
+                                                 quantization_config=quant)
     model.gradient_checkpointing_enable()
     model.enable_input_require_grads()
     model = get_peft_model(model, LoraConfig(
@@ -72,13 +80,15 @@ def main():
         data_collator=DataCollatorForSeq2Seq(tokenizer, padding=True, label_pad_token_id=-100),
         args=TrainingArguments(
             output_dir=str(args.out / "_trainer" / args.name), num_train_epochs=args.epochs, learning_rate=args.lr,
-            per_device_train_batch_size=4, gradient_accumulation_steps=4, lr_scheduler_type="cosine",
+            per_device_train_batch_size=args.batch_size, gradient_accumulation_steps=max(1, 16 // args.batch_size),
+            lr_scheduler_type="cosine",
             warmup_steps=5, bf16=True, logging_steps=5, save_strategy="no", report_to=[], seed=42),
     )
     result = trainer.train()
     model.save_pretrained(output)  # adapter_config.json + adapter_model.safetensors: đúng định dạng vLLM nạp
     meta = {"name": args.name, "base_model": args.base, "rank": args.rank, "epochs": args.epochs, "lr": args.lr,
-            "examples": len(rows), "train_loss": result.training_loss,
+            "examples": len(rows), "load_in_4bit": args.load_in_4bit, "train_loss": result.training_loss,
+            "loss_log": [(round(e["epoch"], 2), e["loss"]) for e in trainer.state.log_history if "loss" in e],
             "train_sha256": hashlib.sha256(args.train.read_bytes()).hexdigest()}
     (output / "train_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     if args.upload:

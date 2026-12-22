@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -278,6 +278,34 @@ EOF
     fi
     tools bash infra/helm/install.sh llm
     ;;
+  lora)
+    # T30: QLoRA edai-sql-v1/v2 on the local GPU (k8s/train-lora.yaml), adapters to MinIO s3://llm/adapters/<name>/.
+    # MinIO user llm may only touch bucket llm; its key is generated once into Vault secret/edai/llm-s3, never printed.
+    # vLLM is scaled to 0 while training (one GPU) and back to 1 afterwards, also when the Job fails.
+    link_data
+    if vault_root 'vault kv get secret/edai/llm-s3 >/dev/null 2>&1' </dev/null; then
+      s3_pw=$(vault_root 'vault kv get -field=AWS_SECRET_ACCESS_KEY secret/edai/llm-s3' </dev/null | tr -d '\r')
+    else
+      s3_pw=$(openssl rand -hex 24)
+      printf '{"AWS_ACCESS_KEY_ID":"llm","AWS_SECRET_ACCESS_KEY":"%s"}' "$s3_pw" |
+        vault_root 'vault kv put secret/edai/llm-s3 - >/dev/null'
+    fi
+    printf '%s\n' "$s3_pw" | minio_user llm llm llm-rw '"s3:*"'
+    k() { kubectl --context k3d-edai -n llm "$@"; }
+    k annotate externalsecret llm-s3 force-sync="$(date +%s)" --overwrite >/dev/null
+    k wait --for=condition=Ready externalsecret/llm-s3 --timeout=2m
+    k create configmap llm-code --from-file=../../llm --dry-run=client -o yaml | k apply -f - >/dev/null
+    k delete job llm-train-lora --ignore-not-found --wait
+    trap 'k scale deploy/llm-server --replicas=1' EXIT
+    k scale deploy/llm-server --replicas=0
+    k wait --for=delete pod -l app=llm-server --timeout=3m || true
+    k apply -f k8s/train-lora.yaml
+    until result=$(k get job llm-train-lora -o jsonpath='{.status.succeeded}{.status.failed}') && [[ -n $result ]]; do
+      sleep 30
+    done
+    k logs job/llm-train-lora -c train | grep -vE 'it/s\]|s/it\]' | tail -40
+    [[ $(k get job llm-train-lora -o jsonpath='{.status.succeeded}') == 1 ]]
+    ;;
   kagent)
     # kagent 1.x + Agent Substrate as Helm releases, bundled Postgres, WorkerPool kagent-default on gVisor.
     # shortcut: default ModelConfig uses the host's Ollama (it ignores the key) until the LLM gateway exists.
@@ -407,7 +435,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down" >&2
     exit 2
     ;;
 esac

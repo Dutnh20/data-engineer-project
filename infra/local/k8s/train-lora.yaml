@@ -1,0 +1,82 @@
+# T30 bản local của infra/k8s/llm/jobs/train-lora.yaml: RTX 4060 8 GB thay cho L4 24 GB. Chạy qua `cluster.sh lora`.
+# Khác bản cloud:
+# - QLoRA (base NF4 4-bit, mỗi bước 1 mẫu, tích lũy 16): base bf16 không vừa 8 GB VRAM.
+# - Dùng thẳng image vLLM node đã có, code llm/ từ ConfigMap llm-code. Build llm/Dockerfile cần kéo image vLLM
+#   (~20 GB) về Docker của máy, disk D: không đủ.
+# - Base bf16 Qwen3-4B-Instruct-2507 tải vào PVC cache của vLLM (vLLM đã tắt). Adapter học trên base này vẫn nạp được
+#   vào bản FP8 đang phục vụ vì cùng kiến trúc và tên module.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: llm-train-lora
+  namespace: llm
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: llm-train-lora}
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      initContainers:
+        - name: bucket
+          image: pgsty/silo:RELEASE.2026-10-18T00-00-00Z
+          command: ["bash", "-ec"]
+          args:
+            - |
+              export MC_CONFIG_DIR=/tmp/mc
+              export MC_HOST_store="${S3_ENDPOINT%%://*}://${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}@${S3_ENDPOINT#*://}"
+              mc ls store/llm >/dev/null
+          env:
+            - name: S3_ENDPOINT
+              value: http://minio.data.svc.cluster.local:9000
+          envFrom:
+            - secretRef:
+                name: llm-s3
+      containers:
+        - name: train
+          image: vllm/vllm-openai:v0.34.0
+          imagePullPolicy: IfNotPresent
+          command: ["bash", "-ec"]
+          # shortcut: cài peft/bitsandbytes lúc chạy (vài trăm MB, mất khi pod xoá) thay vì build image; đủ chỗ disk thì
+          # dùng image từ llm/Dockerfile như bản cloud.
+          args:
+            - |
+              uv pip install --system --no-cache -q "peft>=0.17,<1" "bitsandbytes>=0.46,<1" "boto3>=1.35,<2"
+              nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader
+              python3 -m llm.sql_dataset --out /work/data
+              for spec in "edai-sql-v1 8 1" "edai-sql-v2 16 3"; do
+                set -- $spec
+                python3 -m llm.train_lora --train /work/data/train.jsonl --name "$1" --rank "$2" --epochs "$3" \
+                  --base Qwen/Qwen3-4B-Instruct-2507 --load-in-4bit --batch-size 1 --upload "s3://llm/adapters/$1"
+              done
+          env:
+            - name: PYTHONPATH
+              value: /app
+            - name: S3_ENDPOINT_URL
+              value: http://minio.data.svc.cluster.local:9000
+            - name: PYTORCH_CUDA_ALLOC_CONF
+              value: expandable_segments:True
+          envFrom:
+            - secretRef:
+                name: llm-s3
+          resources:
+            requests: {cpu: "2", memory: 4Gi, nvidia.com/gpu: 1}
+            limits: {memory: 10Gi, nvidia.com/gpu: 1}
+          volumeMounts:
+            - name: code
+              mountPath: /app/llm
+            - name: cache
+              mountPath: /root/.cache/huggingface
+            - name: work
+              mountPath: /work
+      volumes:
+        - name: code
+          configMap:
+            name: llm-code
+        - name: cache
+          persistentVolumeClaim:
+            claimName: llm-server-model-cache
+        - name: work
+          emptyDir: {}
