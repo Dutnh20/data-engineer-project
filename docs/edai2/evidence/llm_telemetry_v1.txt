@@ -1,0 +1,29 @@
+T32 (R50) - dashboard edai-llm (infra/k8s/llm/llm-telemetry-dashboard.json) với Prometheus thật. Ngày 2026-12-22.
+Tên metric so với /metrics đang chạy: 13/13 metric của gateway và vLLM có thật. Prometheus thu thập 2 proxy LLM + 2 proxy MCP và vLLM (PodMonitor), đều up.
+Traffic: 2 lượt bash loadtest/llm_gateway_check.sh (có 2 lần gọi stream với system prompt chung), trước đó là câu hỏi mẫu của 3 agent (T34).
+Lệnh: python scripts/dashboard_check.py http://127.0.0.1:9090 infra/k8s/llm/llm-telemetry-dashboard.json
+
+== EDAI LLM telemetry (infra/k8s/llm/llm-telemetry-dashboard.json)
+OK      4 series, first      7.988 | Request/s theo HTTP status (451 = bị chặn PII, 429 = vượt rate limit)
+OK      2 series, first      74.55 | Token/s theo loại và model trả lời
+OK      4 series, first      9.333 | Token trung bình mỗi request (input/output/total) theo client
+OK      2 series, first      10.36 | Token trung bình mỗi request (input/output/total) theo client
+OK      1 series, first      7.988 | A/B: request/s theo phiên bản đã trả lời
+OK      1 series, first    0.05969 | TTFT p95 qua gateway (giây)
+OK      2 series, first      0.306 | Thời gian cả request p95 qua gateway (giây)
+OK      1 series, first   0.001326 | Tỷ lệ prompt bị chặn PII (451) và lượt kiểm tra guardrail/s
+OK      1 series, first      8.002 | Tỷ lệ prompt bị chặn PII (451) và lượt kiểm tra guardrail/s
+OK      1 series, first          0 | KV cache đã dùng
+OK      1 series, first          0 | Request đang chạy / đang chờ
+OK      1 series, first          0 | Request đang chạy / đang chờ
+OK      1 series, first    0.01808 | Prefix cache hit rate
+OK      1 series, first      74.55 | Token/s sinh ra tại vLLM
+OK      1 series, first      8.205 | Token/s sinh ra tại vLLM
+EMPTY   0 series, first          - | Độ đúng khi chạy SQL thật
+EMPTY   0 series, first          - | Tỷ lệ lỗi SQL
+EMPTY   0 series, first          - | Độ trễ p95 (giây)
+exit 1 (3 panel A/B rỗng cho tới T33)
+
+Lần kiểm đầu: TTFT p95 = NaN và prefix cache hit = 0. Nguyên nhân: bài kiểm chỉ gửi request không stream (TTFT chỉ đo trên stream) và
+prompt 'hi' ngắn hơn một block 16 token (không cache được). Đã thêm 2 lần gọi stream có system prompt chung vào llm_gateway_probe.sh.
+Ảnh: llm_dashboard_v1.png (15 phút gần nhất).

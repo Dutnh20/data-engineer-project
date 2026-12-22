@@ -58,7 +58,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T29 | LLM gateway (key, rate limit, PII 451) | VERIFIED (local) | T27, T06 | `infra/k8s/llm/agentgateway.yaml` (backend = router llm-d), `cluster.sh llm` (khoá vào Vault), `loadtest/llm_gateway_check.sh`, [llm_platform.md](edai2/llm_platform.md) mục 2 | [llm_gateway_v1.txt](edai2/evidence/llm_gateway_v1.txt): 200 / 401 / 451 / 429 | Secret `llm-clients` cần `secret/edai/warehouse-reader` (T31, T33) | T34 |
 | T30 | Train LoRA v1/v2 | NOT_STARTED | T11 | `llm/train_lora.py`, `infra/k8s/llm/jobs/train-lora.yaml` (bản nháp) | — | GPU 8 GB: cần QLoRA | — |
 | T31 | Benchmark | NOT_STARTED | T28 | `infra/k8s/llm/jobs/bench.yaml` (bản nháp) | — | Chỉ có 1 GPU: chưa có phương án 2 replica | — |
-| T32 | Telemetry LLM | NOT_STARTED | T29 | `infra/k8s/llm/llm-telemetry-dashboard.json` | — | — | — |
+| T32 | Telemetry LLM | VERIFIED (local) | T29 | `infra/k8s/llm/llm-telemetry-dashboard.json`, `scripts/dashboard_check.py`, [llm_platform.md](edai2/llm_platform.md) mục 4 | [llm_telemetry_v1.txt](edai2/evidence/llm_telemetry_v1.txt): 15/18 truy vấn có dữ liệu; [ảnh](edai2/evidence/llm_dashboard_v1.png) | 3 panel A/B eval cần Job của T33 | T33 |
 | T33 | A/B LLM | NOT_STARTED | T29, T30 | `llm/ab_eval.py` | — | — | — |
 | T34 | ModelConfig toàn cục | VERIFIED (local) | T29, T44 | `infra/k8s/llm/kagent-modelconfig.yaml`, `modelConfig: edai-default` trong `infra/k8s/agents/{data-agent,ml-rag-agent,coordinator}.yaml`, nhãn namespace `kagent`, [llm_platform.md](edai2/llm_platform.md) mục 3 | [llm_modelconfig_v1.txt](edai2/evidence/llm_modelconfig_v1.txt): câu hỏi mẫu 5/5, 4/4, 3/3 qua vLLM; metric `client="kagent"` | — | — |
 | T35 | Khung service | VERIFIED | — | `services/common/` | [mcp_services.md](edai2/mcp_services.md) | — | — |

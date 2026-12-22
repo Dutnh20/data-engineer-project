@@ -77,3 +77,18 @@ Ba agent (`data-agent`, `ml-rag-agent`, `coordinator`) dùng ModelConfig `edai-d
 
 `temperature` đặt 0, giống cấu hình đã kiểm với Ollama. Nhánh B của thử nghiệm A/B (`data-agent-b`, ModelConfig `edai-variant-b`)
 vẫn dùng Ollama.
+
+## 4. Telemetry LLM (T32, R50)
+
+Dashboard Grafana `edai-llm` ([llm-telemetry-dashboard.json](../../infra/k8s/llm/llm-telemetry-dashboard.json)) gồm hai nhóm:
+
+- **Gateway:** request/s theo mã trả về (451, 429), token/s, token trung bình mỗi request theo client, TTFT p95, thời gian
+  request p95, tỷ lệ bị chặn PII.
+- **vLLM:** KV cache đã dùng, request đang chạy và đang chờ, tỷ lệ trúng prefix cache, token/s.
+
+Cả 13 metric dashboard dùng đều có trong `/metrics` đang chạy. 15/18 truy vấn trả dữ liệu
+([llm_telemetry_v1.txt](evidence/llm_telemetry_v1.txt), [ảnh](evidence/llm_dashboard_v1.png)). Ba truy vấn còn lại
+(`edai_llm_ab_*`) do Job A/B đẩy lên PushGateway, nên có số sau T33.
+
+TTFT chỉ đo được trên request stream (agent luôn stream), còn prefix cache chỉ có tác dụng với prompt dài từ 16 token trở lên.
+Vì vậy `llm_gateway_check.sh` gửi thêm 2 lần gọi stream có chung một system prompt dài.
