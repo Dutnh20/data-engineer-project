@@ -82,7 +82,8 @@ pipeline {
                                 python jenkins/langfuse_prompt.py get ${AGENT} .ci/prompt.txt > .ci/prompt.json && cat .ci/prompt.json"""
                     }
                     rendered = sh(returnStdout: true, script: '''sed -E 's/.*"version": ([0-9]+), "sha256": "([0-9a-f]+)".*/edai.dev\\/langfuse-version=\\1 edai.dev\\/prompt-sha256=\\2/' .ci/prompt.json''').trim()
-                    ci.tools "kubectl -n kagent get configmap prompt-${AGENT} -o jsonpath='{.data.prompt}' > .ci/prompt-previous.txt"
+                    // ci.tools chạy root với umask 077: chmod để bước cmp (user jenkins) đọc được.
+                    ci.tools "kubectl -n kagent get configmap prompt-${AGENT} -o jsonpath='{.data.prompt}' > .ci/prompt-previous.txt && chmod 644 .ci/prompt-previous.txt"
                 }
             }
         }
@@ -91,7 +92,9 @@ pipeline {
                 script {
                     // ConfigMap prompt trong file là bản ban đầu (nhãn edai.dev/prompt): bỏ qua, prompt đi từ Langfuse.
                     ci.tools "kubectl apply -f infra/k8s/agents/${AGENT}.yaml -l '!edai.dev/prompt'"
-                    if (sh(returnStatus: true, script: 'cmp -s .ci/prompt.txt .ci/prompt-previous.txt') == 0) {
+                    def cmp = sh(returnStatus: true, script: 'cmp -s .ci/prompt.txt .ci/prompt-previous.txt')
+                    if (cmp > 1) { error 'cmp không đọc được file prompt' } // 0 = giống, 1 = khác, 2 = lỗi
+                    if (cmp == 0) {
                         echo 'Prompt production không đổi so với bản đang chạy'
                         ci.tools "kubectl -n kagent annotate configmap prompt-${AGENT} --overwrite edai.dev/langfuse-prompt=${AGENT} ${rendered}"
                     } else {
