@@ -1,0 +1,29 @@
+T27 (R03) - llm-d router (EPP + Envoy, chart llm-d-router-standalone v1.1.0) -> vLLM v0.34.0, Qwen3-4B-Instruct-2507-FP8
+Máy: RTX 4060 Laptop 8 GB, driver 621.47 (CUDA 13.5), k3d local. Ngày 2026-12-22. Lệnh: infra/local/cluster.sh llm; bash loadtest/llm_router_check.sh
+
+== Bộ nhớ GPU lúc vLLM khởi động (log của pod)
+INFO 12-22 13:36:05 [model_runner.py:441] Model loading took 4.32 GiB memory and 15.247627 seconds
+INFO 12-22 13:36:31 [gpu_worker.py:708] Initial free memory 6.88 GiB, reserved 1.0 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not resp
+INFO 12-22 13:36:31 [kv_cache_utils.py:1168] GPU KV cache size: 14,528 tokens, Maximum concurrency for 8,192 tokens per request: 1.77x
+
+== loadtest/llm_router_check.sh
+/v1/models:
+{"object":"list","data":[{"id":"edai-base","object":"model","created":1797946693,"owned_by":"vllm","root":"Qwen/Qwen3-4B-Instruct-2507-FP8","parent":null,"max_model_len":8192,"permission":[{"id":"mode
+  HTTP 200
+/v1/chat/completions #1:
+  HTTP 200, 0.747293 s
+{"id":"chatcmpl-060b5b01-5b1e-4db4-b1c0-fc739ceea6c2","object":"chat.completion","created":1797946693,"model":"edai-base","choices":[{"index":0,"message":{"role":"assistant","content":"Thủ đô củ
+/v1/chat/completions #2:
+  HTTP 200, 0.379029 s
+{"id":"chatcmpl-2fbcd54b-c32c-4027-914b-ad2533211848","object":"chat.completion","created":1797946694,"model":"edai-base","choices":[{"index":0,"message":{"role":"assistant","content":"Thủ đô củ
+/v1/chat/completions #3:
+  HTTP 200, 0.313660 s
+{"id":"chatcmpl-1cd2a8a3-e51b-4e65-9ab4-5b2466279c0f","object":"chat.completion","created":1797946694,"model":"edai-base","choices":[{"index":0,"message":{"role":"assistant","content":"Thủ đô củ
+pod "llm-check-30208" deleted from llm namespace
+
+== Gọi tool (system prompt: luôn gọi tool trước) -> finish_reason tool_calls
+"tool_calls":[{"type":"function","function":{"name":"feature_get_user_features","arguments":"{\"customer_id\": 7}"}}], "finish_reason":"tool_calls"
+
+== nvidia-smi
+name, driver_version, memory.used [MiB], memory.total [MiB]
+NVIDIA GeForce RTX 4060 Laptop GPU, 621.47, 6591 MiB, 8188 MiB

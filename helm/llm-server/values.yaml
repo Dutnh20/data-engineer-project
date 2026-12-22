@@ -1,7 +1,11 @@
-image: vllm/vllm-openai:v0.35.0
+image: vllm/vllm-openai:v0.34.0 # bản llm-d v1.1.0 đã test (T03, D1)
 replicas: 1 # 0 khi không dùng: autoscaler xóa luôn node GPU
 
-model: Qwen/Qwen3-4B-Instruct-2507 # Apache-2.0, không cần HF token; bf16 ~8 GB, còn ~12 GB VRAM của L4 cho KV cache
+# Apache-2.0, không cần HF token. FP8 (~5 GB) thay bf16 (~8 GB) để vừa RTX 4060 8 GB local (T27; LLM chạy trên GPU local).
+model: Qwen/Qwen3-4B-Instruct-2507-FP8
+nodeSelector:
+  cloud.google.com/gke-accelerator: nvidia-l4
+runtimeClassName: "" # node GPU trên cloud có NVIDIA runtime làm mặc định
 servedModelName: edai-base
 maxModelLen: 8192
 gpuMemoryUtilization: 0.90

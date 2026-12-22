@@ -3,7 +3,7 @@
 # Chạy lại được nhiều lần (helm upgrade --install, kubectl apply).
 # Cần: kubectl trỏ vào cluster, helm >= 3.8 (OCI), envsubst; Vault đã có secret ở các file có comment "vault kv put".
 #
-#   install.sh [base|observability|ml|mcp|llm|agents|registry|routes|all]   (mặc định all)
+#   install.sh [base|observability|ml|mcp|llm-serve|llm|agents|registry|routes|all]   (mặc định all)
 #     base   : bước 1-4, namespace/CRD, ESO + Vault store, cert-manager, monitoring, NGINX (T07)
 #     observability : log (T09: ECK, Fluent Bit) và trace (T10: OTel Collector, Jaeger), cần secret/edai/elastic trong Vault
 #     ml     : MLflow (T22), Kubeflow Pipelines (T23); MLflow cần Postgres/MinIO ở Service data/postgres, data/minio
@@ -11,7 +11,8 @@
 #              KServe (T26) chế độ Standard
 #     mcp    : MCP gateway (T43): agentgateway + infra/k8s/mcp/gateway.yaml, cần secret/edai/mcp-agent-keys trong Vault;
 #              3 MCP server là release Helm do CI / infra/local/cluster.sh mcp deploy (tag image = bản build)
-#     llm    : bước 5, agentgateway, model server, kagent ModelConfig
+#     llm-serve : LLM serving (T27): CRD GAIE, router llm-d (EPP + Envoy), vLLM (helm/llm-server)
+#     llm    : bước 5, llm-serve + agentgateway, kagent ModelConfig
 #     agents : KEDA + WorkerPool của agent (T48); cần kagent + Substrate đã cài (`kagent install`), nên không nằm trong all
 #     registry : agentregistry (T50), cần database và secret/edai/agentregistry-db trong Vault
 #     routes : bước 6, VirtualServer ra ngoài (T08, T42), cần secret/edai/ingress và secret/edai/web-api-keys trong Vault
@@ -23,7 +24,7 @@
 set -euo pipefail
 stage=${1:-all}
 target=${EDAI_TARGET:-cloud}
-case "$stage" in base|observability|ml|mcp|llm|agents|registry|routes|all) ;; *) echo "usage: $0 [base|observability|ml|mcp|llm|agents|registry|routes|all]" >&2; exit 2 ;; esac
+case "$stage" in base|observability|ml|mcp|llm-serve|llm|agents|registry|routes|all) ;; *) echo "usage: $0 [base|observability|ml|mcp|llm-serve|llm|agents|registry|routes|all]" >&2; exit 2 ;; esac
 if [[ $target == local ]]; then
   : "${VAULT_SERVER:=http://vault.vault.svc:8200}" "${CLUSTER_ISSUER:=edai-local-ca}" "${INGRESS_IP:=}"
   if [[ $stage == routes || $stage == all ]]; then : "${EDAI_DOMAIN:?}"; fi
@@ -38,7 +39,7 @@ up() { # release, chart, version, namespace, rest
   local release=$1 chart=$2 version=$3 namespace=$4 extra=()
   shift 4
   if [[ $target == local && -f infra/local/values/$release.yaml ]]; then extra=(-f "infra/local/values/$release.yaml"); fi
-  helm upgrade --install "$release" "$chart" --version "$version" -n "$namespace" --atomic --wait --timeout 15m \
+  helm upgrade --install "$release" "$chart" ${version:+--version "$version"} -n "$namespace" --atomic --wait --timeout 15m \
     "$@" "${extra[@]}"
 }
 # Chỉ thay các biến liệt kê; $ khác trong manifest (biến NGINX, script bash trong Job) giữ nguyên.
@@ -141,15 +142,20 @@ if [[ $stage == mcp || $stage == all ]]; then
   dashboard edai-web-api-dashboard infra/k8s/monitoring/edai-web-api-dashboard.json # R46 (T58)
 fi
 
+if [[ $stage == llm-serve || $stage == llm || $stage == all ]]; then
+  # 5a. LLM serving: router llm-d (EPP chọn pod theo prefix cache + tải) -> các pod vLLM của helm/llm-server.
+  kubectl apply -f infra/k8s/base/namespaces.yaml
+  kubectl apply -f https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v1.6.2/v1-manifests.yaml
+  up llm-d-router oci://ghcr.io/llm-d/charts/llm-d-router-standalone v1.1.0 llm -f $values/llm-d-router.yaml
+  # vLLM tải image + model lần đầu khá lâu (startupProbe cho tới 20 phút), node GPU còn phải scale từ 0 lên.
+  up llm-server helm/llm-server "" llm --timeout 30m
+fi
+
 if [[ $stage == llm || $stage == all ]]; then
-  # 5. LLM platform: gateway -> model server -> cấu hình model toàn cục cho agent.
+  # 5b. LLM platform: gateway -> router llm-d -> cấu hình model toàn cục cho agent.
   agentgateway
   kubectl apply -f infra/k8s/llm/agentgateway.yaml
-  # vLLM tải model lần đầu khá lâu (startupProbe cho tới 20 phút), node GPU còn phải scale từ 0 lên.
-  helm upgrade --install llm-server helm/llm-server -n llm --atomic --wait --timeout 30m
-  kubectl -n monitoring create configmap llm-telemetry-dashboard \
-    --from-file=infra/k8s/llm/llm-telemetry-dashboard.json --dry-run=client -o yaml |
-    kubectl label --local -f - grafana_dashboard=1 -o yaml | kubectl apply -f -
+  dashboard llm-telemetry-dashboard infra/k8s/llm/llm-telemetry-dashboard.json
   kubectl apply -f infra/k8s/llm/jobs/secrets.yaml
   up kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds 1.0.1 kagent
   kubectl apply -f infra/k8s/llm/kagent-modelconfig.yaml

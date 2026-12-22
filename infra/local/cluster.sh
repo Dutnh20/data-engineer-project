@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -263,6 +263,12 @@ EOF
     kubectl --context k3d-edai -n cert-manager get secret edai-local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d \
       > "$(dirname "$VAULT_INIT")/edai-local-ca.crt"
     ;;
+  llm)
+    # T27: LLM serving on the local GPU, llm-d router (EPP + Envoy) -> vLLM (Qwen3-4B FP8). RAM is tight: scale KFP
+    # and MCP to 0 first (see docs/edai2/llm_platform.md).
+    docker build -q -t edai/local-tools:dev tools >/dev/null
+    tools bash infra/helm/install.sh llm-serve
+    ;;
   kagent)
     # kagent 1.x + Agent Substrate as Helm releases, bundled Postgres, WorkerPool kagent-default on gVisor.
     # shortcut: default ModelConfig uses the host's Ollama (it ignores the key) until the LLM gateway exists.
@@ -392,7 +398,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|down" >&2
     exit 2
     ;;
 esac

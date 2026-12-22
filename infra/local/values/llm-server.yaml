@@ -1,0 +1,20 @@
+# k3d local trên RTX 4060 Laptop 8 GB (T27): không có node pool GPU riêng, Windows giữ một phần VRAM.
+nodeSelector: null # bỏ nodeSelector GKE của values chung (map rỗng không xoá được key)
+runtimeClassName: nvidia # NVIDIA runtime (CDI) của node k3d; thiếu nó vLLM báo "Failed to infer device type"
+gpuMemoryUtilization: 0.80 # Windows giữ ~1 GiB VRAM cho màn hình; 0,85 sát mức trống lúc khởi động (6,88 GiB)
+# Model 4,43 GiB + CUDA graph 0,74 GiB: với 8192 token/lượt và 128 chuỗi, phần cho KV cache không còn block nào (vLLM dừng).
+# 2048 token/lượt và 16 chuỗi: CUDA graph còn 0,10 GiB. vLLM vẫn giữ thêm ~0,5 GiB sau warmup nên theo tỷ lệ 0,80 KV cache chỉ
+# còn 0,21 GiB (< 0,56 GiB cho một chuỗi 8192). Đặt thẳng 1 GiB KV cache (vLLM gợi ý 1,05): tổng ~6,7 GiB trên 6,88 GiB trống.
+extraArgs:
+  - --enable-prefix-caching
+  - --kv-cache-dtype=fp8
+  - --max-num-batched-tokens=2048
+  - --max-num-seqs=16
+  - --kv-cache-memory=1073741824
+lora:
+  adapters: [] # adapter LoRA có ở T30
+cache:
+  size: 20Gi
+resources:
+  requests: {cpu: "1", memory: 3Gi, nvidia.com/gpu: 1}
+  limits: {memory: 8Gi, nvidia.com/gpu: 1}

@@ -1,0 +1,38 @@
+# Nền tảng LLM (EDAI-2, R03–R07)
+
+Thiết kế gốc (cloud, L4): [docs/edai2_llm_platform.md](../edai2_llm_platform.md). File này ghi những gì đã chạy thật.
+
+## 1. llm-d router + vLLM trên GPU local (T27, R03)
+
+```mermaid
+flowchart LR
+  client[Client trong cluster] -->|"1. /v1/chat/completions"| envoy[Envoy<br/>llm-d-router-epp]
+  envoy -->|"2. hỏi pod nào"| epp[EPP<br/>prefix cache + tải]
+  envoy -->|"3. chuyển request"| vllm[vLLM v0.34.0<br/>Qwen3-4B FP8]
+```
+
+```bash
+bash infra/local/cluster.sh llm           # router (chart llm-d-router-standalone v1.1.0) + helm/llm-server
+bash loadtest/llm_router_check.sh         # /v1/models và 3 lần chat qua router
+```
+
+Kết quả ([llm_router_v1.txt](evidence/llm_router_v1.txt)):
+- `/v1/models` trả 200; 3 lần chat trả 200 trong 0,31–0,75 s, trả lời đúng.
+- Model gọi được tool (`finish_reason: tool_calls`) khi system prompt yêu cầu gọi tool trước, như prompt của các agent.
+- VRAM dùng 6,6/8 GB.
+
+**Cấu hình cho GPU 8 GB** ([infra/local/values/llm-server.yaml](../../infra/local/values/llm-server.yaml)). Windows giữ khoảng
+1 GiB VRAM cho màn hình, nên lúc khởi động chỉ còn 6,88 GiB trống. Model FP8 chiếm 4,32 GiB.
+
+| Lần thử | Kết quả |
+|---|---|
+| Cấu hình chung: 8192 token/lượt, 128 chuỗi | vLLM dừng: không còn block nào cho KV cache (CUDA graph 0,74 GiB) |
+| 2048 token/lượt, 16 chuỗi | CUDA graph còn 0,10 GiB nhưng KV cache 0,21 GiB, chưa đủ 0,56 GiB cho một chuỗi 8192 |
+| Thêm `--kv-cache-memory=1073741824` | Chạy: KV cache 14 528 token, 1,77 chuỗi 8192 cùng lúc |
+
+**Giới hạn khi chạy local:**
+- GPU chỉ đủ cho một model. Khi `llm-server` chạy thì Ollama (model của agent cho tới T34) không còn chỗ trên GPU.
+- Tắt `llm-server` khi không dùng: `kubectl -n llm scale deploy/llm-server --replicas=0`.
+- Lần đầu tải model (4,8 GB) mất 14 phút. Model nằm trong PVC `llm-server-model-cache` (giữ lại khi gỡ release), nên các lần sau
+  chỉ mất khoảng 1 phút.
+- Driver NVIDIA phải từ 580 trở lên: image vLLM build cho CUDA 13. Driver 560 báo "NVIDIA driver too old".
