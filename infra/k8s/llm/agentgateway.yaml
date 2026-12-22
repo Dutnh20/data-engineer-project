@@ -2,6 +2,7 @@
 #   edai-chat  -> base model (agent dùng, qua ModelConfig toàn cục của kagent)
 #   edai-sql   -> virtual model chia traffic A/B giữa hai LoRA adapter edai-sql-v1 / edai-sql-v2
 # Tên model client gửi lên được đổi thành tên vLLM phục vụ (served-model-name / tên LoRA) bằng transformation.
+# Backend là router llm-d (T29): EPP chọn pod vLLM theo prefix cache và tải, gateway không gọi thẳng pod.
 
 # Proxy chạy trên pool serving, Service ClusterIP (ra ngoài chỉ qua NGINX, host llm.<domain>).
 apiVersion: agentgateway.dev/v1alpha1
@@ -64,7 +65,7 @@ spec:
       name: agentgateway-proxy
       sectionName: http
   provider: OpenAI
-  baseURL: http://llm-server.llm.svc.cluster.local:8000/v1
+  baseURL: http://llm-d-router-epp.llm.svc.cluster.local/v1
   policies:
     transformations:
       - field: model
@@ -95,7 +96,7 @@ spec:
       sectionName: http
   visibility: Internal
   provider: OpenAI
-  baseURL: http://llm-server.llm.svc.cluster.local:8000/v1
+  baseURL: http://llm-d-router-epp.llm.svc.cluster.local/v1
   policies:
     transformations:
       - field: model
@@ -126,7 +127,7 @@ spec:
       sectionName: http
   visibility: Internal
   provider: OpenAI
-  baseURL: http://llm-server.llm.svc.cluster.local:8000/v1
+  baseURL: http://llm-d-router-epp.llm.svc.cluster.local/v1
   policies:
     transformations:
       - field: model

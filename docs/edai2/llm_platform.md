@@ -36,3 +36,23 @@ Kết quả ([llm_router_v1.txt](evidence/llm_router_v1.txt)):
 - Lần đầu tải model (4,8 GB) mất 14 phút. Model nằm trong PVC `llm-server-model-cache` (giữ lại khi gỡ release), nên các lần sau
   chỉ mất khoảng 1 phút.
 - Driver NVIDIA phải từ 580 trở lên: image vLLM build cho CUDA 13. Driver 560 báo "NVIDIA driver too old".
+
+## 2. LLM gateway (T29, R05)
+
+Mọi client gọi LLM qua `http://agentgateway-proxy.agentgateway-system.svc.cluster.local/v1`, model `edai-chat`. Gateway
+([infra/k8s/llm/agentgateway.yaml](../../infra/k8s/llm/agentgateway.yaml)) chuyển tiếp tới router llm-d, không gọi thẳng pod vLLM.
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Có khoá API | 200 |
+| Không có khoá, khoá sai | 401 |
+| Prompt có email hoặc số điện thoại Việt Nam | 451, chặn ở gateway trước khi tới model |
+| 1500 request trong 1 phút | 1197 qua, 303 bị 429 |
+
+Bằng chứng: [llm_gateway_v1.txt](evidence/llm_gateway_v1.txt). Chạy lại: `bash loadtest/llm_gateway_check.sh`.
+
+- Mỗi client (`kagent`, `abeval`, `bench`) có một khoá riêng, do `cluster.sh llm` sinh một lần vào Vault `secret/edai/llm-api-keys`.
+- Giới hạn tính theo client và theo từng replica proxy: 600 request và 300 000 token mỗi phút. Có 2 replica nên trong một phút
+  qua được khoảng 1200 request.
+- `edai-sql-v1`, `edai-sql-v2` trỏ tới LoRA adapter chưa có (T30).
+- Secret `llm-clients` cho Job benchmark và A/B chưa đồng bộ được, vì Vault thiếu `secret/edai/warehouse-reader` (cần ở T31, T33).

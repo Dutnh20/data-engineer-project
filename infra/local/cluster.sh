@@ -268,6 +268,15 @@ EOF
     # and MCP to 0 first (see docs/edai2/llm_platform.md).
     docker build -q -t edai/local-tools:dev tools >/dev/null
     tools bash infra/helm/install.sh llm-serve
+    # T29: one LLM gateway API key per client, generated once into Vault (never printed), then gateway + global ModelConfig.
+    if ! vault_root 'vault kv get secret/edai/llm-api-keys >/dev/null 2>&1' </dev/null; then
+      keys=
+      for client in kagent abeval bench; do
+        keys+="\"$client\":{\"key\":\"$(openssl rand -hex 24)\",\"metadata\":{\"client\":\"$client\"}},"
+      done
+      printf '{%s}' "${keys%,}" | vault_root 'vault kv put secret/edai/llm-api-keys - >/dev/null'
+    fi
+    tools bash infra/helm/install.sh llm
     ;;
   kagent)
     # kagent 1.x + Agent Substrate as Helm releases, bundled Postgres, WorkerPool kagent-default on gVisor.

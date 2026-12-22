@@ -55,7 +55,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T26 | KServe | VERIFIED | T25 | `cluster.sh serve` | [kserve_serving_v1.txt](edai2/evidence/kserve_serving_v1.txt) | — | — |
 | T27 | llm-d router + vLLM (Qwen3-4B FP8) | VERIFIED (local) | T03 | `infra/helm/values/llm-d-router.yaml`, `infra/local/values/llm-*.yaml`, `helm/llm-server`, `install.sh llm-serve`, `cluster.sh llm`, `loadtest/llm_router_check.sh`, [llm_platform.md](edai2/llm_platform.md) | [llm_router_v1.txt](edai2/evidence/llm_router_v1.txt): /v1/models và 3 lần chat qua router trả 200 (0,31–0,75 s), gọi tool được | GPU 8 GB chỉ đủ một model: đang chạy vLLM thì Ollama không có chỗ | T28 (LoRA) cần secret `edai/llm-s3` trong Vault |
 | T28 | Nạp LoRA vào vLLM | NOT_STARTED | T27, T30 | — | — | — | — |
-| T29 | LLM gateway (key, rate limit, PII 451) | NOT_STARTED | T27 | `infra/k8s/llm/agentgateway.yaml` (bản nháp) | — | — | — |
+| T29 | LLM gateway (key, rate limit, PII 451) | VERIFIED (local) | T27, T06 | `infra/k8s/llm/agentgateway.yaml` (backend = router llm-d), `cluster.sh llm` (khoá vào Vault), `loadtest/llm_gateway_check.sh`, [llm_platform.md](edai2/llm_platform.md) mục 2 | [llm_gateway_v1.txt](edai2/evidence/llm_gateway_v1.txt): 200 / 401 / 451 / 429 | Secret `llm-clients` cần `secret/edai/warehouse-reader` (T31, T33) | T34 |
 | T30 | Train LoRA v1/v2 | NOT_STARTED | T11 | `llm/train_lora.py`, `infra/k8s/llm/jobs/train-lora.yaml` (bản nháp) | — | GPU 8 GB: cần QLoRA | — |
 | T31 | Benchmark | NOT_STARTED | T28 | `infra/k8s/llm/jobs/bench.yaml` (bản nháp) | — | Chỉ có 1 GPU: chưa có phương án 2 replica | — |
 | T32 | Telemetry LLM | NOT_STARTED | T29 | `infra/k8s/llm/llm-telemetry-dashboard.json` | — | — | — |
