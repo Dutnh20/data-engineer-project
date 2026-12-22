@@ -42,14 +42,40 @@ flowchart LR
 | Job | Rubric | Trạng thái |
 |---|---|---|
 | `base-check` | Nền cho R33–R36 | Chạy xanh: [jenkins_base_v1.txt](evidence/jenkins_base_v1.txt) |
+| `rag-pipeline` | R33 | Chạy xanh, rollback đã thử: [jenkins_rag_pipeline_v1.txt](evidence/jenkins_rag_pipeline_v1.txt) |
 
 Job chỉ chạy khi commit đụng tới đường dẫn của nó (danh sách trong
 [jenkins.yaml](../../infra/ansible/roles/jenkins/files/jenkins.yaml)). Bước dùng chung nằm ở
 [common.groovy](../../jenkins/common.groovy).
 
-## 4. Lỗi đã gặp
+## 4. T53: RAG pipeline (R33)
+
+[rag-pipeline.Jenkinsfile](../../jenkins/rag-pipeline.Jenkinsfile) chạy khi commit đụng tới code RAG, DAG, repo Feast hoặc test của chúng.
+
+| Stage | Làm gì | Trượt thì |
+|---|---|---|
+| Build image | Build `feature-repo` rồi `rag-tasks` (dựa trên bản `feature-repo` vừa build), tag là commit, đẩy lên registry | Dừng, chưa deploy |
+| Test (song song) | Test chunking và governance chạy trong image vừa build. Test DAG chạy trên bản DAG của commit, trong container Airflow | Dừng, chưa deploy |
+| Deploy + chạy DAG | Ghi lại image đang chạy, đặt Variable `edai_rag_image` sang image mới, chạy `edai_rag_pipeline` rồi đợi kết quả. Task `validate` của DAG kiểm golden recall@5 ≥ 0,9 trên index vừa ghi | Rollback |
+| Smoke rag-mcp | Gọi thật `rag_search_chunks` trong pod rag-mcp ([rag_smoke.py](../../jenkins/rag_smoke.py)), cần đủ 5 kết quả hợp lệ | Rollback |
+
+**Rollback.** Jenkins trả Variable về image cũ, hoặc xoá Variable để DAG dùng image mặc định, rồi chạy lại DAG. Lý do phải chạy lại:
+`write_online` đã thay chunk trong online store, nên phải ghi lại index của bản cũ.
+
+**Deploy chọn image thế nào.** DAG đọc Variable `edai_rag_image`; chưa có Variable thì dùng env `EDAI_RAG_IMAGE`. Form Trigger không
+có Param để đổi image, vì chọn image là chọn code sẽ chạy. Airflow chỉ chạy trên Docker của máy dev, nên Jenkins điều khiển
+nó bằng `docker exec`. Lên cloud thì thay bằng REST API của Airflow.
+
+Kết quả 2026-12-23:
+- Build 1 do Jenkins tự chạy khi thấy commit, cố ý để rag-mcp tắt. Smoke trượt, Jenkins trả image mặc định và chạy lại DAG.
+  Log Airflow cho thấy cả 6 task của lần chạy lại dùng `edai/rag-tasks:dev`.
+- Build 2 xanh trong 119 s. Câu hỏi về đổi trả nhận top-5 đều là tài liệu đổi trả.
+
+## 5. Lỗi đã gặp
 
 | Hiện tượng | Nguyên nhân | Cách xử lý |
 |---|---|---|
 | Checkout báo `detected dubious ownership in repository at '/repo.git'` | `.git` gắn vào thuộc uid khác. Git không chuyển cấu hình `GIT_CONFIG_*` cho tiến trình con | Khai báo `safe.directory` trong `/etc/gitconfig` |
 | Bước kiểm quyền không bao giờ trượt | Trong bash, `! lệnh && echo` không làm script dừng khi sai | Hàm `expect` so kết quả và `exit 1`; đã thử với kỳ vọng sai |
+| Job mới không có sau khi bật Jenkins (API 404), log không báo lỗi | Job DSL ghi job lúc khởi động, rồi Jenkins nạp danh sách job từ đĩa mà không có nó | `cluster.sh jenkins` khởi động lại Jenkins một lần sau khi bật |
+| Build đầu của `rag-tasks` mất 6 phút | Checkout của Jenkins là LF, image `:dev` build từ thư mục Windows (CRLF), nên cache trượt và lớp torch phải cài lại | Chỉ build đầu chậm; các build sau dùng cache (5 s) |

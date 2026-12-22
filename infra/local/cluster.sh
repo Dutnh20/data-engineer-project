@@ -467,6 +467,10 @@ EOF
     } > "$EDAI_JENKINS_ENV")
     docker compose -f jenkins/compose.yml up -d --build
     until curl -fsS -o /dev/null http://localhost:8088/login 2>/dev/null; do sleep 3; done
+    # Job DSL writes a new job during startup, then Jenkins loads its job list from disk without it (no error in the log);
+    # a restart loads it. Costs ~20 s.
+    docker compose -f jenkins/compose.yml restart jenkins >/dev/null
+    until curl -fsS -o /dev/null http://localhost:8088/login 2>/dev/null; do sleep 3; done
     echo "Jenkins: http://localhost:8088"
     ;;
   chaos)
