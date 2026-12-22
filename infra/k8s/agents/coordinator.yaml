@@ -75,7 +75,7 @@ spec:
   template:
     inline:
       description: "Coordinator: giao việc cho data-agent và ml-rag-agent qua A2A gateway, rồi gộp câu trả lời"
-      modelConfig: {name: default-model-config} # shortcut: Ollama trên máy host cho tới T34
+      modelConfig: {name: edai-default} # T34: qua LLM gateway
       systemPromptFrom: {name: prompt-coordinator, key: prompt}
       tools:
         - mcp:

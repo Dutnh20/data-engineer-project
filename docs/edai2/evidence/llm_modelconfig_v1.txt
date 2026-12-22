@@ -1,0 +1,23 @@
+T34 (R07) - ModelConfig chung edai-default: agent -> LLM gateway (model edai-chat, khoá client kagent) -> router llm-d -> vLLM.
+Ngày 2026-12-22. Lệnh: infra/local/cluster.sh golden <agent>; metric đọc từ cổng 15020 của 2 pod agentgateway-proxy.
+
+== Bộ câu hỏi mẫu (lần chạy sau khi sửa bộ lọc PII và đặt temperature 0)
+data-agent: 5/5 conversations passed (wrong tools 0, wrong answers 0)
+  PASS  7540 ms  Khách hàng 7 có bao nhiêu đơn hàng trong 90 ngày qua?  tools: feature_get_user_features
+  PASS  5217 ms  Hàng thời trang được đổi trả trong bao nhiêu ngày?  tools: rag_search_chunks
+  PASS  4084 ms  Khách hàng 7 ... và hàng điện tử được đổi trả trong bao lâu?  tools: feature_get_user_features rag_search_chunks
+  PASS  2897 ms  Đọc giúp tôi đoạn tài liệu có chunk_id 949e5fce409e8d5e ...  tools: feature_get_chunk
+  PASS  2155 ms  Khách hàng 999999 đã chi tiêu bao nhiêu trong 90 ngày qua?  tools: feature_get_user_features
+ml-rag-agent: 4/4 conversations passed (wrong tools 0, wrong answers 0)   2,2-6,2 s mỗi câu
+coordinator: 3/3 conversations passed (wrong tools 0, wrong answers 0)    5,2-12,2 s mỗi câu (qua A2A tới agent con)
+
+== Lần chạy đầu: data-agent 2/5
+Câu hỏi về khách hàng 7 bị gateway trả 451: builtin PhoneNumber của prompt guard coi số tiền 871952000 (VND) trong output tool
+là số điện thoại. Thử từng chuỗi qua gateway: 871952000 -> 451, 45892210 -> 451, "23 19 3" -> 200.
+Sửa: bỏ builtin PhoneNumber (đã có regex riêng cho số di động Việt Nam), thêm ca "số tiền VND -> 200" vào llm_gateway_check.sh.
+
+== Metric của gateway có nhãn client="kagent" (tổng 2 replica)
+agentgateway_requests_total{status="200",reason="Upstream",client="kagent"} 8 + 10
+agentgateway_requests_total{status="451",reason="Guardrail",client="kagent"} 2   (lần chạy đầu, trước khi sửa)
+agentgateway_gen_ai_client_token_usage_sum{gen_ai_token_type="input",client="kagent"} 16860 + 22758
+agentgateway_gen_ai_client_token_usage_sum{gen_ai_token_type="output",client="kagent"} 296 + 386

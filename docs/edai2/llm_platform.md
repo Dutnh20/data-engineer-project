@@ -56,3 +56,24 @@ Bằng chứng: [llm_gateway_v1.txt](evidence/llm_gateway_v1.txt). Chạy lại:
   qua được khoảng 1200 request.
 - `edai-sql-v1`, `edai-sql-v2` trỏ tới LoRA adapter chưa có (T30).
 - Secret `llm-clients` cho Job benchmark và A/B chưa đồng bộ được, vì Vault thiếu `secret/edai/warehouse-reader` (cần ở T31, T33).
+
+## 3. ModelConfig chung cho mọi agent (T34, R07)
+
+Ba agent (`data-agent`, `ml-rag-agent`, `coordinator`) dùng ModelConfig `edai-default`
+([kagent-modelconfig.yaml](../../infra/k8s/llm/kagent-modelconfig.yaml)): model `edai-chat` qua LLM gateway, với khoá của client
+`kagent`. Agent không biết vLLM ở đâu. Muốn đổi model cho mọi agent thì sửa `AgentgatewayModel edai-chat`.
+
+- Câu hỏi mẫu qua vLLM: data-agent 5/5, ml-rag-agent 4/4, coordinator 3/3. Mỗi câu nhanh hơn khi dùng Ollama (data-agent 2–7,5 s,
+  trước đây 6–10 s).
+- Metric của gateway có nhãn `client="kagent"`: số request và số token vào/ra.
+- Bằng chứng: [llm_modelconfig_v1.txt](evidence/llm_modelconfig_v1.txt).
+
+**Hai lỗi đã gặp:**
+
+| Hiện tượng | Nguyên nhân | Cách xử lý |
+|---|---|---|
+| Agent không Ready: "denied by allowedNamespaces" | ModelConfig chỉ cho namespace có nhãn `edai.dev/agents=true`; agent nằm ở `kagent` | Gắn nhãn cho namespace `kagent` trong [namespaces.yaml](../../infra/k8s/base/namespaces.yaml) |
+| Câu hỏi về khách hàng bị 451 | Builtin `PhoneNumber` coi mọi dãy 8–9 chữ số là số điện thoại, nên chặn cả số tiền VND trong output tool | Bỏ builtin này, giữ regex số di động Việt Nam; thêm ca kiểm "số tiền VND phải qua" |
+
+`temperature` đặt 0, giống cấu hình đã kiểm với Ollama. Nhánh B của thử nghiệm A/B (`data-agent-b`, ModelConfig `edai-variant-b`)
+vẫn dùng Ollama.

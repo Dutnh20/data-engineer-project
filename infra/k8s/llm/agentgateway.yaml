@@ -52,6 +52,8 @@ spec:
             kind: AgentgatewayModel
 ---
 # Model cho agent. Prompt guard chặn PII trong prompt (kể cả output tool) trước khi tới LLM.
+# Không dùng builtin PhoneNumber: nó coi mọi dãy 8-9 chữ số là số điện thoại, tức chặn cả số tiền VND (871952000) trong
+# output của feature_get_user_features. Số điện thoại Việt Nam đã có regex riêng bên dưới.
 # Mã 451 chỉ dùng cho việc chặn PII, nên đếm agentgateway_requests_total{status="451"} ra tần suất prompt bị chặn.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
@@ -74,7 +76,7 @@ spec:
       request:
         - regex:
             action: Reject
-            builtins: [CreditCard, Email, PhoneNumber]
+            builtins: [CreditCard, Email]
             matches:
               - '(\+84|\b0)(3|5|7|8|9)[0-9]{8}\b' # số di động Việt Nam
               - '\b0[0-9]{11}\b' # số CCCD 12 chữ số
@@ -105,7 +107,7 @@ spec:
       request:
         - regex:
             action: Reject
-            builtins: [CreditCard, Email, PhoneNumber]
+            builtins: [CreditCard, Email]
             matches:
               - '(\+84|\b0)(3|5|7|8|9)[0-9]{8}\b'
               - '\b0[0-9]{11}\b'
@@ -136,7 +138,7 @@ spec:
       request:
         - regex:
             action: Reject
-            builtins: [CreditCard, Email, PhoneNumber]
+            builtins: [CreditCard, Email]
             matches:
               - '(\+84|\b0)(3|5|7|8|9)[0-9]{8}\b'
               - '\b0[0-9]{11}\b'

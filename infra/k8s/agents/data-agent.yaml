@@ -1,6 +1,6 @@
 # T45 (R19): Agent 1 (Data/RAG), chạy trên WorkerPool wp-specialists, gọi tool qua MCP gateway (T43).
 # Không cần EgressPolicy: kagent tự cấp đúng origin của model và của RemoteMCPServer, mọi đích khác bị chặn (R20).
-# shortcut: model là ModelConfig mặc định (Ollama trên máy host) cho tới khi có LLM gateway (T34), khi đó đổi modelConfig.
+# Model: ModelConfig chung edai-default (T34) -> LLM gateway -> router llm-d -> vLLM.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -77,7 +77,7 @@ spec:
   template:
     inline:
       description: "Agent 1: trả lời câu hỏi về dữ liệu khách hàng và tài liệu của cửa hàng"
-      modelConfig: {name: default-model-config}
+      modelConfig: {name: edai-default}
       systemPromptFrom: {name: prompt-data-agent, key: prompt}
       tools:
         - mcp:

@@ -21,7 +21,7 @@ Cập nhật lần cuối: 2026-12-21.
 - `llm-server` (vLLM) chạy trên GPU, dùng 6,6/8 GB VRAM. Tắt bằng `kubectl -n llm scale deploy/llm-server --replicas=0` trước khi bật Ollama.
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
   `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`
-  → xoá pod MCP đang CrashLoop. Chat với agent cần Ollama trên host (`ollama serve`) cho tới T34.
+  → xoá pod MCP đang CrashLoop. Agent dùng vLLM qua gateway (T34); chỉ nhánh B của A/B (`data-agent-b`) còn cần Ollama.
 
 ## Bảng task
 
@@ -60,7 +60,7 @@ Cập nhật lần cuối: 2026-12-21.
 | T31 | Benchmark | NOT_STARTED | T28 | `infra/k8s/llm/jobs/bench.yaml` (bản nháp) | — | Chỉ có 1 GPU: chưa có phương án 2 replica | — |
 | T32 | Telemetry LLM | NOT_STARTED | T29 | `infra/k8s/llm/llm-telemetry-dashboard.json` | — | — | — |
 | T33 | A/B LLM | NOT_STARTED | T29, T30 | `llm/ab_eval.py` | — | — | — |
-| T34 | ModelConfig toàn cục | NOT_STARTED | T29, T44 | `infra/k8s/llm/kagent-modelconfig.yaml` | — | — | — |
+| T34 | ModelConfig toàn cục | VERIFIED (local) | T29, T44 | `infra/k8s/llm/kagent-modelconfig.yaml`, `modelConfig: edai-default` trong `infra/k8s/agents/{data-agent,ml-rag-agent,coordinator}.yaml`, nhãn namespace `kagent`, [llm_platform.md](edai2/llm_platform.md) mục 3 | [llm_modelconfig_v1.txt](edai2/evidence/llm_modelconfig_v1.txt): câu hỏi mẫu 5/5, 4/4, 3/3 qua vLLM; metric `client="kagent"` | — | — |
 | T35 | Khung service | VERIFIED | — | `services/common/` | [mcp_services.md](edai2/mcp_services.md) | — | — |
 | T36 | feature-mcp | VERIFIED | T17 | `services/feature-mcp/` | mcp_services.md mục 2 | — | — |
 | T37 | rag-mcp | VERIFIED | T18 | `services/rag-mcp/` | [rag_mcp_golden_v1.json](edai2/evidence/rag_mcp_golden_v1.json) | — | — |

@@ -32,7 +32,7 @@ spec:
   openAI:
     baseUrl: http://agentgateway-proxy.agentgateway-system.svc.cluster.local/v1
     apiFormat: chatCompletions # agentgateway và vLLM đều hỗ trợ /v1/chat/completions
-    temperature: "0.2"
+    temperature: "0" # cùng cấu hình đã kiểm với bộ câu hỏi mẫu của agent (T45-T47)
     maxTokens: 1024
   allowedNamespaces:
     from: Selector

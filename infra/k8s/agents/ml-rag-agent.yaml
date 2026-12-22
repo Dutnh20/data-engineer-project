@@ -65,7 +65,7 @@ spec:
   template:
     inline:
       description: "Agent 2: dự đoán khả năng mua hàng của khách và đề xuất dựa trên tài liệu của cửa hàng"
-      modelConfig: {name: default-model-config} # shortcut: Ollama trên máy host cho tới T34
+      modelConfig: {name: edai-default} # T34: qua LLM gateway
       systemPromptFrom: {name: prompt-ml-rag-agent, key: prompt}
       tools:
         - mcp:

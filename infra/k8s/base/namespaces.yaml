@@ -22,6 +22,7 @@ items:
   - {apiVersion: v1, kind: Namespace, metadata: {name: kserve-models}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: llm}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: agentgateway-system}}
-  - {apiVersion: v1, kind: Namespace, metadata: {name: kagent}}
+  # Agent của kagent 1.x nằm ở đây (T45-T47); nhãn cho phép chúng dùng ModelConfig chung edai-default (T34)
+  - {apiVersion: v1, kind: Namespace, metadata: {name: kagent, labels: {edai.dev/agents: "true"}}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: agentregistry}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: agents, labels: {edai.dev/agents: "true"}}}

@@ -12,6 +12,7 @@ ask "không có key" "" "Trả lời ngắn: thủ đô của Việt Nam là gì
 ask "key sai" "Bearer not-a-key" "Trả lời ngắn: thủ đô của Việt Nam là gì?"
 ask "PII: email" "Bearer $key" "Gửi hóa đơn tới nguyen.van.a@example.com"
 ask "PII: số điện thoại VN" "Bearer $key" "Gọi cho tôi số 0912345678"
+ask "số tiền VND (không phải PII)" "Bearer $key" "Tổng chi tiêu 871952000 VND, trung bình 45892210 VND mỗi đơn. Trả lời: ok"
 printf '%s: ' "1500 request trong 1 phút"
 curl -sS -Z --parallel-max 32 -o /dev/null -w '%{http_code}\n' "$url?n=[1-1500]" -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $key" -d '{"model":"edai-chat","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}' |
