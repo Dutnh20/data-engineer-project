@@ -56,7 +56,11 @@ pipeline {
             when { expression { production != served } }
             steps {
                 script {
-                    predRef = ci.buildPush('purchase-model', 'ml/serving/Dockerfile', 'ml/serving', [MODEL_VERSION: production])
+                    // Tag có cả version model: chạy lại cùng commit ra model khác thì image phải khác tag, nếu không
+                    // KServe không rollout và rollback trỏ về chính image mới.
+                    def built = ci.buildPush('purchase-model', 'ml/serving/Dockerfile', 'ml/serving', [MODEL_VERSION: production])
+                    predRef = "${built}-v${production}".toString()
+                    sh "docker tag '${built}' '${predRef}' && docker push -q '${predRef}'"
                     sh """docker run --rm --volumes-from "\$HOSTNAME" -w "\$WORKSPACE" -e PYTHONPATH="\$WORKSPACE" -e HOME=/tmp \
                             -e PYTHONDONTWRITEBYTECODE=1 --entrypoint sh '${predRef}' -c 'pip install -q --user pytest==9.2.0 &&
                             python -m pytest -q -p no:cacheprovider ml/tests/test_predictor.py'"""
@@ -79,7 +83,7 @@ pipeline {
             when { expression { production != served } }
             steps {
                 script {
-                    ci.tools SMOKE
+                    ci.tools "${SMOKE} | tee .ci/smoke.json; grep -q '\"model_version\": \"${production}\"' .ci/smoke.json"
                     ci.tools '''kubectl -n kserve-models get deploy purchase-propensity-predictor \
                         -o jsonpath='revision {.metadata.annotations.deployment\\.kubernetes\\.io/revision}, image {.spec.template.spec.containers[0].image}{"\\n"}' '''
                 }
