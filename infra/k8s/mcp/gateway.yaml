@@ -91,6 +91,23 @@ spec:
       - name: a2a
         static: {backendRef: {name: a2a-delegate}, port: 80, protocol: StreamableHTTP}
 ---
+# a2a_delegate waits for a whole agent answer (EDAI_A2A_TIMEOUT_S 150); the gateway's default 10 s upstream deadline cut
+# delegations that took ~11 s (500 "upstream call timeout"). The data tools keep the default.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: a2a-delegate-timeout
+  namespace: mcp
+spec:
+  targetRefs:
+    - group: agentgateway.dev
+      kind: AgentgatewayBackend
+      name: edai-mcp
+      sectionName: a2a
+  backend:
+    http:
+      requestTimeout: 160s
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

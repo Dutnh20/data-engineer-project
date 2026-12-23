@@ -166,6 +166,12 @@ Kết quả: 3/3 golden, gồm câu hỏi hai phần giao cho cả hai agent son
 [ảnh](evidence/coordinator_ui_chat_v1.png)). Metric `agentgateway_requests_total` ghi các lời gọi này ở route
 `a2a-data-agent` và `a2a-ml-rag-agent`.
 
+**Thời hạn của một lần giao việc (sửa ở T55).** MCP gateway mặc định chỉ chờ mỗi target 10 giây. Một lần giao việc phải chờ agent
+con trả lời xong, nên lần nào quá 10 giây thì gateway trả 500 `upstream call timeout`. Coordinator nhận lỗi đó và trả lời "chưa
+có thông tin", dù agent con đã trả lời đúng sau khoảng 11 giây. Policy `a2a-delegate-timeout` trong
+[gateway.yaml](../../infra/k8s/mcp/gateway.yaml) cho riêng target `a2a` 160 giây, khớp với `timeout` của RemoteMCPServer
+(160 s) và `EDAI_A2A_TIMEOUT_S` (150 s). Các tool dữ liệu vẫn giữ 10 giây.
+
 **Giới hạn của NetworkPolicy.** Policy phải mở cho `atenet-egress`, vì runtime trong actor lưu task về controller qua đó; chặn
 thì agent không khởi động được. EgressPolicy chỉ lọc theo origin, không theo đường dẫn. Agent không có tool gửi HTTP tuỳ ý nên
 model không dùng được đường này, nhưng mã độc chạy trong actor thì có thể gọi thẳng endpoint A2A của controller.
