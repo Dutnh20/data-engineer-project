@@ -25,6 +25,8 @@ deploy() {
     sleep 5
   done
   docker logs --tail 30 "$NAME" 2>&1
+  # Bị khởi động lại thì 30 dòng cuối chỉ là lúc khởi động lần sau: in thêm dòng lỗi của mọi lần chạy.
+  grep -E '(Exception|Error)(:|$)|Traceback' <(docker logs "$NAME" 2>&1) | tail -20 || true
   echo "$NAME không khởi động được query"
   return 1
 }
