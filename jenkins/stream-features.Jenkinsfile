@@ -4,8 +4,10 @@
 // k3d sẽ tốn thêm khoảng 4 GB đĩa. Lên cloud thì thành Deployment ở namespace feature-store.
 def ci, ref, previous
 def deployed = false
-def s3 = [[path: 'secret/edai/jenkins/stream-push', secretValues: [
-        [envVar: 'AWS_ACCESS_KEY_ID', vaultKey: 'access_key'], [envVar: 'AWS_SECRET_ACCESS_KEY', vaultKey: 'secret_key']]]]
+// Chỉ secret key đi qua withVault. Access key là tên user MinIO (cluster.sh stream); nếu cũng lấy từ Vault thì Jenkins che
+// mọi chỗ có chuỗi "stream-push" trong log, kể cả tên container.
+def s3 = [[path: 'secret/edai/jenkins/stream-push', secretValues: [[envVar: 'AWS_SECRET_ACCESS_KEY', vaultKey: 'secret_key']]]]
+def s3Env = ['AWS_ACCESS_KEY_ID=stream-push']
 
 pipeline {
     agent any
@@ -23,7 +25,7 @@ pipeline {
                     previous = sh(returnStdout: true, script: "docker inspect -f '{{.Config.Image}}' edai-stream-push 2>/dev/null || true").trim()
                     echo "Image đang chạy: ${previous ?: '(chưa có)'} -> ${ref}"
                     deployed = true
-                    withVault(vaultSecrets: s3) { sh "bash jenkins/stream-push.sh deploy '${ref}'" }
+                    withEnv(s3Env) { withVault(vaultSecrets: s3) { sh "bash jenkins/stream-push.sh deploy '${ref}'" } }
                 }
             }
         }
@@ -34,7 +36,7 @@ pipeline {
             script {
                 if (deployed && previous) {
                     echo "Trả về image cũ: ${previous}"
-                    withVault(vaultSecrets: s3) { sh "bash jenkins/stream-push.sh deploy '${previous}'" }
+                    withEnv(s3Env) { withVault(vaultSecrets: s3) { sh "bash jenkins/stream-push.sh deploy '${previous}'" } }
                 }
             }
         }

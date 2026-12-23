@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy và smoke test job streaming push clickstream -> Feast (T56, R36). Job chạy trên Docker của máy, cùng mạng với Kafka
 # và feast-server của Compose, như lúc kiểm T20.
-#   stream-push.sh deploy <image>   thay container edai-stream-push bằng image này, đợi query Spark chạy batch đầu tiên
+#   stream-push.sh deploy <image>   thay container edai-stream-push bằng image này, đợi query Spark khởi động
 #   stream-push.sh smoke            gửi sự kiện cho một khách chưa có dữ liệu; online phải đúng trong 150 s (SLA T20: 2 phút)
 # Env (deploy): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY của user MinIO stream-push (chỉ bucket silver, nơi có checkpoint).
 set -euo pipefail
@@ -19,12 +19,13 @@ deploy() {
     /opt/app/spark_jobs/stream_features_push.py >/dev/null
   for _ in $(seq 60); do
     # grep -q dừng sớm; trong pipe với pipefail, docker logs bị SIGPIPE làm cả lệnh báo sai, nên đọc qua <(...)
-    if grep -q '"batch_id"' <(docker logs "$NAME" 2>&1); then echo "$NAME chạy $1"; return; fi
+    # Job in query_id khi query đã chạy; batch thì chỉ có khi Kafka có sự kiện mới (smoke kiểm phần đó).
+    if grep -q '"query_id"' <(docker logs "$NAME" 2>&1); then echo "$NAME chạy $1"; return; fi
     [[ $(docker inspect -f '{{.RestartCount}}' "$NAME") == 0 ]] || break # job lỗi và đã bị khởi động lại
     sleep 5
   done
   docker logs --tail 30 "$NAME" 2>&1
-  echo "$NAME không chạy được batch đầu tiên"
+  echo "$NAME không khởi động được query"
   return 1
 }
 

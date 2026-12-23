@@ -90,6 +90,8 @@ def main():
     query = (aggregate(events).writeStream.outputMode("update").foreachBatch(push_batch)
              .option("checkpointLocation", args.checkpoint).trigger(processingTime=args.trigger)
              .queryName("clickstream_feature_push").start())
+    # Dấu hiệu sẵn sàng cho deploy (jenkins/stream-push.sh): không có sự kiện mới thì Spark không chạy batch nào.
+    print(json.dumps({"query_id": str(query.id), "run_id": str(query.runId)}), flush=True)
     query.awaitTermination()
 
 
