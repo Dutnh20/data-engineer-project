@@ -36,6 +36,7 @@ Cập nhật lần cuối: 2026-12-23.
 - 2026-12-23 (T63): swap của WSL đã chuyển sang C: (`.wslconfig` swapFile=C:\\wsl\\swap.vhdx, bản cũ `.wslconfig.bak-swap`), D: còn khoảng 6,5 GB.
   Đang tạm tắt để có RAM: feature-mcp, ml-mcp, a2a-delegate (0 replica; trả về 1, 1, 2), Kafka, feast-server, `edai-stream-push`.
   Đang chạy: llm-server, rag-mcp, Airflow, Jenkins.
+- 2026-12-23 17:32 (sau T65): watchdog dừng node k3d, D: còn 2,2 GB (`docker_data.vhdx` 162,4 GB). Commit T65 chạm đường dẫn của cả 4 job nên Jenkins chạy 4 build cùng lúc; đã dừng cả 4 (ABORTED), trả Variable `edai_rag_image` về `rag-tasks:4a25487834cd` (online store vẫn 444 chunk, Parquet offline không bị ghi vì MinIO từ chối), tạm dừng Jenkins (`edai-ci`) và Airflow. Cần compact vhdx (UAC) trước khi bật lại node.
 - `llm-server` (vLLM) chạy trên GPU, dùng 6,6/8 GB VRAM. Tắt bằng `kubectl -n llm scale deploy/llm-server --replicas=0` trước khi bật Ollama.
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
   `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`
