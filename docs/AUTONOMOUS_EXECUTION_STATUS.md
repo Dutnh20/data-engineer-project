@@ -22,10 +22,10 @@ Cập nhật lần cuối: 2026-12-23.
 - 2026-12-23 (T54): vhdx 144,7 GB, D: còn khoảng 3,2 GB. Đã xoá trọng số bf16 trong PVC cache của vLLM (train lại thì Hugging Face tải
   lại) và image không tag trong containerd, rồi fstrim: bên trong còn 9,5 GiB chỗ đã trim; ghi thử 500 MB không làm vhdx to thêm.
   Watchdog đặt ở 2,5 GB. Muốn D: có lại chỗ thì phải compact vhdx (cần UAC).
-- Dừng lúc 2026-12-23 03:35 (giờ máy) giữa T55. Bật lại: Docker Desktop -> `k3d cluster start edai` -> unseal Vault (đoạn
-  unseal của `cluster.sh base`, không cần chạy cả target) -> `docker compose -p edai-ci start` -> Langfuse chỉ cần `postgres`,
-  `redis`, `langfuse-web`. Airflow, worker/ClickHouse/silo của Langfuse đang tắt. Đang bật: llm-server, cả 4 MCP server,
-  predictor, ate-system, kagent-controller, agentregistry.
+- Bật lại sau khi dừng: Docker Desktop -> `docker compose -p edai-synthetic start minio feast-pg` -> `k3d cluster start edai`
+  (treo thì kill k3d.exe khi node Ready) -> unseal Vault (đoạn unseal của `cluster.sh base`) -> `docker compose -p edai-ci start`
+  -> Langfuse: `postgres`, `redis`, `clickhouse`, `langfuse-web` (web cần ClickHouse lúc khởi động; sau đó dừng ClickHouse
+  được) -> `cluster.sh link` -> xoá pod `Unknown` của llm-server.
 - Langfuse (`edai-langfuse`): `cluster.sh langfuse`; tắt bằng `docker compose -p edai-langfuse stop`. Khi chỉ cần prompt thì
   để chạy web, Postgres và Redis.
 - AWS: chỉ còn bootstrap, budget, network, iam, registry, storage (EKS và VM đã gỡ).
@@ -93,7 +93,7 @@ Cập nhật lần cuối: 2026-12-23.
 | T52 | Jenkins nền | VERIFIED (local) | T05 | `infra/ansible/roles/jenkins/files/`, `infra/local/jenkins/`, `cluster.sh jenkins`, [cicd.md](edai2/cicd.md) | [jenkins_base_v1.txt](edai2/evidence/jenkins_base_v1.txt): đọc Vault có che, đẩy/kéo image, quyền đúng phạm vi, tự chạy khi có commit | Bản VM cần T04, T05 | — |
 | T53 | CI/CD RAG | VERIFIED (local) | T52, T18 | `jenkins/rag-pipeline.Jenkinsfile`, `jenkins/rag_smoke.py`, Variable `edai_rag_image` | [jenkins_rag_pipeline_v1.txt](edai2/evidence/jenkins_rag_pipeline_v1.txt): build 1 (tự chạy theo commit) smoke trượt, trả image cũ và chạy lại DAG; build 2 xanh 119 s | Airflow trên Docker của máy: Jenkins dùng `docker exec` | Build đầu chậm 6 phút (LF/CRLF làm trượt cache lớp torch) |
 | T54 | CI/CD MCP + agent | VERIFIED (local) | T52, T45 | `jenkins/agent.Jenkinsfile`, `jenkins/langfuse_prompt.py`, `cluster.sh langfuse` | [jenkins_data_agent_v1.txt](edai2/evidence/jenkins_data_agent_v1.txt): build 4 (tự chạy theo commit) golden 4/5 -> helm rollback; build 6 prompt v2 sai -> rollback MCP + prompt; build 7 prompt v3 xanh, sha256 cluster = Langfuse | Langfuse trên Compose của máy; tạm dừng worker/ClickHouse/silo khi CI chạy (RAM) | Golden phụ thuộc RAM: máy thrash thì tool timeout 2 s |
-| T55 | CI/CD coordinator | IN_PROGRESS | T54 | `jenkins/agent.Jenkinsfile` (job `coordinator`) | Build 1 (tự chạy theo commit) và build 2: build, test (34 passed, coverage 100 %), deploy a2a-delegate, prompt v1 từ Langfuse xanh; golden 1/3 rồi 2/3 (build 1: rag và ml-mcp hết thời hạn khi máy thrash; build 2: câu đổi trả hàng điện tử trả lời sai, không có lỗi tool) -> helm rollback đúng | Còn tìm vì sao câu đổi trả qua coordinator trượt | Golden phụ thuộc RAM |
+| T55 | CI/CD coordinator | VERIFIED (local) | T54 | `jenkins/agent.Jenkinsfile` (job `coordinator`), policy `a2a-delegate-timeout` | [jenkins_coordinator_v1.txt](edai2/evidence/jenkins_coordinator_v1.txt): build 1 (tự chạy theo commit) và 2 trượt golden -> helm rollback; build 3 xanh; build 4 prompt v2 từ Langfuse xanh, sha256 cluster = Langfuse | Sửa timeout 10 s của MCP gateway cho a2a_delegate | Golden phụ thuộc RAM |
 | T56 | CI/CD stream jobs | NOT_STARTED | T52 | — | — | — | — |
 | T57 | CI/CD ML (tùy chọn) | NOT_STARTED | T52 | — | — | — | — |
 | T58 | Dashboard Web API | VERIFIED (local) | T36 | `infra/k8s/monitoring/edai-web-api-dashboard.json`, `install.sh mcp` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt), [observability.md](edai2/observability.md) | — | — |

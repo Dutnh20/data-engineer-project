@@ -44,6 +44,7 @@ flowchart LR
 | `base-check` | Nền cho R33–R36 | Chạy xanh: [jenkins_base_v1.txt](evidence/jenkins_base_v1.txt) |
 | `rag-pipeline` | R33 | Chạy xanh, rollback đã thử: [jenkins_rag_pipeline_v1.txt](evidence/jenkins_rag_pipeline_v1.txt) |
 | `data-agent` | R34 | Chạy xanh, rollback và prompt mới từ Langfuse đã thử: [jenkins_data_agent_v1.txt](evidence/jenkins_data_agent_v1.txt) |
+| `coordinator` | R35 | Chạy xanh, prompt mới từ Langfuse đã thử: [jenkins_coordinator_v1.txt](evidence/jenkins_coordinator_v1.txt) |
 
 Job chỉ chạy khi commit đụng tới đường dẫn của nó (danh sách trong
 [jenkins.yaml](../../infra/ansible/roles/jenkins/files/jenkins.yaml)). Bước dùng chung nằm ở
@@ -101,6 +102,12 @@ Kết quả 2026-12-23:
 - Build 6 dùng prompt v2 cố tình sai: golden 2/5. Jenkins rollback MCP server, trả prompt v1 và kagent quay về revision cũ.
 - Build 7 dùng prompt v3 đúng: xanh. sha256 của prompt trong cluster khớp với v3 trong Langfuse.
 
+Kết quả job `coordinator` (T55):
+- Build 1 do Jenkins tự chạy khi thấy commit, build 2 chạy tay; cả hai trượt golden và Jenkins rollback a2a-delegate. Build 2 làm
+  lộ một lỗi thật: MCP gateway cắt mọi lời gọi tool sau 10 giây, trong khi một lần giao việc mất khoảng 11 giây
+  ([agent_platform.md](agent_platform.md) mục 5).
+- Sau khi sửa gateway, build 3 xanh với prompt v1. Build 4 dùng prompt v2 từ Langfuse: kagent dựng revision mới và golden đạt 3/3.
+
 Chạy local: `bash infra/local/cluster.sh langfuse` dựng Langfuse từ template của VM, ghi khoá API vào Vault và đưa prompt hiện tại
 của ba agent thành version 1. Langfuse tốn khoảng 2 GB RAM. Trong lúc CI chạy có thể dừng worker, ClickHouse và silo, vì lấy và tạo
 prompt chỉ cần web, Postgres và Redis.
@@ -117,3 +124,4 @@ prompt chỉ cần web, Postgres và Redis.
 | Pipeline coi prompt là đã đổi, rồi đợi một revision không bao giờ đổi | File prompt cũ do `ci.tools` ghi (root, umask 077); user jenkins không đọc được nên `cmp -s` trượt mà không báo | `chmod 644` sau khi ghi; `cmp` trả 2 thì dừng pipeline |
 | `withVault` báo ConnectException sau khi node k3d khởi động lại | Vault bị seal nên pod không Ready, NodePort không có endpoint | Unseal (đoạn unseal của `cluster.sh base`) |
 | `helm upgrade` báo đang có thao tác khác | Lần upgrade trước bị cắt giữa chừng, release kẹt ở `pending-upgrade` | `helm rollback <release> <revision tốt cuối>` |
+| Coordinator trả lời "chưa có thông tin" dù agent con trả lời đúng | MCP gateway chỉ chờ mỗi target 10 giây; giao việc mất khoảng 11 giây nên gateway trả 500 | Policy `a2a-delegate-timeout`: 160 s cho riêng target `a2a`. Gắn vào Service a2a-delegate thì không có tác dụng |
