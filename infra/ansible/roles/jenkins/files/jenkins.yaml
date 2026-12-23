@@ -48,6 +48,9 @@ jobs:
         'coordinator': ['jenkins/agent.Jenkinsfile', 'jenkins/langfuse_prompt.py', 'jenkins/test-service.sh', 'jenkins/common.groovy',
                         'services/common/.*', 'services/a2a-delegate/.*', 'helm/mcp-server/.*', 'infra/k8s/agents/coordinator.yaml',
                         'infra/agentregistry/.*', 'loadtest/golden/coordinator.tsv', 'loadtest/agent_golden_check.sh'],
+        'stream-features': ['jenkins/stream-features.Jenkinsfile', 'jenkins/stream-push.sh', 'jenkins/common.groovy',
+                            'spark_jobs/stream_features_push.py', 'spark_jobs/dp4_stream_to_silver.py', 'tests_spark/test_stream_push.py',
+                            'infra/spark/.*'],
       ]
       pipelines.each { name, paths ->
         pipelineJob(name) {

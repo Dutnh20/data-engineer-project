@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -506,6 +506,20 @@ EOF
     done
     echo "Langfuse: http://localhost:3000"
     ;;
+  stream)
+    # T56 (R36): what jenkins/stream-features.Jenkinsfile needs: Kafka + feast-server (Compose) and MinIO user stream-push
+    # (bucket silver only, where the job's checkpoint is); its key goes to Vault secret/edai/jenkins/stream-push, never printed.
+    docker compose --project-directory ../.. -p edai-synthetic -f ../../compose.yaml -f ../../compose.feast.yaml \
+      up -d --wait kafka feast-server
+    if vault_root 'vault kv get secret/edai/jenkins/stream-push >/dev/null 2>&1' </dev/null; then
+      s3_pw=$(vault_root 'vault kv get -field=secret_key secret/edai/jenkins/stream-push' </dev/null | tr -d '\r')
+    else
+      s3_pw=$(openssl rand -hex 24)
+      printf '{"access_key":"stream-push","secret_key":"%s"}' "$s3_pw" |
+        vault_root 'vault kv put secret/edai/jenkins/stream-push - >/dev/null'
+    fi
+    printf '%s\n' "$s3_pw" | minio_user silver stream-push stream-push-rw '"s3:*"'
+    ;;
   chaos)
     # T64 (R57): faults E1-E4 with and without protection (~8 minutes, no LLM). Chaos Mesh is only there while this runs: its
     # daemon is privileged. PYTHON = a python with loadtest/requirements.txt.
@@ -529,7 +543,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|down" >&2
     exit 2
     ;;
 esac
