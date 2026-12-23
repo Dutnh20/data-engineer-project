@@ -1,0 +1,105 @@
+// CI/CD của model ML (T57, tùy chọn): build image edai/ml -> test -> pipeline KFP (train, MLflow, cổng promotion T25)
+// -> có version production mới thì build image predictor chứa model (T26) -> cập nhật InferenceService -> smoke.
+// Cổng promotion giữ nguyên production thì không deploy gì. Lỗi sau khi đã train: trả InferenceService về image cũ và
+// alias production về version đang phục vụ trước đó.
+def ci, mlRef, predRef, served, production, previousImage
+def trained = false, deployed = false
+ISVC = 'infra/k8s/ml/purchase-propensity-isvc.yaml' // không có def: hàm bên dưới chỉ thấy biến của binding
+SMOKE = 'kubectl -n kserve-models exec -i deploy/purchase-propensity-predictor -- python - < jenkins/ml_smoke.py'
+
+/** Script cập nhật InferenceService sang `image` rồi chờ Deployment của predictor chạy xong đúng image đó. */
+def rollout(String image) {
+    return """sed 's#edai/purchase-model:MODEL_VERSION#${image}#' ${ISVC} | kubectl apply -f -
+        kubectl -n kserve-models wait --for=condition=Ready isvc/purchase-propensity --timeout=5m
+        # Khi cập nhật, isvc vẫn Ready trên pod cũ: chờ controller đặt image mới rồi mới chờ rollout.
+        kubectl -n kserve-models wait deploy/purchase-propensity-predictor --timeout=3m \\
+            --for=jsonpath='{.spec.template.spec.containers[0].image}'='${image}'
+        kubectl -n kserve-models rollout status deploy/purchase-propensity-predictor --timeout=5m"""
+}
+
+pipeline {
+    agent any
+    options { timestamps(); timeout(time: 90, unit: 'MINUTES') }
+    stages {
+        stage('Nạp bước dùng chung') { steps { script { ci = load 'jenkins/common.groovy' } } }
+        stage('Build image') {
+            steps {
+                script {
+                    def base = ci.buildPush('feature-repo', 'feature_repo/Dockerfile', 'feature_repo')
+                    mlRef = ci.buildPush('ml', 'ml/Dockerfile', 'ml', [FEATURE_REPO_IMAGE: base])
+                }
+            }
+        }
+        stage('Test') {
+            steps {
+                sh """docker run --rm --volumes-from "\$HOSTNAME" -w "\$WORKSPACE" -e PYTHONPATH="\$WORKSPACE:/repo" \
+                        -e PYTHONDONTWRITEBYTECODE=1 --entrypoint sh '${mlRef}' -c 'pip install -q --user pytest==9.2.0 &&
+                        python -m pytest -q -p no:cacheprovider ml/tests'"""
+            }
+        }
+        stage('Train (KFP)') {
+            steps {
+                script {
+                    ci.tools "${SMOKE} > .ci/served.json; chmod 644 .ci/served.json"
+                    served = sh(returnStdout: true, script: '''sed -E 's/.*"model_version": "([0-9]+)".*/\\1/' .ci/served.json''').trim()
+                    trained = true
+                    // Các bước KFP chạy trong image của commit (EDAI_ML_IMAGE), kéo từ registry.
+                    ci.tools """kubectl -n kubeflow run 'ml-submit-${ci.tag()}-${env.BUILD_NUMBER}' --rm -i --restart=Never --quiet \\
+                        --image='${mlRef}' --env='EDAI_ML_IMAGE=${mlRef}' --command -- python -m ml.pipelines.purchase_propensity submit"""
+                    ci.tools "bash jenkins/ml-fetch.sh '${mlRef}' > .ci/production.txt; chmod 644 .ci/production.txt"
+                    production = readFile('.ci/production.txt').trim()
+                    echo "Đang phục vụ v${served}; alias production sau cổng promotion: v${production}"
+                }
+            }
+        }
+        stage('Build predictor') {
+            when { expression { production != served } }
+            steps {
+                script {
+                    predRef = ci.buildPush('purchase-model', 'ml/serving/Dockerfile', 'ml/serving', [MODEL_VERSION: production])
+                    sh """docker run --rm --volumes-from "\$HOSTNAME" -w "\$WORKSPACE" -e PYTHONPATH="\$WORKSPACE" -e HOME=/tmp \
+                            -e PYTHONDONTWRITEBYTECODE=1 --entrypoint sh '${predRef}' -c 'pip install -q --user pytest==9.2.0 &&
+                            python -m pytest -q -p no:cacheprovider ml/tests/test_predictor.py'"""
+                }
+            }
+        }
+        stage('Deploy') {
+            when { expression { production != served } }
+            steps {
+                script {
+                    ci.tools "kubectl -n kserve-models get isvc purchase-propensity -o jsonpath='{.spec.predictor.containers[0].image}' > .ci/previous-image.txt; chmod 644 .ci/previous-image.txt"
+                    previousImage = readFile('.ci/previous-image.txt').trim()
+                    echo "Image đang chạy: ${previousImage} -> ${predRef}"
+                    deployed = true
+                    ci.tools rollout(predRef)
+                }
+            }
+        }
+        stage('Smoke') {
+            when { expression { production != served } }
+            steps {
+                script {
+                    ci.tools SMOKE
+                    ci.tools '''kubectl -n kserve-models get deploy purchase-propensity-predictor \
+                        -o jsonpath='revision {.metadata.annotations.deployment\\.kubernetes\\.io/revision}, image {.spec.template.spec.containers[0].image}{"\\n"}' '''
+                }
+            }
+        }
+    }
+    post {
+        failure {
+            script {
+                if (deployed && previousImage) {
+                    echo "Trả InferenceService về ${previousImage}"
+                    ci.tools rollout(previousImage)
+                }
+                if (trained && served) {
+                    echo "Trả alias production về v${served}"
+                    ci.tools """kubectl -n kubeflow run 'ml-alias-${ci.tag()}-${env.BUILD_NUMBER}' --rm -i --restart=Never --quiet \\
+                        --image='${mlRef}' --env=MLFLOW_TRACKING_URI=http://mlflow.ml.svc.cluster.local --command -- \\
+                        python -c 'import sys; from mlflow import MlflowClient; MlflowClient().set_registered_model_alias("purchase-propensity", "production", sys.argv[1])' '${served}'"""
+                }
+            }
+        }
+    }
+}

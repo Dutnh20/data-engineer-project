@@ -1,6 +1,7 @@
 # Image edai-ml: mọi bước của pipeline KFP purchase-propensity-training (T24, cổng promotion T25). Build trên edai/feature-repo để dùng
 # đúng Feast 0.69 và definitions.py (/repo) như feature server. Build: docker build -t edai/ml:dev ml
-FROM edai/feature-repo:dev
+ARG FEATURE_REPO_IMAGE=edai/feature-repo:dev
+FROM ${FEATURE_REPO_IMAGE}
 USER root
 # kfp cần protobuf < 7 nên pip hạ protobuf 7.x của Feast xuống 6.33; Feast 0.69 vẫn apply/đọc offline store được.
 # mlflow-skinny khớp server 3.16.0 (T22); đủ cho tracking, log_input và log_model của sklearn. Flavor sklearn của

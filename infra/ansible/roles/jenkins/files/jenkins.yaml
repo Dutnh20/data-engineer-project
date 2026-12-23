@@ -52,6 +52,8 @@ jobs:
         'stream-features': ['jenkins/stream-features.Jenkinsfile', 'jenkins/stream-push.sh', 'jenkins/common.groovy',
                             'spark_jobs/stream_features_push.py', 'spark_jobs/dp4_stream_to_silver.py', 'tests_spark/test_stream_push.py',
                             'infra/spark/.*'],
+        'ml-model': ['jenkins/ml-model.Jenkinsfile', 'jenkins/ml-fetch.sh', 'jenkins/ml_smoke.py', 'jenkins/common.groovy',
+                     'ml/.*', 'feature_repo/.*', 'infra/k8s/ml/purchase-propensity-isvc.yaml'],
       ]
       pipelines.each { name, paths ->
         pipelineJob(name) {

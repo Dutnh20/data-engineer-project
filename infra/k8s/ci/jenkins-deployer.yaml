@@ -105,3 +105,45 @@ kind: RoleBinding
 metadata: {name: jenkins-ci-jobs, namespace: ci}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: jenkins-ci-jobs}
 subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]
+---
+# CI/CD model ML (T57): pod gửi run KFP, pod tải model từ MLflow và pod trả alias, đều chạy trong namespace kubeflow.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: jenkins-ml-runner, namespace: kubeflow}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [""]
+    resources: [pods/log, pods/exec, pods/attach]
+    verbs: [get, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-ml-runner, namespace: kubeflow}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: jenkins-ml-runner}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]
+---
+# T57: cập nhật InferenceService purchase-propensity, chờ Deployment predictor, smoke test trong pod predictor.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: jenkins-ml-deployer, namespace: kserve-models}
+rules:
+  - apiGroups: [serving.kserve.io]
+    resources: [inferenceservices]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-ml-deployer, namespace: kserve-models}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: jenkins-ml-deployer}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]
