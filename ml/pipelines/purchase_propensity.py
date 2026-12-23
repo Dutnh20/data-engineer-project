@@ -150,6 +150,7 @@ def promote_model(model_name: str, version: str, min_auc: float) -> str:
 def purchase_propensity(feat_version: str = "ml_feat_v1", horizon_days: int = 7, max_iter: int = 200,
                         learning_rate: float = 0.1, max_leaf_nodes: int = 31,
                         model_name: str = "purchase-propensity", min_auc: float = 0.65):
+    """KFP pipeline: load from the Feast offline store, split by time, train, evaluate, then promote."""
     data = load_data(feat_version=feat_version, horizon_days=horizon_days)
     data.set_memory_request("1Gi").set_memory_limit("2Gi")  # measured peak ~0.9 GiB per point-in-time join
     data.set_env_variable("FEAST_S3_ENDPOINT", MINIO)
@@ -170,6 +171,7 @@ def purchase_propensity(feat_version: str = "ml_feat_v1", horizon_days: int = 7,
 
 
 def submit(host: str, arguments: dict, timeout: int) -> None:
+    """Submit a run to KFP at `host` and wait up to `timeout` seconds; raise unless it succeeds."""
     import kfp
 
     client = kfp.Client(host=host)
@@ -187,6 +189,7 @@ def submit(host: str, arguments: dict, timeout: int) -> None:
 
 
 def main() -> None:
+    """CLI: `compile <path>` to YAML, or `submit` a run."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("compile").add_argument("path")

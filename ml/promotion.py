@@ -15,12 +15,14 @@ AUC, LOG_LOSS, BASELINE = "test_roc_auc", "test_log_loss", "test_baseline_log_lo
 
 
 def should_promote(new: dict, min_auc: float, production: dict | None) -> bool:
+    """True when the new version meets min AUC, beats the baseline and is no worse than production on log loss."""
     # NaN compares False everywhere, so a broken metric never reaches production.
     return (new[AUC] >= min_auc and new[LOG_LOSS] < new[BASELINE]
             and (production is None or new[LOG_LOSS] <= production[LOG_LOSS]))
 
 
 def version_metrics(client, name: str, version: str) -> dict:
+    """Metrics of the run that produced version `version` of model `name`."""
     return client.get_run(client.get_model_version(name, version).run_id).data.metrics
 
 

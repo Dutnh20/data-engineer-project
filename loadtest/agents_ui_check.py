@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright
 
 
 def main(agent: str, question: str, expected: str, shot: str | None = None) -> int:
+    """Open the agent UI with Playwright, ask one question and check the answer contains `expected`; exit code."""
     base = os.environ.get("UI_URL", "https://agents.edai.localhost")
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="msedge", headless=True)

@@ -21,6 +21,7 @@ QUERIES = ["chính sách đổi trả", "phí giao hàng nội thành", "bảo h
 
 
 def tool_call(name: str, arguments: dict) -> bytes:
+    """JSON-RPC tools/call body for tool `name`."""
     return json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                        "params": {"name": name, "arguments": arguments}}).encode()
 
@@ -45,6 +46,7 @@ def call(url: str, data: bytes | None) -> str | None:
 
 
 def main(seconds: float, feature: str, rag: str, ml: str) -> None:
+    """Call the 3 MCP servers in a loop for `seconds` seconds; print calls, failures by kind and p95."""
     calls, failures, latencies = 0, {}, []
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:

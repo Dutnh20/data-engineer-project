@@ -31,6 +31,7 @@ def source_dataset(path):
 
 
 def s3_urn(bucket, table):
+    """URN DataHub của một bảng trên MinIO."""
     return b.make_dataset_urn("s3", f"{bucket}/{table}", "PROD")
 
 
@@ -81,6 +82,7 @@ def dataset(urn, name, description, props, tags, subtype, now_ms, fields=(), pla
 
 
 def job(flow, name, description, inputs=(), outputs=(), upstream_jobs=()):
+    """URN và aspect DataHub của một task trong flow: input, output và task chạy trước."""
     urn = b.make_data_job_urn_with_flow(flow, name)
     return urn, [
         MCP(entityUrn=urn, aspect=m.DataJobInfoClass(name=name, type="COMMAND", description=description, flowUrn=flow)),

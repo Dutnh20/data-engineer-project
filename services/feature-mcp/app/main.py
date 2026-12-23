@@ -27,6 +27,7 @@ STALE = "True when the feature store was unreachable and these are the last know
 
 
 class Settings(ServiceSettings):
+    """Settings read from environment variables."""
     feast_repo_path: str = "/repo"
     online_timeout_s: float = Field(default=0.5, gt=0, le=10)
     cache_size: int = Field(default=10_000, ge=0, le=1_000_000)

@@ -30,6 +30,7 @@ Probability = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 
 
 class Settings(ServiceSettings):
+    """Settings read from environment variables."""
     feast_repo_path: str = "/repo"
     online_timeout_s: float = Field(default=0.5, gt=0, le=10)
     kserve_url: str = "http://purchase-propensity-predictor.kserve-models.svc.cluster.local"
@@ -47,6 +48,7 @@ class Prediction(BaseModel):
 
 
 class KServeReply(BaseModel):
+    """KServe reply, strictly typed before it is trusted."""
     model_config = ConfigDict(strict=True)  # 0.5 or 1, never "0.5" or true
 
     predictions: list[Probability] = Field(min_length=1, max_length=1)

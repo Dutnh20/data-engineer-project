@@ -16,6 +16,7 @@ MODELS = ["edai-base", "edai-sql-v1", "edai-sql-v2"]
 
 
 def call(path, body=None):
+    """GET (body None) or POST JSON to the llm-d router; returns the JSON reply."""
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(ROUTER + path, data=data, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=120) as response:
@@ -23,6 +24,7 @@ def call(path, body=None):
 
 
 def same(a, b):
+    """Two SQL texts are equal ignoring extra whitespace, a trailing ';' and case."""
     return " ".join(a.rstrip().rstrip(";").split()).lower() == " ".join(b.rstrip().rstrip(";").split()).lower()
 
 

@@ -11,6 +11,7 @@ PASSAGE, QUERY = "passage: ", "query: "  # e5 cần tiền tố: "passage: " lú
 
 
 def load():
+    """Model embedding đã khóa revision, chạy trên CPU."""
     from sentence_transformers import SentenceTransformer
 
     return SentenceTransformer(MODEL, revision=REVISION, device="cpu")

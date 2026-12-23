@@ -10,12 +10,14 @@ import urllib.request
 
 
 def query(prom, expr):
+    """Prometheus instant query for one panel expression."""
     expr = expr.replace("$__range", "15m")  # Grafana variable; an instant query needs a fixed window
     url = f"{prom}/api/v1/query?query={urllib.parse.quote(expr)}"
     return json.load(urllib.request.urlopen(url, timeout=20))["data"]["result"]
 
 
 def main(prom, *files):
+    """Run every panel query of the dashboards, print the empty ones; returns 1 if any is empty."""
     empty = 0
     for path in files:
         board = json.load(open(path, encoding="utf-8"))

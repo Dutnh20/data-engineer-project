@@ -29,36 +29,43 @@ TaskText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 
 
 class Settings(ServiceSettings):
+    """Settings read from environment variables."""
     a2a_url: str = "http://agentgateway-mcp.agentgateway-system.svc.cluster.local/a2a"
     a2a_key: SecretStr = Field(min_length=1)  # the coordinator's gateway key, from Vault
     a2a_timeout_s: float = Field(default=150, gt=0, le=600)
 
 
 class Delegation(BaseModel):
+    """Answer of the agent the task was delegated to."""
     agent: str
     answer: str = Field(description="The agent's final answer")
     task_id: str = Field(description="A2A task id")
 
 
 class Part(BaseModel):
+    """One content part of an A2A artifact."""
     text: str = ""
 
 
 class Artifact(BaseModel):
+    """A2A artifact made of text parts."""
     parts: list[Part] = []
 
 
 class Status(BaseModel):
+    """A2A task status."""
     state: str
 
 
 class Task(BaseModel):
+    """A2A task returned by the gateway."""
     id: str
     status: Status
     artifacts: list[Artifact] = []
 
 
 class Result(BaseModel):
+    """Result of a JSON-RPC message/send call."""
     task: Task
 
 
@@ -75,6 +82,7 @@ def final_answer(task: Task) -> str:
 
 
 def build(settings: Settings | None = None) -> FastAPI:
+    """Build the FastAPI app with the MCP tool that delegates to an agent through the A2A gateway."""
     settings = settings or Settings()
     state: dict[str, httpx.AsyncClient] = {}
     mcp = EdaiMCPServer("a2a-delegate")

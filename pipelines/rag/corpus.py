@@ -18,6 +18,7 @@ def read_manifest(fs, version):
 
 
 def read_verified(fs, version, entry):
+    """Đọc file của manifest và kiểm SHA256; lỗi nếu file đã đổi sau khi công bố."""
     data = fs.cat(f"{RAW_BUCKET}/{version}/{entry['path']}")
     if hashlib.sha256(data).hexdigest() != entry["sha256"]:
         raise ValueError(f"{entry['path']} đã đổi sau khi công bố (SHA256 khác manifest)")

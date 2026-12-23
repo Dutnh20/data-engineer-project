@@ -28,10 +28,12 @@ def call(method, path, body=None):
 
 
 def production(name):
+    """Bản prompt có nhãn production của `name` (HTTPError 404 nếu chưa có)."""
     return call("GET", f"/api/public/v2/prompts/{urllib.parse.quote(name, safe='')}?label={LABEL}")
 
 
 def get(name, out):
+    """Ghi prompt production của `name` ra file `out`, in name/version/sha256 để log build truy được bản đã deploy."""
     prompt = production(name)
     text = prompt["prompt"]
     if prompt.get("type") != "text" or not isinstance(text, str) or not text.strip():
@@ -44,6 +46,7 @@ def get(name, out):
 
 
 def seed(name, path):
+    """Tạo version đầu của prompt từ file `path` nếu Langfuse chưa có bản production; đã có thì giữ nguyên."""
     try:
         print(f"{name}: đã có version {production(name)['version']}")
         return

@@ -24,6 +24,7 @@ class JsonFormatter(logging.Formatter):
         self.service = service
 
     def format(self, record: logging.LogRecord) -> str:
+        """Render a record as one JSON line, with trace_id/span_id when inside a span."""
         out = {
             "ts": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
             "level": record.levelname,
@@ -42,6 +43,7 @@ class JsonFormatter(logging.Formatter):
 
 
 def configure_logging(service: str, level: str) -> None:
+    """Send every log record of the process to stdout as JSON."""
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter(service))
     # force: drop the console handler the MCP SDK installs, so every line is JSON.
@@ -52,6 +54,7 @@ def configure_logging(service: str, level: str) -> None:
 
 
 def configure_tracing(app: FastAPI, service: str, version: str, otlp_endpoint: str | None) -> None:
+    """Export the app's traces to the OTLP collector (no endpoint: provider only)."""
     # The OTel API keeps the first global provider for the process, so it is set once.
     if not isinstance(trace.get_tracer_provider(), TracerProvider):
         provider = TracerProvider(resource=Resource.create({"service.name": service, "service.version": version}))

@@ -65,6 +65,7 @@ class EdaiMCPServer(MCPServer):
     """MCPServer whose every tools/call is counted, typed and timed. The SDK still turns errors into isError results."""
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        """Call the tool and record metrics and a log line per caller (from the header, only if well-formed)."""
         headers = context.headers if context is not None else None
         raw = (headers or {}).get(CALLER_HEADER, "")
         caller = raw if _CALLER.fullmatch(raw) else "unknown"

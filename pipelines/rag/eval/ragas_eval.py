@@ -55,6 +55,7 @@ async def mcp_search(url, key):
 
 
 def judge_and_metrics():
+    """Client LLM qua gateway và hai metric Ragas dùng chính model đó làm giám khảo."""
     from openai import AsyncOpenAI
     from ragas.llms import llm_factory
     from ragas.metrics.collections import ContextRecall, Faithfulness
@@ -94,6 +95,7 @@ async def evaluate(golden, search, client, metrics, concurrency):
 
 
 def summarize(rows, baseline):
+    """Điểm trung bình, số câu lỗi và kết quả cổng so với baseline."""
     scores = {name: mean([r.get(name) for r in rows]) for name in METRICS}
     errors = sum("error" in r for r in rows)
     return {"questions": len(rows), "errors": errors,
@@ -102,6 +104,7 @@ def summarize(rows, baseline):
 
 
 async def run(args):
+    """Chấm bộ golden của corpus version qua MCP gateway và LLM gateway."""
     import s3fs
 
     fs = s3fs.S3FileSystem(client_kwargs={"endpoint_url": os.environ["S3_ENDPOINT_URL"]})
@@ -112,6 +115,7 @@ async def run(args):
 
 
 def main(argv=None):
+    """CLI: in từng câu và bản tổng kết JSON, thoát 1 nếu cổng trượt."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--corpus-version", required=True)
     parser.add_argument("--limit", type=int, help="chỉ chấm N câu đầu (thử tay; cổng thật chấm cả bộ)")

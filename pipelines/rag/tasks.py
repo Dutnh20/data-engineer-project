@@ -43,16 +43,19 @@ ONLINE_COLUMNS = ["chunk_id", "chunk_text", "doc_id", "doc_type", "embedding", "
 
 
 def filesystem():
+    """s3fs tới MinIO theo endpoint của Feast."""
     import s3fs
 
     return s3fs.S3FileSystem(client_kwargs={"endpoint_url": d.S3_ENDPOINT})
 
 
 def offline_path(version):
+    """Đường dẫn Parquet offline của corpus version (không có tiền tố s3://)."""
     return f"{d.document_chunks_source.path.removeprefix('s3://').rstrip('/')}/corpus_version={version}/chunks.parquet"
 
 
 def feature_store():
+    """FeatureStore của feature_repo."""
     from feast import FeatureStore
 
     return FeatureStore(repo_path=REPO)
@@ -70,6 +73,7 @@ def online_table(store):
 
 
 def chunk(version):
+    """Đọc tài liệu đã kiểm SHA của corpus version, cắt chunk theo token và ghi Parquet tạm."""
     from transformers import AutoTokenizer
 
     fs = filesystem()
@@ -92,6 +96,7 @@ def chunk(version):
 
 
 def embed(version):
+    """Embed các chunk, kiểm số chiều khớp Feast rồi ghi Parquet offline lên MinIO."""
     table = pq.read_table(WORK / version / "chunks.parquet")
     vectors = encode(model(), PASSAGE, table.column("chunk_text").to_pylist())
     if vectors.shape[1] != d.EMBEDDING_DIM:
@@ -107,11 +112,13 @@ def embed(version):
 
 
 def read_offline(version):
+    """Bảng Parquet offline của corpus version."""
     with filesystem().open(offline_path(version), "rb") as f:
         return pq.read_table(f)
 
 
 def write_online(version):
+    """Ghi chunk của version vào online store rồi xóa các dòng cũ hơn lần chạy này (chunk đã bỏ)."""
     store = feature_store()
     df = read_offline(version).to_pandas()
     store.write_to_online_store("document_chunks", df[ONLINE_COLUMNS])
@@ -124,6 +131,7 @@ def write_online(version):
 
 
 def validate(version):
+    """Kiểm số chunk, embedding, online store và recall@5 trên bộ golden; ghi và trả báo cáo (passed)."""
     fs = filesystem()
     manifest = read_manifest(fs, version)
     local = pq.read_table(WORK / version / "chunks.parquet")
@@ -169,6 +177,7 @@ def validate(version):
 
 
 def run_id():
+    """Run ID của Airflow, đã lọc ký tự để dùng trong URN DataHub."""
     return re.sub(r"[^A-Za-z0-9_.:+-]", "_", os.environ.get("EDAI_AIRFLOW_RUN_ID") or "manual")
 
 
@@ -197,12 +206,14 @@ COMMANDS = {"chunk": chunk, "embed": embed, "write-online": write_online, "valid
 
 
 def version_arg(value):
+    """Kiểm tham số --corpus-version cho argparse."""
     if not VERSION.fullmatch(value):
         raise argparse.ArgumentTypeError("corpus version: chữ thường, số, '.', '_' hoặc '-'")
     return value
 
 
 def main(argv=None):
+    """CLI: chạy một task của DAG cho một corpus version."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=COMMANDS)
     parser.add_argument("--corpus-version", required=True, type=version_arg)

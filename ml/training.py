@@ -58,6 +58,7 @@ def split_by_time(frame: pd.DataFrame, fractions=(0.7, 0.15), gap=timedelta(days
 
 
 def feature_columns(frame: pd.DataFrame) -> list[str]:
+    """Feature columns: every column except the keys and the label."""
     return [c for c in frame.columns if c not in (*KEYS, LABEL)]
 
 
@@ -80,6 +81,7 @@ def evaluate(model, frame: pd.DataFrame, prior: float) -> dict:
 
 
 def describe(frame: pd.DataFrame) -> dict:
+    """Row count, positive rate and snapshot time range of a split."""
     t = frame["event_timestamp"]
     return {"rows": int(len(frame)), "positive_rate": float(frame[LABEL].mean()),
             "first_snapshot": t.min().isoformat(), "last_snapshot": t.max().isoformat()}

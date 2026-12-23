@@ -29,11 +29,13 @@ BURST = int(os.environ.get("BURST", "3000"))
 
 
 def show(**fields):
+    """Print one JSON result line."""
     print(json.dumps(fields, ensure_ascii=False), flush=True)
 
 
 @asynccontextmanager
 async def session(key, **headers):
+    """MCP session through the gateway with API key `key` (optional extra headers)."""
     async with (
         httpx2.AsyncClient(headers={"Authorization": f"Bearer {key}", **headers}, timeout=10) as hc,
         streamable_http_client(URL, http_client=hc) as streams,
@@ -44,6 +46,7 @@ async def session(key, **headers):
 
 
 async def outcome(s, tool):
+    """Call `tool` in session `s`; returns 'ok', the tool error, or 'rejected: ...' when the gateway blocks it."""
     try:
         result = await s.call_tool(tool, CALLS[tool])
     except Exception as exc:  # a JSON-RPC error from the gateway
@@ -54,6 +57,7 @@ async def outcome(s, tool):
 
 
 async def main():
+    """Check the gateway: key auth, NetworkPolicy, per-agent tool scopes, caller spoofing and rate limit."""
     async with httpx.AsyncClient(timeout=10) as c:
         for case, headers in [("no key", {}), ("wrong key", {"Authorization": "Bearer not-a-key"})]:
             r = await c.post(URL, json=INIT, headers={**MCP_ACCEPT, **headers})

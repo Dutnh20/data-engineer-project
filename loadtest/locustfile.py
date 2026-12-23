@@ -19,23 +19,28 @@ CHUNK_IDS = Path(__file__).with_name("chunk_ids.txt").read_text().split()[:KEYS]
 
 
 class WebApiUser(HttpUser):
+    """Virtual user calling the Web API through NGINX: 3 feature reads per chunk read."""
     wait_time = between(0.5, 1.5)
 
     def on_start(self):
+        """Trust the local CA and send the API key on every request of this user."""
         self.client.verify = os.environ.get("EDAI_CA", str(Path.home() / ".edai" / "edai-local-ca.crt"))
         self.client.headers["X-API-Key"] = os.environ["EDAI_API_KEY"]
 
     @task(3)
     def user_features(self):
+        """GET the features of a random customer."""
         self.client.get(f"/v1/users/{random.randint(1, KEYS)}/features", name="/v1/users/{id}/features")
 
     @task(1)
     def chunk(self):
+        """GET one RAG chunk by a real ID."""
         self.client.get(f"/v1/chunks/{random.choice(CHUNK_IDS)}", name="/v1/chunks/{id}")
 
 
 @events.quitting.add_listener
 def check_sla(environment, **_):
+    """On quit: compare p95 and failure ratio with the SLA, exit code 1 if missed."""
     total = environment.stats.total
     p95 = total.get_response_time_percentile(0.95)
     met = total.num_requests > 0 and total.fail_ratio <= SLA_FAIL_RATIO and p95 <= SLA_P95_MS

@@ -25,11 +25,13 @@ TopK = Annotated[int, Field(ge=1, le=20, description="Number of chunks to return
 
 
 class Settings(ServiceSettings):
+    """Settings read from environment variables."""
     feast_repo_path: str = "/repo"
     search_timeout_s: float = Field(default=2.0, gt=0, le=30)
 
 
 class ChunkHit(BaseModel):
+    """One retrieved chunk and its similarity."""
     chunk_id: str
     doc_id: str = Field(description="Source document, e.g. shipping-ha-noi, returns-electronics, faq-coupon")
     doc_type: str = Field(description="shipping_policy, returns_policy, faq or product")

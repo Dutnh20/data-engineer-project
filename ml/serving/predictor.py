@@ -18,6 +18,7 @@ MAX_INSTANCES = 1000
 
 
 def finite_number(value) -> bool:
+    """True for a finite int or float; bool, NaN, infinity and strings are rejected."""
     try:
         return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
     except OverflowError:  # an int beyond float range
@@ -42,11 +43,13 @@ def to_frame(payload, names: list[str]) -> pd.DataFrame:
 
 
 class PurchaseModel(Model):
+    """KServe model: loads the MLflow sklearn model baked into the image, returns 7-day purchase probability."""
     def __init__(self, name: str, path: str, version: str):
         super().__init__(name)
         self.path, self.version = path, version
 
     def load(self) -> bool:
+        """Load the model and warm it with one call so the first request is not slow; True when ready."""
         # The MLflow sklearn flavor reads MLmodel, so the skops trusted types recorded at training time apply here.
         self.clf = mlflow.sklearn.load_model(self.path)
         self.names = list(self.clf.feature_names_in_)
@@ -55,6 +58,7 @@ class PurchaseModel(Model):
         return self.ready
 
     def predict(self, payload, headers=None, response_headers=None) -> dict:
+        """Purchase probability per instance, with the model version."""
         probabilities = self.clf.predict_proba(to_frame(payload, self.names))[:, 1]
         return {"predictions": probabilities.tolist(), "model_version": self.version}
 

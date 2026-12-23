@@ -45,6 +45,7 @@ def online_entities_at(store: FeatureStore, fv, ts: datetime) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Đọc tham số, chạy materialize tăng dần tới --end và ghi báo cáo JSON; trả mã thoát."""
     parser = argparse.ArgumentParser(description="Feast materialize tăng dần cho customer_orders_90d")
     parser.add_argument("--end", required=True, type=datetime.fromisoformat, help="mốc cuối tối đa, ISO 8601")
     parser.add_argument("--report", required=True, type=Path)

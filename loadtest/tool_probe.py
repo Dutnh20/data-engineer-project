@@ -16,6 +16,7 @@ HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text
 
 
 def caller(deadline: float) -> list[tuple[str, float]]:
+    """Call ml_predict_purchase until `deadline`; returns [(outcome, seconds)] per call."""
     calls = []
     while time.monotonic() < deadline:
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
