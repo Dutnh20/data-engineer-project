@@ -1,0 +1,49 @@
+Chạy lại CI cho commit đang nộp (T65: docstring + scripts/check_docs.py), Jenkins local, 2026-12-23 (giờ log là UTC),
+commit 3ecfbf99cfd9. Mỗi lần chỉ chạy một job (không song song) để ổ D: và RAM của máy dev chịu được.
+
+== rag-pipeline #7: ABORTED (chủ động dừng), không deploy gì
+  Build image           SUCCESS  660 s   build lại từ đầu feature-repo, rag-tasks, rag-eval:3ecfbf99cfd9 (cache build đã bị xoá
+                                         sau sự cố ổ đầy lúc 17:32 hôm trước), đẩy lên localhost:5000
+  Tôi abort ở stage Test khi ổ D: còn 3,2 GB: build và k3d còn cần khoảng 5 GB, watchdog sẽ dừng node ở 2,5 GB.
+  Deploy + chạy DAG / Smoke / Ragas gate bị bỏ qua -> biến edai_rag_image vẫn là rag-tasks:4a25487834cd.
+  Sau đó: xoá bản local của các tag image cũ (registry còn giữ), compact docker_data.vhdx: 150,3 -> 143,6 GiB, D: 9,95 GB.
+
+== rag-pipeline #8: SUCCESS, "Started by user admin"
+  Build image           SUCCESS    9 s   cache của #7
+  Chunking + governance SUCCESS   15 s   50 passed (test_rag_chunk, test_rag_governance, test_rag_eval_gate, trong image vừa build)
+  DAG                   SUCCESS    4 s   11/11 PASS tests_airflow/test_dags.py
+  Deploy + chạy DAG     SUCCESS  214 s   edai_rag_image = localhost:5000/edai/rag-tasks:3ecfbf99cfd9, run ci-3ecfbf99cfd9-8: success
+  Smoke rag-mcp         SUCCESS    5 s   {"ok": true, "hits": [["returns-fashion", 0.8961], ["returns-electronics", 0.89547], ...]}
+  Ragas gate            SUCCESS  100 s   50 câu golden, 0 lỗi: faithfulness 0.99 (min 0.94), context_recall 1.0 (min 0.95), passed true
+  ổ D: thấp nhất trong build 8,91 GB.
+
+== coordinator #6, #7, #8: FAILURE ở Golden check, các stage khác xanh
+  Build image           SUCCESS          a2a-delegate:3ecfbf99cfd9
+  Test                  SUCCESS          34 passed, coverage 100% (ngưỡng 90%)
+  Deploy MCP server     SUCCESS          helm upgrade --atomic a2a-delegate
+  Prompt từ Langfuse    SUCCESS          coordinator langfuse-version=2, sha256 902541ae... = sha256 trong cluster
+  Deploy agent          SUCCESS
+  Golden check          FAILED           #6: 1/3, #7: 2/3, #8: 2/3 hội thoại đạt
+  Post (rollback)       SUCCESS          "Rollback was a success!": a2a-delegate về image 95719d6aee71, 2/2 Ready
+
+  Câu golden                                        #6     #7     #8
+  KH 7: số đơn 90 ngày + xác suất mua 7 ngày        PASS   PASS   FAIL (ml-mcp: feature store timeout)
+  Hàng điện tử đổi trả bao nhiêu ngày               FAIL   FAIL   PASS      (#6, #7: rag-mcp: document search timed out)
+  Xác suất KH 12 mua trong 7 ngày                   FAIL   PASS   PASS      (#6: ml-mcp: feature store timeout)
+  Mọi lần trượt đều là upstream_timeout của MCP tool (đọc online store 0,5 s ở ml-mcp, tìm kiếm 2 s ở rag-mcp);
+  agent luôn gọi đúng tool (wrong tools 0), và mỗi câu đều đạt ít nhất một lần.
+
+  Vì sao timeout: máy dev thiếu RAM khi chạy agent.
+    Windows còn trống 0,7-0,9 GB, Memory Compression 2,2 GB; VM Docker dùng swap khoảng 6 GB.
+    workingset_refault_file 157-264 MB/s khi rảnh, cao nhất 564 MB/s trong build #7 (> 100 MB/s là kết quả không tin được,
+    xem docs/edai2/observability.md mục 5).
+    Gọi thẳng rag_search_chunks trong pod sau khi rảnh: lần đầu 1062 ms, hai lần sau 133 ms và 110 ms (đúng returns-electronics).
+    Build #8 chạy kèm tải nền nhẹ (caller=warm-probe, 1 lời gọi mỗi 10 s vào rag-mcp và ml-mcp) mà lời gọi nền vẫn có lúc
+    timeout: rag 2077-2251 ms, ml 833-1045 ms.
+  Không sửa code hay nới timeout để ép CI qua. Bản chạy xanh của job này trên commit trước: jenkins_coordinator_v1.txt;
+  commit T65 không đổi logic (chỉ docstring), mọi bộ test chạy lại xanh trên đúng code này.
+
+== data-agent, stream-features: không chạy lại
+  data-agent build lại rag-mcp (có torch) và feature-mcp từ đầu, cần khoảng 11 GB trên D: (còn 8,1 GB), và golden check
+  của nó gặp cùng giới hạn RAM như coordinator. Với stream-features, commit này chỉ thêm 1 dòng docstring vào
+  infra/spark/fetch_jars.py. Bản chạy xanh trước đó của hai job: docs/edai2/cicd.md.

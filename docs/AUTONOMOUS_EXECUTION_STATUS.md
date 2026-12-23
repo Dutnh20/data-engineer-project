@@ -37,6 +37,12 @@ Cập nhật lần cuối: 2026-12-23.
   Đang tạm tắt để có RAM: feature-mcp, ml-mcp, a2a-delegate (0 replica; trả về 1, 1, 2), Kafka, feast-server, `edai-stream-push`.
   Đang chạy: llm-server, rag-mcp, Airflow, Jenkins.
 - 2026-12-23 17:32 (sau T65): watchdog dừng node k3d, D: còn 2,2 GB (`docker_data.vhdx` 162,4 GB). Commit T65 chạm đường dẫn của cả 4 job nên Jenkins chạy 4 build cùng lúc; đã dừng cả 4 (ABORTED), trả Variable `edai_rag_image` về `rag-tasks:4a25487834cd` (online store vẫn 444 chunk, Parquet offline không bị ghi vì MinIO từ chối), tạm dừng Jenkins (`edai-ci`) và Airflow. Đã xử lý: xoá build cache (11,7 GB) và image tag `2c840f2324a6` của build bị dừng (2,7 GB), fstrim, compact vhdx (UAC, 151,5 -> 142,4 GiB): D: còn 11 GB. Đã bật lại node, Vault (unseal), Jenkins, Airflow; 43 pod Running. `edai-stream-push` đang dừng với restart=no (Kafka tắt); khi bật Kafka lại thì `docker update --restart=on-failure:5 edai-stream-push` rồi `docker start`.
+- 2026-12-23 (chạy lại CI cho commit 3ecfbf9): `rag-pipeline` #8 xanh toàn bộ (Ragas 0.99/1.0); Variable `edai_rag_image` =
+  `rag-tasks:3ecfbf99cfd9`. `coordinator` #6–#8 trượt golden check vì MCP tool timeout do thiếu RAM (Windows còn 0,7 GB,
+  refault 157–564 MB/s), rollback chạy đúng; data-agent và stream-features không chạy lại. Chi tiết:
+  [jenkins_rerun_t65.txt](edai2/evidence/jenkins_rerun_t65.txt). Đã xoá bản local image cũ (registry còn giữ) và compact lần nữa:
+  vhdx 143,6 GiB, D: còn khoảng 8 GB. Cache build hiện chỉ còn cho image RAG: job khác build lại từ đầu (data-agent khoảng 11 GB).
+  Sau khi chạy: ml-mcp và a2a-delegate trả về 0 replica như trước, Langfuse tắt.
 - `llm-server` (vLLM) chạy trên GPU, dùng 6,6/8 GB VRAM. Tắt bằng `kubectl -n llm scale deploy/llm-server --replicas=0` trước khi bật Ollama.
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
   `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`

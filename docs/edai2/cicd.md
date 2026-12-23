@@ -47,6 +47,9 @@ flowchart LR
 | `coordinator` | R35 | Chạy xanh, prompt mới từ Langfuse đã thử: [jenkins_coordinator_v1.txt](evidence/jenkins_coordinator_v1.txt) |
 | `stream-features` | R36 | Chạy xanh, rollback đã thử: [jenkins_stream_features_v1.txt](evidence/jenkins_stream_features_v1.txt) |
 
+Chạy lại trên commit nộp (3ecfbf9): `rag-pipeline` xanh toàn bộ kể cả cổng Ragas; golden check của `coordinator` trượt
+vì MCP tool timeout do máy dev thiếu RAM, rollback chạy đúng. Chi tiết và số đo: [jenkins_rerun_t65.txt](evidence/jenkins_rerun_t65.txt).
+
 Job chỉ chạy khi commit đụng tới đường dẫn của nó (danh sách trong
 [jenkins.yaml](../../infra/ansible/roles/jenkins/files/jenkins.yaml)). Bước dùng chung nằm ở
 [common.groovy](../../jenkins/common.groovy).
