@@ -91,7 +91,7 @@ pipeline {
         }
     }
     post {
-        failure {
+        unsuccessful { // cả khi bị hủy hoặc quá giờ (ABORTED), không chỉ FAILURE
             script {
                 if (deployed && previousImage) {
                     echo "Trả InferenceService về ${previousImage}"
