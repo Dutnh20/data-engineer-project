@@ -8,8 +8,8 @@ import hashlib
 import json
 import unicodedata
 
-CHUNK_TOKENS = 256
-OVERLAP_TOKENS = 32
+CHUNK_TOKENS = 16
+OVERLAP_TOKENS = 2
 
 
 def chunk_id(corpus_version, doc_id, chunk_index):
