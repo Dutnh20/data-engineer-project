@@ -194,3 +194,5 @@ spec:
             - apiKey.agent == "data-agent" && (mcp.tool.name.startsWith("feature_") || mcp.tool.name.startsWith("rag_"))
             - apiKey.agent == "ml-rag-agent" && mcp.tool.name in ["feature_get_user_features", "ml_predict_purchase", "rag_search_chunks"]
             - apiKey.agent == "coordinator" && mcp.tool.name == "a2a_delegate"
+            # T63: the Ragas gate (Job rag-eval in namespace ci) retrieves like an agent would, and nothing else
+            - apiKey.agent == "rag-eval" && mcp.tool.name == "rag_search_chunks"

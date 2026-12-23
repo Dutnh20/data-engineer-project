@@ -1,8 +1,8 @@
-// CI/CD của RAG pipeline (T53, R33): build image -> test -> deploy vào Airflow -> chạy DAG -> smoke rag-mcp.
+// CI/CD của RAG pipeline (T53, R33): build image -> test -> deploy vào Airflow -> chạy DAG -> smoke rag-mcp -> cổng Ragas (T63, R56).
 // Deploy = đổi Variable edai_rag_image mà DAG edai_rag_pipeline đọc; lỗi sau bước đó thì trả image cũ và chạy lại DAG,
 // để online store về đúng index của bản trước.
 // shortcut: Airflow là container Compose trên cùng Docker với Jenkins (docker exec), chỉ có ở máy dev; lên cloud thì đổi sang REST API.
-def ci, ref, previous
+def ci, ref, evalRef, previous
 def deployed = false
 AIRFLOW = 'edai-synthetic-airflow-1' // không có def: hàm bên dưới chỉ thấy biến của binding
 DAG = 'edai_rag_pipeline'
@@ -35,6 +35,7 @@ pipeline {
                 script {
                     def base = ci.buildPush('feature-repo', 'feature_repo/Dockerfile', 'feature_repo')
                     ref = ci.buildPush('rag-tasks', 'pipelines/rag/Dockerfile', 'pipelines', [FEATURE_REPO_IMAGE: base])
+                    evalRef = ci.buildPush('rag-eval', 'pipelines/rag/eval/Dockerfile', 'pipelines')
                 }
             }
         }
@@ -44,7 +45,7 @@ pipeline {
                     steps {
                         sh """docker run --rm --volumes-from "\$HOSTNAME" -w "\$WORKSPACE" -e PYTHONPATH="\$WORKSPACE:/repo" \
                                 -e PYTHONDONTWRITEBYTECODE=1 --entrypoint sh '${ref}' -c 'pip install -q --user pytest==9.2.0 hypothesis==6.173.3 &&
-                                python -m pytest -q -p no:cacheprovider tests/test_rag_chunk.py tests/test_rag_governance.py'"""
+                                python -m pytest -q -p no:cacheprovider tests/test_rag_chunk.py tests/test_rag_governance.py tests/test_rag_eval_gate.py'"""
                     }
                 }
                 stage('DAG') {
@@ -76,6 +77,11 @@ pipeline {
         }
         stage('Smoke rag-mcp') {
             steps { script { ci.tools 'kubectl -n mcp exec -i deploy/rag-mcp -- python - < jenkins/rag_smoke.py' } }
+        }
+        stage('Ragas gate') {
+            // 50 câu golden qua rag-mcp và LLM gateway: faithfulness, context recall không thấp hơn baseline quá 0,05
+            // (pipelines/rag/eval). Bắt được thay đổi chunking làm mất đáp án khỏi top-5 mà recall@5 theo tài liệu không thấy.
+            steps { script { ci.tools "bash jenkins/rag-eval.sh '${evalRef}'" } }
         }
     }
     post {

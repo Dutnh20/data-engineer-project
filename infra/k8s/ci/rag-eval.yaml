@@ -1,0 +1,41 @@
+# Cổng Ragas (T63, R56): khoá và mạng cho Job rag-eval (rag-eval-job.yaml, Jenkins chạy sau khi DAG RAG ghi index mới).
+# Khoá do `cluster.sh rag-eval` sinh một lần vào Vault, không in ra:
+#   edai/llm-api-keys  field ragas     client của LLM gateway (giới hạn token/request riêng)
+#   edai/mcp-agent-keys field rag-eval danh tính của MCP gateway, chỉ được gọi rag_search_chunks (infra/k8s/mcp/gateway.yaml)
+#   edai/rag-eval      s3-secret-key   user MinIO rag-eval, chỉ GetObject trên bucket rag-raw (đọc bộ golden)
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: rag-eval
+  namespace: ci
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  target:
+    name: rag-eval
+  data:
+    - secretKey: llm-key
+      remoteRef: {key: edai/llm-api-keys, property: ragas.key}
+    - secretKey: mcp-key
+      remoteRef: {key: edai/mcp-agent-keys, property: rag-eval.key}
+    - secretKey: s3-secret-key
+      remoteRef: {key: edai/rag-eval, property: s3-secret-key}
+---
+# Câu hỏi, chunk và câu trả lời không ra khỏi máy: Job chỉ tới được địa chỉ nội bộ (pod, Service, mạng Docker của MinIO).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rag-eval
+  namespace: ci
+spec:
+  podSelector:
+    matchLabels:
+      app: rag-eval
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 10.0.0.0/8}
+        - ipBlock: {cidr: 172.16.0.0/12}
+        - ipBlock: {cidr: 192.168.0.0/16}

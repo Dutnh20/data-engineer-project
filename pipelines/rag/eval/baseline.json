@@ -1,0 +1,7 @@
+{
+  "faithfulness": 0.99,
+  "context_recall": 1.0,
+  "corpus_version": "v1",
+  "chunking": "256 token, overlap 32",
+  "measured": "2026-12-23, 50 câu golden, 2 lần chấm: faithfulness 0.99 và 1.0, context_recall 1.0 cả hai lần"
+}

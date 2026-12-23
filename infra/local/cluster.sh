@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|rag-eval|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -520,6 +520,30 @@ EOF
     fi
     printf '%s\n' "$s3_pw" | minio_user silver stream-push stream-push-rw '"s3:*"'
     ;;
+  rag-eval)
+    # T63 (R56): what the Ragas gate Job (infra/k8s/ci/rag-eval*.yaml, run by jenkins/rag-eval.sh) needs. Its keys are
+    # generated once into Vault and never printed: LLM gateway client `ragas`, MCP gateway identity `rag-eval` (allowed only
+    # rag_search_chunks), MinIO user rag-eval (GetObject on rag-raw, for the golden set).
+    link_data
+    vault_root 'vault kv get -field=ragas secret/edai/llm-api-keys >/dev/null 2>&1' </dev/null ||
+      printf '{"ragas":{"key":"%s","metadata":{"client":"ragas"}}}' "$(openssl rand -hex 24)" |
+        vault_root 'vault kv patch secret/edai/llm-api-keys - >/dev/null'
+    vault_root 'vault kv get -field=rag-eval secret/edai/mcp-agent-keys >/dev/null 2>&1' </dev/null ||
+      printf '{"rag-eval":{"key":"%s","metadata":{"agent":"rag-eval"}}}' "$(openssl rand -hex 24)" |
+        vault_root 'vault kv patch secret/edai/mcp-agent-keys - >/dev/null'
+    if vault_root 'vault kv get secret/edai/rag-eval >/dev/null 2>&1' </dev/null; then
+      s3_pw=$(vault_root 'vault kv get -field=s3-secret-key secret/edai/rag-eval' </dev/null | tr -d '\r')
+    else
+      s3_pw=$(openssl rand -hex 24)
+      printf '{"s3-secret-key":"%s"}' "$s3_pw" | vault_root 'vault kv put secret/edai/rag-eval - >/dev/null'
+    fi
+    printf '%s\n' "$s3_pw" | minio_user rag-raw rag-eval rag-eval-read '"s3:GetObject"'
+    kubectl --context k3d-edai apply -f ../k8s/ci/jenkins-deployer.yaml -f ../k8s/mcp/gateway.yaml -f ../k8s/ci/rag-eval.yaml
+    for es in agentgateway-system/llm-api-keys mcp/mcp-agent-keys ci/rag-eval; do # gateways pick up the new keys now
+      kubectl --context k3d-edai -n "${es%/*}" annotate externalsecret "${es#*/}" force-sync="$(date +%s)" --overwrite >/dev/null
+      kubectl --context k3d-edai -n "${es%/*}" wait --for=condition=Ready externalsecret "${es#*/}" --timeout=2m
+    done
+    ;;
   chaos)
     # T64 (R57): faults E1-E4 with and without protection (~8 minutes, no LLM). Chaos Mesh is only there while this runs: its
     # daemon is privileged. PYTHON = a python with loadtest/requirements.txt.
@@ -543,7 +567,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|rag-eval|down" >&2
     exit 2
     ;;
 esac

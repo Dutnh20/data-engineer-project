@@ -10,7 +10,6 @@ Dùng: python -m pipelines.rag.tasks <lệnh> --corpus-version v1. Lỗi kiểm 
 """
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -26,11 +25,11 @@ from psycopg import sql
 
 import definitions as d  # repo Feast trong image (/repo): endpoint, bucket, đường dẫn nguồn, số chiều
 from pipelines.rag.chunking import chunk_document
+from pipelines.rag.corpus import RAW_BUCKET, read_golden, read_manifest, read_verified
 from pipelines.rag.embedding import MODEL, MODEL_ID, PASSAGE, QUERY, REVISION, encode, load as model
 
 VERSION = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")  # giống edai_generator.rag_corpus: thành prefix S3
 DOC_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
-RAW_BUCKET = os.environ.get("RAG_RAW_BUCKET", "rag-raw")
 WORK = Path(os.environ.get("RAG_WORK_DIR", "/data/rag"))
 REPO = os.environ.get("FEAST_REPO_PATH", "/repo")
 GOLDEN_MIN_RECALL = 0.9
@@ -51,22 +50,6 @@ def filesystem():
 
 def offline_path(version):
     return f"{d.document_chunks_source.path.removeprefix('s3://').rstrip('/')}/corpus_version={version}/chunks.parquet"
-
-
-def read_manifest(fs, version):
-    """Manifest của corpus đã công bố; _READY.json phải có và trỏ đúng bản corpus đó."""
-    ready = json.loads(fs.cat(f"{RAW_BUCKET}/{version}/_READY.json"))
-    manifest = json.loads(fs.cat(f"{RAW_BUCKET}/{version}/manifest.json"))
-    if ready["corpus_sha256"] != manifest["corpus_sha256"] or manifest["corpus_version"] != version:
-        raise ValueError(f"_READY.json và manifest.json của {version} không cùng một corpus")
-    return manifest
-
-
-def read_verified(fs, version, entry):
-    data = fs.cat(f"{RAW_BUCKET}/{version}/{entry['path']}")
-    if hashlib.sha256(data).hexdigest() != entry["sha256"]:
-        raise ValueError(f"{entry['path']} đã đổi sau khi công bố (SHA256 khác manifest)")
-    return data
 
 
 def feature_store():
@@ -154,8 +137,7 @@ def validate(version):
     online = store.get_online_features(features=["document_chunks:chunk_text"],
                                        entity_rows=[{"chunk_id": i} for i in ids]).to_dict()
 
-    golden_entry = manifest["golden_qa"]
-    golden = [json.loads(line) for line in read_verified(fs, version, golden_entry).decode().splitlines()]
+    golden = read_golden(fs, version)
     queries = encode(model(), QUERY, [q["question"] for q in golden])
     misses = []
     for qa, vector in zip(golden, queries):

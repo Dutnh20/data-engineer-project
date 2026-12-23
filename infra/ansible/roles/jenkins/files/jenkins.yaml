@@ -38,7 +38,8 @@ jobs:
       // tên job: [Jenkinsfile, các đường dẫn khác mà commit đụng tới thì job chạy]
       def pipelines = [
         'base-check': ['jenkins/base-check.Jenkinsfile', 'jenkins/common.groovy'],
-        'rag-pipeline': ['jenkins/rag-pipeline.Jenkinsfile', 'jenkins/rag_smoke.py', 'jenkins/common.groovy', 'pipelines/.*',
+        'rag-pipeline': ['jenkins/rag-pipeline.Jenkinsfile', 'jenkins/rag_smoke.py', 'jenkins/rag-eval.sh', 'jenkins/common.groovy',
+                         'pipelines/.*', 'infra/k8s/ci/rag-eval-job.yaml',
                          'feature_repo/.*', 'airflow/dags/edai_rag_pipeline.py', 'airflow/dags/edai_common.py',
                          'tests/test_rag_.*', 'tests_airflow/test_dags.py'],
         'data-agent': ['jenkins/agent.Jenkinsfile', 'jenkins/langfuse_prompt.py', 'jenkins/test-service.sh', 'jenkins/common.groovy',

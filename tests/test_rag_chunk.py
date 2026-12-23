@@ -9,7 +9,7 @@ import re
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from pipelines.rag.chunking import chunk_document, chunk_id, sections, windows
+from pipelines.rag.chunking import CHUNK_TOKENS, chunk_document, chunk_id, sections, windows
 
 
 def tokenizer(text, add_special_tokens=False, return_offsets_mapping=True):
@@ -51,7 +51,7 @@ def test_chunk_carries_title_and_heading_and_metadata():
     pytest.param(481, [(0, 256), (224, 480), (448, 481)], id="bva-three-windows"),
 ])
 def test_window_boundaries(tokens, expected):
-    assert windows(tokens) == expected
+    assert windows(tokens, 256, 32) == expected  # thuật toán cửa sổ, không phụ thuộc cấu hình đang dùng
 
 
 @pytest.mark.parametrize(("size", "overlap"), [
@@ -103,4 +103,4 @@ def test_every_token_lands_in_a_chunk(words):
     chunks = chunk_document("doc-1", "faq", doc(words), "v1", tokenizer)
     seen = {w for c in chunks for w in c["chunk_text"].split("\n", 1)[1].split()}
     assert seen == {f"w{i}" for i in range(words)}
-    assert all(len(c["chunk_text"].split("\n", 1)[1].split()) <= 256 for c in chunks)
+    assert all(len(c["chunk_text"].split("\n", 1)[1].split()) <= CHUNK_TOKENS for c in chunks)
