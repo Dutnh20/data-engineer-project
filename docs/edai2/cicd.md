@@ -46,6 +46,7 @@ flowchart LR
 | `data-agent` | R34 | Chạy xanh, rollback và prompt mới từ Langfuse đã thử: [jenkins_data_agent_v1.txt](evidence/jenkins_data_agent_v1.txt) |
 | `coordinator` | R35 | Chạy xanh, prompt mới từ Langfuse đã thử: [jenkins_coordinator_v1.txt](evidence/jenkins_coordinator_v1.txt) |
 | `stream-features` | R36 | Chạy xanh, rollback đã thử: [jenkins_stream_features_v1.txt](evidence/jenkins_stream_features_v1.txt) |
+| `ml-model` | Tùy chọn (T57) | Chạy xanh, rollback đã thử: [jenkins_ml_model_v1.txt](evidence/jenkins_ml_model_v1.txt) |
 
 Chạy lại trên commit nộp (3ecfbf9): `rag-pipeline` xanh toàn bộ kể cả cổng Ragas; golden check của `coordinator` trượt
 vì MCP tool timeout do máy dev thiếu RAM, rollback chạy đúng. Chi tiết và số đo: [jenkins_rerun_t65.txt](evidence/jenkins_rerun_t65.txt).
@@ -148,7 +149,25 @@ Kết quả 2026-12-23:
   checkpoint), Jenkins chạy lại container cũ. Smoke chạy tay sau đó đúng sau 15 s.
 - Build 4 xanh: online đúng sau 10 s.
 
-## 7. Lỗi đã gặp
+## 7. T57: model ML (tùy chọn)
+
+[ml-model.Jenkinsfile](../../jenkins/ml-model.Jenkinsfile) train lại model khi commit đụng tới `ml/` hoặc repo Feast, và chỉ deploy
+khi cổng promotion chọn version mới. Cần KFP, MLflow và predictor đang chạy; mỗi lần khoảng 8 phút, phần lớn là train.
+
+| Stage | Làm gì | Trượt thì |
+|---|---|---|
+| Build image | `feature-repo` rồi `ml` dựa trên bản vừa build | Dừng |
+| Test | `ml/tests` trong image vừa build | Dừng |
+| Train (KFP) | Ghi lại version đang phục vụ, chạy pipeline KFP bằng image của commit, rồi tải model mang alias `production` ([ml-fetch.sh](../../jenkins/ml-fetch.sh)) | Trả alias |
+| Build predictor | Chỉ khi `production` đã đổi: đóng model vào image `purchase-model:<commit>-v<version>`, chạy test predictor trong đó | Trả alias |
+| Deploy | Đổi image của InferenceService, đợi rollout xong đúng image đó | Rollback |
+| Smoke | Gửi input mẫu của model tới predictor ([ml_smoke.py](../../jenkins/ml_smoke.py)): xác suất trong [0, 1] và đúng version vừa promote | Rollback |
+
+**Rollback.** Jenkins trả InferenceService về image cũ và alias `production` về version đang phục vụ trước đó, cả khi build bị hủy
+hoặc quá giờ. Giới hạn: hủy lúc đang train không dừng workflow KFP. Workflow đó vẫn có thể promote một version; build kế tiếp
+thấy alias khác version đang phục vụ thì sẽ deploy. Muốn dừng hẳn thì Terminate run trong UI của KFP.
+
+## 8. Lỗi đã gặp
 
 | Hiện tượng | Nguyên nhân | Cách xử lý |
 |---|---|---|
@@ -165,3 +184,5 @@ Kết quả 2026-12-23:
 | Log hiện `edai-****` thay cho tên container | Access key `stream-push` lấy từ Vault, nên Jenkins che mọi chỗ có chuỗi đó | Chỉ secret key đi qua `withVault` |
 | Deploy trượt nhưng log không có lỗi | Container đã bị khởi động lại, 30 dòng log cuối chỉ là lúc khởi động lần sau | In thêm dòng lỗi của mọi lần chạy |
 | Mọi thay đổi cấu hình chunk đều trượt ở unit test, không tới được cổng chất lượng | Test BVA của cửa sổ chunk gọi `windows()` với cấu hình mặc định | Test truyền rõ 256/32: test kiểm thuật toán, cổng Ragas kiểm cấu hình |
+| Chạy lại cùng commit nhưng predictor vẫn là model cũ (`ml-model`) | Tag image chỉ có commit nên trùng tag, KServe không thấy gì đổi | Tag có cả version model; smoke so version với alias vừa promote |
+| Hủy build giữa chừng thì không rollback | `post { failure }` không chạy khi build là `ABORTED` | `ml-model` dùng `post { unsuccessful }`. Ba job `rag-pipeline`, `data-agent`/`coordinator`, `stream-features` vẫn là `failure`: hủy sau bước Deploy thì phải tự trả lại bản cũ |

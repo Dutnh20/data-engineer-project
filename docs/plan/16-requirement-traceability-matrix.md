@@ -93,4 +93,3 @@ R02 (0 points) is `Done (evidence)`.
 |---|---|---|
 | Public domain (T01) | R43 (and the cloud copy of R37–R42) | A registered domain and a public CA certificate. Locally every UI and the Web API are served over HTTPS with `*.edai.localhost` and the local CA |
 | Application layer on the cloud | All rows except R44, R45, R54 | EKS and the ops VM were created and checked on AWS, then removed to stay in the free plan; the workloads were run on the local k3d cluster. Re-create with [infra/aws/tf.sh](../../infra/aws/tf.sh) |
-| T57 (optional) | — | CI/CD for the ML model; not a rubric row |
