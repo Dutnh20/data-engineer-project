@@ -45,6 +45,7 @@ flowchart LR
 | `rag-pipeline` | R33 | Chạy xanh, rollback đã thử: [jenkins_rag_pipeline_v1.txt](evidence/jenkins_rag_pipeline_v1.txt) |
 | `data-agent` | R34 | Chạy xanh, rollback và prompt mới từ Langfuse đã thử: [jenkins_data_agent_v1.txt](evidence/jenkins_data_agent_v1.txt) |
 | `coordinator` | R35 | Chạy xanh, prompt mới từ Langfuse đã thử: [jenkins_coordinator_v1.txt](evidence/jenkins_coordinator_v1.txt) |
+| `stream-features` | R36 | Chạy xanh, rollback đã thử: [jenkins_stream_features_v1.txt](evidence/jenkins_stream_features_v1.txt) |
 
 Job chỉ chạy khi commit đụng tới đường dẫn của nó (danh sách trong
 [jenkins.yaml](../../infra/ansible/roles/jenkins/files/jenkins.yaml)). Bước dùng chung nằm ở
@@ -112,7 +113,35 @@ Chạy local: `bash infra/local/cluster.sh langfuse` dựng Langfuse từ templa
 của ba agent thành version 1. Langfuse tốn khoảng 2 GB RAM. Trong lúc CI chạy có thể dừng worker, ClickHouse và silo, vì lấy và tạo
 prompt chỉ cần web, Postgres và Redis.
 
-## 6. Lỗi đã gặp
+## 6. T56: job streaming push (R36)
+
+[stream-features.Jenkinsfile](../../jenkins/stream-features.Jenkinsfile) build, test và deploy job Spark
+[stream_features_push.py](../../spark_jobs/stream_features_push.py). Job đọc clickstream từ Kafka và đẩy số đếm 1 giờ vào Feast,
+cả online lẫn offline (T20). Job chạy thành container `edai-stream-push` trên Docker của máy, cùng mạng với Kafka và feast-server
+của Compose ([stream-push.sh](../../jenkins/stream-push.sh)). Lên cloud thì thành Deployment ở namespace feature-store.
+
+| Stage | Làm gì | Trượt thì |
+|---|---|---|
+| Build image | Image Spark, tag là commit | Dừng |
+| Test | [test_stream_push.py](../../tests_spark/test_stream_push.py) chạy bằng `spark-submit` trong image vừa build: cửa sổ, lọc cửa sổ tương lai, sự kiện thiếu `customer_id`, thứ tự cột của body push | Dừng |
+| Deploy | Ghi lại image đang chạy, thay container bằng image mới, đợi job in `query_id`, tức là query đã khởi động. Không đợi batch đầu tiên, vì Kafka không có sự kiện mới thì Spark không chạy batch nào | Rollback |
+| Smoke | Gửi 5 sự kiện cho một khách chưa có dữ liệu, trong đó có một sự kiện trùng `event_id`. Online store phải trả đúng số đếm trong 150 s (SLA của T20 là 2 phút) | Rollback |
+
+**Rollback.** Jenkins chạy lại container với image đã ghi lại ở bước Deploy. Checkpoint nằm trên MinIO nên query của image cũ đọc
+tiếp từ offset đã ghi.
+
+**Secret.** Container dùng user MinIO `stream-push`, chỉ có quyền trên bucket `silver`, nơi có checkpoint. Secret key nằm ở Vault
+`secret/edai/jenkins/stream-push`. Chỉ secret key đi qua `withVault`: nếu access key cũng lấy từ Vault thì Jenkins che mọi chuỗi
+`stream-push` trong log, kể cả tên container. Dựng Kafka, feast-server, user MinIO và secret bằng `bash infra/local/cluster.sh stream`.
+
+Kết quả 2026-12-23:
+- Build 1 do Jenkins tự chạy khi thấy commit. Deploy trượt vì đợi batch đầu tiên, trong khi Kafka không có sự kiện mới.
+- Build 2 xanh: online đúng sau 65 s.
+- Build 3 và 5 là Replay, cố ý dùng access key sai ở bước Deploy. Query không khởi động được (403 `InvalidAccessKeyId` khi đọc
+  checkpoint), Jenkins chạy lại container cũ. Smoke chạy tay sau đó đúng sau 15 s.
+- Build 4 xanh: online đúng sau 10 s.
+
+## 7. Lỗi đã gặp
 
 | Hiện tượng | Nguyên nhân | Cách xử lý |
 |---|---|---|
@@ -125,3 +154,6 @@ prompt chỉ cần web, Postgres và Redis.
 | `withVault` báo ConnectException sau khi node k3d khởi động lại | Vault bị seal nên pod không Ready, NodePort không có endpoint | Unseal (đoạn unseal của `cluster.sh base`) |
 | `helm upgrade` báo đang có thao tác khác | Lần upgrade trước bị cắt giữa chừng, release kẹt ở `pending-upgrade` | `helm rollback <release> <revision tốt cuối>` |
 | Coordinator trả lời "chưa có thông tin" dù agent con trả lời đúng | MCP gateway chỉ chờ mỗi target 10 giây; giao việc mất khoảng 11 giây nên gateway trả 500 | Policy `a2a-delegate-timeout`: 160 s cho riêng target `a2a`. Gắn vào Service a2a-delegate thì không có tác dụng |
+| Deploy job streaming đợi 5 phút rồi trượt, dù container vẫn chạy | Deploy đợi dòng `batch_id`, mà Kafka không có sự kiện mới thì Spark không chạy batch nào | Job in `query_id` sau khi query khởi động; deploy đợi dòng đó, còn smoke kiểm dữ liệu |
+| Log hiện `edai-****` thay cho tên container | Access key `stream-push` lấy từ Vault, nên Jenkins che mọi chỗ có chuỗi đó | Chỉ secret key đi qua `withVault` |
+| Deploy trượt nhưng log không có lỗi | Container đã bị khởi động lại, 30 dòng log cuối chỉ là lúc khởi động lần sau | In thêm dòng lỗi của mọi lần chạy |

@@ -30,6 +30,9 @@ Cập nhật lần cuối: 2026-12-23.
   để chạy web, Postgres và Redis.
 - AWS: chỉ còn bootstrap, budget, network, iam, registry, storage (EKS và VM đã gỡ).
 - Jenkins (`edai-ci`): bật lại bằng `cluster.sh jenkins`, tắt bằng `docker compose -p edai-ci stop`.
+- Job streaming push (T56): container `edai-stream-push` do Jenkins tạo, cần Kafka và feast-server (`cluster.sh stream`).
+  Tắt bằng `docker stop edai-stream-push`; bật lại bằng `docker start edai-stream-push` hoặc Build Now job `stream-features`.
+  Trong T56 đã đặt `llm-server` và rag-mcp về 0 replica để có RAM; T63 cần bật lại cả hai.
 - `llm-server` (vLLM) chạy trên GPU, dùng 6,6/8 GB VRAM. Tắt bằng `kubectl -n llm scale deploy/llm-server --replicas=0` trước khi bật Ollama.
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
   `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`
@@ -94,7 +97,7 @@ Cập nhật lần cuối: 2026-12-23.
 | T53 | CI/CD RAG | VERIFIED (local) | T52, T18 | `jenkins/rag-pipeline.Jenkinsfile`, `jenkins/rag_smoke.py`, Variable `edai_rag_image` | [jenkins_rag_pipeline_v1.txt](edai2/evidence/jenkins_rag_pipeline_v1.txt): build 1 (tự chạy theo commit) smoke trượt, trả image cũ và chạy lại DAG; build 2 xanh 119 s | Airflow trên Docker của máy: Jenkins dùng `docker exec` | Build đầu chậm 6 phút (LF/CRLF làm trượt cache lớp torch) |
 | T54 | CI/CD MCP + agent | VERIFIED (local) | T52, T45 | `jenkins/agent.Jenkinsfile`, `jenkins/langfuse_prompt.py`, `cluster.sh langfuse` | [jenkins_data_agent_v1.txt](edai2/evidence/jenkins_data_agent_v1.txt): build 4 (tự chạy theo commit) golden 4/5 -> helm rollback; build 6 prompt v2 sai -> rollback MCP + prompt; build 7 prompt v3 xanh, sha256 cluster = Langfuse | Langfuse trên Compose của máy; tạm dừng worker/ClickHouse/silo khi CI chạy (RAM) | Golden phụ thuộc RAM: máy thrash thì tool timeout 2 s |
 | T55 | CI/CD coordinator | VERIFIED (local) | T54 | `jenkins/agent.Jenkinsfile` (job `coordinator`), policy `a2a-delegate-timeout` | [jenkins_coordinator_v1.txt](edai2/evidence/jenkins_coordinator_v1.txt): build 1 (tự chạy theo commit) và 2 trượt golden -> helm rollback; build 3 xanh; build 4 prompt v2 từ Langfuse xanh, sha256 cluster = Langfuse | Sửa timeout 10 s của MCP gateway cho a2a_delegate | Golden phụ thuộc RAM |
-| T56 | CI/CD stream jobs | NOT_STARTED | T52 | — | — | — | — |
+| T56 | CI/CD stream jobs | VERIFIED (local) | T52 | `jenkins/stream-features.Jenkinsfile`, `jenkins/stream-push.sh`, `cluster.sh stream` | [jenkins_stream_features_v1.txt](edai2/evidence/jenkins_stream_features_v1.txt): build 1 (tự chạy theo commit) trượt deploy vì đợi batch đầu tiên; build 2 và 4 xanh, online đúng sau 65 s và 10 s; build 3 và 5 Replay với access key sai -> chạy lại container cũ, smoke tay đúng sau 15 s | Deploy đợi `query_id` thay vì batch | Job chạy trên Docker của máy, chưa phải Deployment trên cluster |
 | T57 | CI/CD ML (tùy chọn) | NOT_STARTED | T52 | — | — | — | — |
 | T58 | Dashboard Web API | VERIFIED (local) | T36 | `infra/k8s/monitoring/edai-web-api-dashboard.json`, `install.sh mcp` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt), [observability.md](edai2/observability.md) | — | — |
 | T59 | Dashboard tài nguyên tính toán | VERIFIED (local) | T07 | `infra/k8s/monitoring/edai-compute-dashboard.json`, `install.sh base` | [dashboards_v1.txt](edai2/evidence/dashboards_v1.txt) | — | Hàng GPU thêm ở T32 |
