@@ -42,7 +42,7 @@ flowchart LR
 | Job | Rubric | Trạng thái |
 |---|---|---|
 | `base-check` | Nền cho R33–R36 | Chạy xanh: [jenkins_base_v1.txt](evidence/jenkins_base_v1.txt) |
-| `rag-pipeline` | R33 | Chạy xanh, rollback đã thử: [jenkins_rag_pipeline_v1.txt](evidence/jenkins_rag_pipeline_v1.txt) |
+| `rag-pipeline` | R33, R56 | Chạy xanh, rollback đã thử: [jenkins_rag_pipeline_v1.txt](evidence/jenkins_rag_pipeline_v1.txt); cổng Ragas chặn cấu hình chunk xấu: [ragas_gate_v1.txt](evidence/ragas_gate_v1.txt) |
 | `data-agent` | R34 | Chạy xanh, rollback và prompt mới từ Langfuse đã thử: [jenkins_data_agent_v1.txt](evidence/jenkins_data_agent_v1.txt) |
 | `coordinator` | R35 | Chạy xanh, prompt mới từ Langfuse đã thử: [jenkins_coordinator_v1.txt](evidence/jenkins_coordinator_v1.txt) |
 | `stream-features` | R36 | Chạy xanh, rollback đã thử: [jenkins_stream_features_v1.txt](evidence/jenkins_stream_features_v1.txt) |
@@ -61,6 +61,7 @@ Job chỉ chạy khi commit đụng tới đường dẫn của nó (danh sách 
 | Test (song song) | Test chunking và governance chạy trong image vừa build. Test DAG chạy trên bản DAG của commit, trong container Airflow | Dừng, chưa deploy |
 | Deploy + chạy DAG | Ghi lại image đang chạy, đặt Variable `edai_rag_image` sang image mới, chạy `edai_rag_pipeline` rồi đợi kết quả. Task `validate` của DAG kiểm golden recall@5 ≥ 0,9 trên index vừa ghi | Rollback |
 | Smoke rag-mcp | Gọi thật `rag_search_chunks` trong pod rag-mcp ([rag_smoke.py](../../jenkins/rag_smoke.py)), cần đủ 5 kết quả hợp lệ | Rollback |
+| Ragas gate (T63) | Job `rag-eval` ([rag-eval.sh](../../jenkins/rag-eval.sh)): 50 câu golden qua MCP gateway và LLM gateway; faithfulness, context recall không thấp hơn baseline quá 0,05 ([novel-ideas.md](novel-ideas.md) mục 2) | Rollback |
 
 **Rollback.** Jenkins trả Variable về image cũ, hoặc xoá Variable để DAG dùng image mặc định, rồi chạy lại DAG. Lý do phải chạy lại:
 `write_online` đã thay chunk trong online store, nên phải ghi lại index của bản cũ.
@@ -73,6 +74,9 @@ Kết quả 2026-12-23:
 - Build 1 do Jenkins tự chạy khi thấy commit, cố ý để rag-mcp tắt. Smoke trượt, Jenkins trả image mặc định và chạy lại DAG.
   Log Airflow cho thấy cả 6 task của lần chạy lại dùng `edai/rag-tasks:dev`.
 - Build 2 xanh trong 119 s. Câu hỏi về đổi trả nhận top-5 đều là tài liệu đổi trả.
+- T63 thêm stage Ragas gate. Build 3 xanh. Build 4 dùng chunk 16 token: `validate` vẫn qua (recall@5 0,96) nhưng cổng Ragas trượt
+  (context recall 0,76), Jenkins chạy lại DAG với image cũ. Build 5 (revert) xanh lại
+  ([ragas_gate_v1.txt](evidence/ragas_gate_v1.txt)).
 
 ## 5. T54: MCP server + data-agent + prompt từ Langfuse (R34)
 
@@ -157,3 +161,4 @@ Kết quả 2026-12-23:
 | Deploy job streaming đợi 5 phút rồi trượt, dù container vẫn chạy | Deploy đợi dòng `batch_id`, mà Kafka không có sự kiện mới thì Spark không chạy batch nào | Job in `query_id` sau khi query khởi động; deploy đợi dòng đó, còn smoke kiểm dữ liệu |
 | Log hiện `edai-****` thay cho tên container | Access key `stream-push` lấy từ Vault, nên Jenkins che mọi chỗ có chuỗi đó | Chỉ secret key đi qua `withVault` |
 | Deploy trượt nhưng log không có lỗi | Container đã bị khởi động lại, 30 dòng log cuối chỉ là lúc khởi động lần sau | In thêm dòng lỗi của mọi lần chạy |
+| Mọi thay đổi cấu hình chunk đều trượt ở unit test, không tới được cổng chất lượng | Test BVA của cửa sổ chunk gọi `windows()` với cấu hình mặc định | Test truyền rõ 256/32: test kiểm thuật toán, cổng Ragas kiểm cấu hình |

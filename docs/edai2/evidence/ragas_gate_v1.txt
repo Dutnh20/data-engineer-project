@@ -1,0 +1,57 @@
+T63 (R56) - cổng chất lượng RAG bằng Ragas trong CI của RAG pipeline, Jenkins local + k3d, 2026-12-23 (giờ log Jenkins là UTC)
+Job rag-pipeline (jenkins/rag-pipeline.Jenkinsfile), stage Ragas gate -> Job rag-eval (pipelines/rag/eval, infra/k8s/ci/rag-eval*.yaml)
+Ragas 0.4.4, giám khảo và model trả lời: Qwen3-4B-Instruct-2507 FP8 (vLLM) qua LLM gateway, model edai-chat, client ragas
+Cổng: faithfulness và context recall trung bình >= baseline - 0,05 (baseline faithfulness 0,99, context recall 1,0), câu lỗi <= 10 %
+
+== Thử trước, ngoài CI (corpus v1 đã công bố, chunking + e5 của pipeline, cosine top-5)
+  cấu hình   chunk   recall@5 tài liệu   đáp án trong top-5   faithfulness   context recall   câu lỗi   thời gian
+  256/32       444   1,00                1,00                 0,99 và 1,00   1,00 và 1,00     0         131 s (concurrency 16)
+  128/16       444   1,00                1,00
+  64/8         651   1,00                1,00
+  32/4        1085   1,00                1,00
+  16/2        2115   0,96                0,86                 0,82           0,76             1         122 s
+  Lần chấm đầu có cả context precision (256/32: 0,97) mất 334 s ở concurrency 8: bỏ metric này khỏi cổng.
+  Job trong cluster với image thử (danh tính rag-eval qua MCP gateway, NetworkPolicy chỉ đích nội bộ): 50 câu, 0 lỗi,
+  faithfulness 1,0, context recall 1,0, 61,5 s.
+
+== Phạm vi danh tính rag-eval trên MCP gateway
+  tools/list: ['rag_search_chunks']
+  feature_get_user_features -> rejected: MCPError failed to send message
+  rag_search_chunks -> ok
+
+== Build 3: thêm cổng (commit 7cd04df), SUCCESS 504 s, Started by an SCM change
+  Build image          168 s   feature-repo, rag-tasks:7cd04df8c79a, rag-eval:7cd04df8c79a (lần đầu: cài Ragas)
+  Chunking + governance 17 s   50 passed (tests/test_rag_chunk.py, test_rag_governance.py, test_rag_eval_gate.py)
+  Deploy + chạy DAG    199 s   Image đang chạy: rag-tasks:a91111c0736c -> rag-tasks:7cd04df8c79a
+                               validate: 444 chunk, golden_recall_at_5 1.0, passed
+  Smoke rag-mcp          4 s   5 hit: returns-fashion, returns-electronics, returns-home, ...
+  Ragas gate           102 s   50 câu, 0 lỗi, faithfulness 1.0 (min 0.94), context_recall 1.0 (min 0.95), passed, chấm 65,6 s
+
+== Build 4: chunk 16 token, overlap 2, cố ý xấu (commit ee2c953), FAILURE 641 s, Started by an SCM change
+  Build image           15 s   rag-tasks:ee2c953437ed
+  Chunking + governance 18 s   test vẫn qua (test BVA truyền rõ 256/32)
+  Deploy + chạy DAG    218 s   Image đang chạy: rag-tasks:7cd04df8c79a -> rag-tasks:ee2c953437ed
+                               validate: 2115 chunk, golden_recall_at_5 0.96, passed (ngưỡng 0,9)
+  Smoke rag-mcp          4 s   ok, 5 hit tài liệu đổi trả
+  Ragas gate           114 s   FAILED: 50 câu, 1 lỗi (2 %), faithfulness 0.7755 (min 0.94), context_recall 0.7551 (min 0.95),
+                               12 câu context_recall 0.0; chấm 85,7 s
+  Post                 244 s   Trả về image cũ: localhost:5000/edai/rag-tasks:7cd04df8c79a
+                               rollback-ee2c953437ed-4: success; validate của lần chạy lại: 444 chunk, golden_recall_at_5 1.0
+
+== Build 5: revert về 256/32 (commit 4a25487), SUCCESS 449 s, Started by an SCM change
+  Chunking + governance 16 s   50 passed, 3 warnings in 8.09s
+  Deploy + chạy DAG    210 s   Image đang chạy: rag-tasks:7cd04df8c79a -> rag-tasks:4a25487834cd
+                               validate: 444 chunk, golden_recall_at_5 1.0, passed
+  Smoke rag-mcp          5 s
+  Ragas gate            83 s   50 câu, 0 lỗi, faithfulness 1.0, context_recall 1.0, passed, chấm 63,1 s
+  Variable edai_rag_image sau build 5: localhost:5000/edai/rag-tasks:4a25487834cd
+
+== Secret
+  Khoá LLM (client ragas), khoá MCP (rag-eval), secret MinIO (rag-eval) trong log build 3-5: 0 lần.
+  grep password=, BEGIN ... PRIVATE, Bearer <hex>, api_key= có giá trị: 0 dòng.
+
+== Máy
+  Áp lực bộ nhớ trong build 3-5 (65 mẫu, mỗi mẫu 10 s): refault median 213 MB/s, max 655 MB/s, MemAvailable thấp nhất 2275 MB.
+  Tắt trong lúc chạy: feature-mcp, ml-mcp, a2a-delegate, Kafka, feast-server, job streaming push, Langfuse, monitoring.
+  16:13 watchdog dừng node khi D: còn 1,9 GB (image rag-eval 1,37 GB làm vhdx nở). Được user đồng ý, swap của WSL chuyển sang C:
+  (D:\wsl\swap.vhdx 5,6 GB đã xoá): D: lên 7,5 GB; sau build 5 còn 6,5 GB.

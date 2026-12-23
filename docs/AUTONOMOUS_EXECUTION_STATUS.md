@@ -33,6 +33,9 @@ Cập nhật lần cuối: 2026-12-23.
 - Job streaming push (T56): container `edai-stream-push` do Jenkins tạo, cần Kafka và feast-server (`cluster.sh stream`).
   Tắt bằng `docker stop edai-stream-push`; bật lại bằng `docker start edai-stream-push` hoặc Build Now job `stream-features`.
   Trong T56 đã đặt `llm-server` và rag-mcp về 0 replica để có RAM; T63 cần bật lại cả hai.
+- 2026-12-23 (T63): swap của WSL đã chuyển sang C: (`.wslconfig` swapFile=C:\\wsl\\swap.vhdx, bản cũ `.wslconfig.bak-swap`), D: còn khoảng 6,5 GB.
+  Đang tạm tắt để có RAM: feature-mcp, ml-mcp, a2a-delegate (0 replica; trả về 1, 1, 2), Kafka, feast-server, `edai-stream-push`.
+  Đang chạy: llm-server, rag-mcp, Airflow, Jenkins.
 - `llm-server` (vLLM) chạy trên GPU, dùng 6,6/8 GB VRAM. Tắt bằng `kubectl -n llm scale deploy/llm-server --replicas=0` trước khi bật Ollama.
 - Khởi động lại: Docker Desktop → `docker compose -p edai-synthetic start minio feast-pg` →
   `k3d cluster start edai` (treo thì kill k3d.exe khi node Ready) → `cluster.sh base` (unseal Vault) → `cluster.sh link`
@@ -104,7 +107,7 @@ Cập nhật lần cuối: 2026-12-23.
 | T60 | Liên kết trace và log | VERIFIED (local) | T09, T10 | `loadtest/trace_check.sh`, `cluster.sh trace-check` | [observability_v1.txt](edai2/evidence/observability_v1.txt): một trace ID tìm ra log của 4 service | — | — |
 | T61 | Telemetry agent | VERIFIED (local) | T43, T47, T10 | `infra/k8s/monitoring/edai-agents-dashboard.json`, `install.sh agents` | [agent_telemetry_v1.txt](edai2/evidence/agent_telemetry_v1.txt): 8/8 truy vấn; [ảnh](edai2/evidence/agent_dashboard_v1.png) | — | — |
 | T62 | A/B agent | VERIFIED (local) | T47, T61 | `infra/k8s/agents/data-agent-b.yaml`, `loadtest/agent_ab_check.sh`, `cluster.sh ab` | [agent_ab_v1.txt](edai2/evidence/agent_ab_v1.txt): hai lần đo, 30/30 mỗi nhánh, giữ A; [ảnh](edai2/evidence/agent_ab_dashboard_v1.png) | — | Tìm ra và xử lý lỗi scale xuống bỏ dở câu hỏi (T48) |
-| T63 | Ragas gate | NOT_STARTED | T18 | — | — | — | — |
+| T63 | Ragas gate | VERIFIED (local) | T18 | `pipelines/rag/eval/`, stage Ragas gate trong `jenkins/rag-pipeline.Jenkinsfile`, `cluster.sh rag-eval` | [ragas_gate_v1.txt](edai2/evidence/ragas_gate_v1.txt): build 3 xanh (1,0/1,0); build 4 chunk 16/2: validate qua (recall@5 0,96) nhưng cổng trượt (faithfulness 0,78, context recall 0,76) -> rollback; build 5 revert xanh; [novel-ideas.md](edai2/novel-ideas.md) mục 2 | Chunk 64 token không làm điểm tụt trên corpus này, cấu hình xấu là 16 token | Chưa có điểm trên PushGateway/Grafana (monitoring tắt) |
 | T64 | Chaos Mesh | VERIFIED (local) | T39, T41 | `infra/k8s/chaos/`, `loadtest/chaos_check.sh`, `cluster.sh chaos` | [chaos_v1.txt](edai2/evidence/chaos_v1.txt): E1–E4 đạt khi có bảo vệ; [novel-ideas.md](edai2/novel-ideas.md) | HTTPChaos không chạy được trên kernel WSL2, E3 dùng NetworkChaos | Sửa NGINX đóng kết nối rảnh khi nạp lại cấu hình |
 | T65 | README, docs | NOT_STARTED | tất cả | — | — | — | — |
 | T66 | Evidence, RTM | NOT_STARTED | tất cả | — | — | — | — |
