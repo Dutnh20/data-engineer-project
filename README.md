@@ -353,6 +353,8 @@ Chưa làm: T57 (CI/CD cho model ML, không bắt buộc) và DNS/TLS công khai
 
 Cần Docker Desktop (WSL2, khoảng 12 GB RAM cho VM), GPU NVIDIA và `k3d`. Mọi bước nằm trong
 [infra/local/cluster.sh](infra/local/cluster.sh); helm và các CLI khác chạy trong image `edai/local-tools:dev`.
+Hướng dẫn đầy đủ từ máy trống đến khi chạy hết EDAI-1 và EDAI-2, kèm cách tạm dừng, bật lại và xử lý sự cố:
+[docs/run_guide.md](docs/run_guide.md).
 
 ```bash
 docker compose -p edai-synthetic -f compose.yaml -f compose.feast.yaml up -d minio feast-pg   # MinIO, PostgreSQL/pgvector
@@ -598,6 +600,7 @@ Kafka/MinIO đang hoạt động hoặc dữ liệu đã đạt 100GB.
 
 ## Tài liệu chi tiết
 
+- [Hướng dẫn chạy dự án từ đầu đến cuối](docs/run_guide.md)
 - [Plan / Roadmap toàn dự án](docs/PLAN.md)
 - [Rubric gốc (trích từ workbook)](docs/rubric_raw.txt)
 - [Domain, bảng và grain](docs/domain.md)
