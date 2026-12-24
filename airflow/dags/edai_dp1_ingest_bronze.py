@@ -12,7 +12,8 @@ from airflow.providers.docker.operators.docker import DockerOperator
 from edai_common import (BASE_DAG, COMMON, GENERATOR_IMAGE, RUN_NEXT, S3_ENV, params, trigger_next,
                          validate_task, var)
 
-CHAIN = ("bronze_version", "silver_version", "gold_version", "feat_version", "feat_window_days", "feat_snapshots")
+CHAIN = ("bronze_version", "silver_version", "gold_version", "feat_version", "feat_window_days", "feat_snapshots",
+         "feat_snapshot_step_days")
 
 with DAG(dag_id="edai_dp1_ingest_bronze", description="DP1 nguồn -> Bronze", start_date=datetime(2026, 10, 1),
          params={**params("source_prefix", *CHAIN), **RUN_NEXT}, tags=["edai", "dp1", "bronze"],

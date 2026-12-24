@@ -107,7 +107,7 @@ biến `DATAHUB_GMS_HOST_PORT`. Trong mạng Docker, Airflow và các task vẫn
 Gửi thủ công cho một zone đã công bố, không cần chạy lại pipeline:
 
 ```powershell
-docker run --rm --network edai-synthetic_default -e AWS_ACCESS_KEY_ID=labadmin -e AWS_SECRET_ACCESS_KEY=local_demo_change_this_2026 -e S3_ENDPOINT_URL=http://minio:9000 -e DATAHUB_GMS_URL=http://datahub-gms:8080 --entrypoint python3 edai-spark-lab:3.5.6 -m spark_jobs.validate_zone --zone gold --version gold_v4
+docker run --rm --network edai-synthetic_default -e AWS_ACCESS_KEY_ID=labadmin -e AWS_SECRET_ACCESS_KEY=local_demo_change_this_2026 -e S3_ENDPOINT_URL=http://minio:9000 -e DATAHUB_GMS_URL=http://datahub-gms:8080 --entrypoint python3 edai-spark-lab:3.5.6 -m spark_jobs.validate_zone --zone gold --version gold_v5
 ```
 
 Dừng DataHub (giữ dữ liệu): `docker compose -f compose.datahub.yaml stop`.

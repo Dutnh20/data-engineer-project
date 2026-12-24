@@ -287,7 +287,7 @@ def build_fact_payment_attempts(payments_df, fact_orders_df, gold_version, run_i
 # Aggregation: agg_daily_sales
 # ---------------------------------------------------------------------------
 
-def build_agg_daily_sales(fact_orders_df, fact_items_df, dim_date_df, dim_product_df,
+def build_agg_daily_sales(fact_orders_df, fact_items_df, dim_date_df, dim_product_df, dim_customer_df,
                            gold_version, run_id, ingested_at):
     """Tổng hợp doanh thu theo ngày, danh mục sản phẩm và thành phố giao hàng."""
     # Gắn thêm category vào items qua product_id → dim_product
@@ -311,7 +311,9 @@ def build_agg_daily_sales(fact_orders_df, fact_items_df, dim_date_df, dim_produc
 
     combined = (orders_with_date
                 .join(items_agg, "order_id", "left")
-                .join(dim_date_df.select("date_sk", "date_actual"), "date_sk", "left"))
+                .join(dim_date_df.select("date_sk", "date_actual"), "date_sk", "left")
+                # customer_sk là một phiên bản SCD2; đếm khách phải theo customer_id.
+                .join(dim_customer_df.select("customer_sk", "customer_id"), "customer_sk", "left"))
 
     agg = (combined
            .groupBy("date_sk", "date_actual", "category", "shipping_city")
@@ -328,7 +330,7 @@ def build_agg_daily_sales(fact_orders_df, fact_items_df, dim_date_df, dim_produc
                    F.when(F.col("is_completed"), F.col("gross_revenue_vnd").cast("decimal(38,0)")).otherwise(F.lit(0))
                ).alias("net_revenue_vnd"),
                F.avg(F.col("total_amount").cast("double")).alias("avg_order_value_vnd"),
-               F.countDistinct("customer_sk").alias("unique_customers"),
+               F.countDistinct("customer_id").alias("unique_customers"),
            )
            .select(
                F.col("date_sk").alias("agg_date_sk"),
@@ -572,7 +574,7 @@ def transform_gold(spark, silver_paths, gold_tables_root, quarantine_root,
     # agg_daily_sales
     # ------------------------------------------------------------------
     print("[DP3] Xây dựng agg_daily_sales", flush=True)
-    agg_daily = build_agg_daily_sales(fact_orders, fact_items, dim_date, dim_product,
+    agg_daily = build_agg_daily_sales(fact_orders, fact_items, dim_date, dim_product, dim_customer,
                                        gold_version, run_id, ingested_at)
     agg_daily = _write_and_read(spark, agg_daily, f"{root}/agg_daily_sales", "agg_daily_sales", report)
     # Bảng tổng hợp phải khớp tổng line_amount của fact (không mất/nhân bản khi join).

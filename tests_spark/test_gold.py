@@ -325,6 +325,23 @@ class GoldTests(unittest.TestCase):
         self.assertEqual(agg_net, completed_revenue,
                          f"agg_daily_sales net_revenue_vnd ({agg_net}) ≠ completed revenue ({completed_revenue})")
 
+    def test_agg_daily_sales_counts_customers_not_versions(self):
+        """Khách đổi segment/thành phố giữa hai đơn trong ngày vẫn là một khách trong unique_customers."""
+        customer = {r["customer_sk"]: r["customer_id"] for r in self.read_table_rows("dim_customer")}
+        category = {r["product_id"]: r["category"] for r in self.read_table_rows("dim_product")}
+        orders = {r["order_id"]: r for r in self.read_table_rows("fact_orders")}
+        versions, customers = {}, {}
+        for item in self.read_table_rows("fact_order_items"):
+            order = orders[item["order_id"]]
+            key = (order["date_sk"], category[item["product_id"]], order["shipping_city"])
+            versions.setdefault(key, set()).add(order["customer_sk"])
+            customers.setdefault(key, set()).add(customer[order["customer_sk"]])
+        self.assertNotEqual({k: len(v) for k, v in versions.items()}, {k: len(v) for k, v in customers.items()},
+                            "Dữ liệu test phải có khách đặt hàng ở cả hai phiên bản trong một nhóm")
+        agg = {(r["agg_date_sk"], r["category"], r["shipping_city"]): r["unique_customers"]
+               for r in self.read_table_rows("agg_daily_sales")}
+        self.assertEqual(agg, {k: len(v) for k, v in customers.items()})
+
     def test_customer_ltv_reconciliation(self):
         """Tổng total_spend_vnd trong agg_customer_ltv phải khớp với tổng fact_orders completed."""
         ltv = self.read_table_rows("agg_customer_ltv")

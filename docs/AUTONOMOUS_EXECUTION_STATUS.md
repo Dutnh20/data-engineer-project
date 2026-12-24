@@ -2,7 +2,7 @@
 
 Nguồn: [docs/plan/13-implementation-roadmap.md](plan/13-implementation-roadmap.md). Chỉ `VERIFIED` mới tính là xong.
 Trạng thái: NOT_STARTED, IN_PROGRESS, WAITING_FOR_USER, BLOCKED, IMPLEMENTED, TESTING, VERIFIED, FAILED.
-Cập nhật lần cuối: 2026-12-23.
+Cập nhật lần cuối: 2026-12-24.
 
 ## Trạng thái máy và cluster (để phiên sau tiếp tục)
 
@@ -22,6 +22,10 @@ Cập nhật lần cuối: 2026-12-23.
 - 2026-12-23 (T54): vhdx 144,7 GB, D: còn khoảng 3,2 GB. Đã xoá trọng số bf16 trong PVC cache của vLLM (train lại thì Hugging Face tải
   lại) và image không tag trong containerd, rồi fstrim: bên trong còn 9,5 GiB chỗ đã trim; ghi thử 500 MB không làm vhdx to thêm.
   Watchdog đặt ở 2,5 GB. Muốn D: có lại chỗ thì phải compact vhdx (cần UAC).
+- 2026-12-24 (rà soát code, đợt 1): `feat_customer_orders.py` từ chối dùng lại `feat_version` khi khác số snapshot hoặc bước ngày;
+  `unique_customers` đếm theo `customer_id` (smoke: 4.651 -> 4.515); `install.sh agents` giữ prompt production; Airflow giữ
+  `edai_feat_version` qua lần khởi động lại. Mặc định mới là `gold_v5`/`feat_v5`, đã chạy DP1 -> DP3 thật trên Airflow.
+  `cluster.sh agents` bật KEDA lại 1 replica; đã trả về 0.
 - Bật lại sau khi dừng: Docker Desktop -> `docker compose -p edai-synthetic start minio feast-pg` -> `k3d cluster start edai`
   (treo thì kill k3d.exe khi node Ready) -> unseal Vault (đoạn unseal của `cluster.sh base`) -> `docker compose -p edai-ci start`
   -> Langfuse: `postgres`, `redis`, `clickhouse`, `langfuse-web` (web cần ClickHouse lúc khởi động; sau đó dừng ClickHouse

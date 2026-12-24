@@ -52,8 +52,9 @@ docker exec edai-synthetic-airflow-1 airflow variables set edai_feat_version fea
 docker exec edai-synthetic-airflow-1 airflow dags trigger edai_feast_materialize
 ```
 
-Khởi động lại container Airflow sẽ nạp lại Variables từ `compose.airflow.yaml` (`feat_v3`). Lúc đó lần chạy kế tiếp báo
-`up_to_date` (mốc 01-04 vẫn mới hơn), online giữ nguyên, nhưng registry trỏ nguồn về `feat_v3` cho tới khi đổi Variable lại.
+Khởi động lại container Airflow giữ nguyên Variable này (các Variable khác được nạp lại từ `compose.airflow.yaml`). DP3 cũng
+lấy nó làm tên bản mặc định, nên chạy lại chuỗi DP1 → DP3 cho Gold hoặc số snapshot khác thì phải điền `feat_version` mới;
+nếu không, DP3 báo lỗi thay vì ghi đè.
 
 ## 4. Test
 

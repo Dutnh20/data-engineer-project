@@ -127,7 +127,10 @@ def use_utc_process_clock():
 
 
 def reuse_existing(store, marker_key, args):
-    """Nếu feat-version đã công bố cùng Gold/cửa sổ và report còn nguyên thì trả về marker."""
+    """Nếu feat-version đã công bố cùng Gold/cửa sổ/các mốc as_of và report còn nguyên thì trả về marker.
+
+    Không truyền --as-of thì lấy mốc cuối đã công bố: cùng Gold nên đơn cuối cùng cũng như cũ.
+    """
     existing = store.read(marker_key)
     if not existing:
         return None
@@ -137,6 +140,11 @@ def reuse_existing(store, marker_key, args):
     data = required_read(store, marker["report_key"])
     if digest(data) != marker.get("report_sha256") or json.loads(data).get("passed") is not True:
         raise ValueError("Report của feat-version đã công bố bị thay đổi hoặc không passed")
+    published = json.loads(data)["as_of"]
+    requested = snapshot_times(parse_as_of(args.as_of or published[-1]), args.snapshots, args.snapshot_step_days)
+    if [t.isoformat() for t in requested] != published:
+        raise ValueError(f"feat-version đã công bố với {len(published)} snapshot từ {published[0]} đến {published[-1]}, "
+                         "khác tham số lần này; chọn --feat-version mới")
     return marker
 
 

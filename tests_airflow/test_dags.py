@@ -117,11 +117,11 @@ def test_command_render_priority():
 def test_spark_commands_use_same_versions():
     dp2 = bag().get_dag("edai_dp2_bronze_to_gold")
     gold = render(dp2.get_task("ingest_gold").command)
-    assert "dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v4 --out /data/gold/gold_v4" in gold
-    assert render(dp2.get_task("validate_gold").command) == "--zone gold --version gold_v4 --out /data/validation"
+    assert "dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v5 --out /data/gold/gold_v5" in gold
+    assert render(dp2.get_task("validate_gold").command) == "--zone gold --version gold_v5 --out /data/validation"
     dp3 = bag().get_dag("edai_dp3_feature_table")
     feat = render(dp3.get_task("build_features").command, {"gold_version": "g9"})
-    assert "--gold-version g9 --feat-version feat_v3 --window-days 90 --snapshots 1 --snapshot-step-days 1" in feat
+    assert "--gold-version g9 --feat-version feat_v5 --window-days 90 --snapshots 1 --snapshot-step-days 1" in feat
     weekly = render(dp3.get_task("build_features").command, {"feat_snapshots": "36", "feat_snapshot_step_days": "7"})
     assert "--snapshots 36 --snapshot-step-days 7" in weekly
     validate(dp3, {"feat_snapshot_step_days": "7"})
@@ -130,12 +130,17 @@ def test_spark_commands_use_same_versions():
 
 def test_trigger_conf_carries_versions():
     trigger = bag().get_dag("edai_dp1_ingest_bronze").get_task("trigger_dp2")
-    conf = {k: render(v, {"gold_version": "g7", "run_next": "false"}, {"edai_feat_version": "f_var"})
+    conf = {k: render(v, {"gold_version": "g7", "feat_snapshot_step_days": "7", "run_next": "false"},
+                      {"edai_feat_version": "f_var"})
             for k, v in trigger.conf.items()}
     assert conf == {"bronze_version": "smoke_v1", "silver_version": "smoke_v3", "gold_version": "g7",
-                    "feat_version": "f_var", "feat_window_days": "90", "feat_snapshots": "1", "run_next": "false"}
+                    "feat_version": "f_var", "feat_window_days": "90", "feat_snapshots": "1",
+                    "feat_snapshot_step_days": "7", "run_next": "false"}
     # DAG nhận phải chấp nhận đúng conf này.
     validate(bag().get_dag("edai_dp2_bronze_to_gold"), conf)
+    # DP2 chuyển tiếp nguyên cấu hình snapshot, nếu không DP3 dựng snapshot hằng ngày thay vì hằng tuần.
+    trigger = bag().get_dag("edai_dp2_bronze_to_gold").get_task("trigger_dp3")
+    assert render(trigger.conf["feat_snapshot_step_days"], conf) == "7"
 
 
 def test_gate_follows_run_next():
@@ -178,7 +183,7 @@ def test_feast_tasks_apply_the_same_feature_version():
     # Mọi task `feast apply` (RAG và materialize) phải trỏ cùng một bản DP3, lấy từ Variable chứ không từ Param.
     for dag_id in ("edai_feast_materialize", "edai_rag_pipeline"):
         env = bag().get_dag(dag_id).get_task("feast_apply").environment
-        assert render(env["FEAST_FEAT_VERSION"]) == "feat_v3"
+        assert render(env["FEAST_FEAT_VERSION"]) == "feat_v5"
         assert render(env["FEAST_FEAT_VERSION"], {"feat_version": "x"}, {"edai_feat_version": "feat_v4"}) == "feat_v4"
 
 

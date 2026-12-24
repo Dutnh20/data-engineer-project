@@ -105,16 +105,13 @@ docker compose run --rm generator validate --out /data/ml_history
 docker compose run --rm generator upload --out /data/ml_history --prefix synthetic/ml_history
 ```
 
-Trên UI Airflow, dùng "Trigger DAG w/ config" lần lượt cho ba DAG, chờ DAG trước xanh rồi mới chạy DAG sau:
+Trên UI Airflow, dùng "Trigger DAG w/ config" cho `edai_dp1_ingest_bronze` với config dưới đây. DP1 tự chạy DP2 rồi DP3 và
+chuyển tiếp cả cấu hình snapshot (36 mốc, cách nhau 7 ngày):
 
-| DAG | Config |
-|---|---|
-| `edai_dp1_ingest_bronze` | `{"source_prefix":"synthetic/ml_history","bronze_version":"ml_v1","silver_version":"ml_v1","gold_version":"ml_gold_v1","run_next":"false"}` |
-| `edai_dp2_bronze_to_gold` | `{"bronze_version":"ml_v1","silver_version":"ml_v1","gold_version":"ml_gold_v1","run_next":"false"}` |
-| `edai_dp3_feature_table` | `{"gold_version":"ml_gold_v1","feat_version":"ml_feat_v1","feat_snapshots":"36","feat_snapshot_step_days":"7"}` |
-
-`run_next=false` là bắt buộc: chuỗi tự động không chuyển `feat_snapshot_step_days` sang DP3, nên để nó tự chạy sẽ ra
-snapshot hằng ngày thay vì hằng tuần.
+```json
+{"source_prefix":"synthetic/ml_history","bronze_version":"ml_v1","silver_version":"ml_v1","gold_version":"ml_gold_v1",
+ "feat_version":"ml_feat_v1","feat_snapshots":"36","feat_snapshot_step_days":"7"}
+```
 
 Bộ 100 GB chỉ cần cho tiêu chí dung lượng của EDAI-1, không cần cho EDAI-2: [README](../README.md) mục
 "Sinh đủ 100GB và tiếp tục khi bị dừng" và [large_data.md](large_data.md).
@@ -142,8 +139,7 @@ docker build -t edai/feature-repo:dev feature_repo
 docker build -t edai/rag-tasks:dev -f pipelines/rag/Dockerfile pipelines
 docker compose -p edai-synthetic -f compose.yaml -f compose.airflow.yaml --profile airflow up -d airflow
 docker exec edai-synthetic-airflow-1 airflow dags trigger edai_rag_pipeline        # văn bản -> chunk -> embedding -> Feast
-docker exec edai-synthetic-airflow-1 airflow variables set edai_feat_version feat_v4
-docker exec edai-synthetic-airflow-1 airflow dags trigger edai_feast_materialize   # materialize tăng dần vào online store
+docker exec edai-synthetic-airflow-1 airflow dags trigger edai_feast_materialize   # bản feature của mục 1.3 -> online store
 ```
 
 Kiểm: DAG xanh trên <http://localhost:8085>; bước `validate` của RAG in `golden_recall_at_5`. Chi tiết:
