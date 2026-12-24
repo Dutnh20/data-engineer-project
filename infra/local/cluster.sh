@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|rag-eval|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|domain|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|rag-eval|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -263,6 +263,33 @@ EOF
     # The CA certificate (public) for curl --cacert or to trust it in the OS/browser.
     kubectl --context k3d-edai -n cert-manager get secret edai-local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d \
       > "$(dirname "$VAULT_INIT")/edai-local-ca.crt"
+    ;;
+  domain)
+    # T01 (R43): the same routes on a public DuckDNS domain with a Let's Encrypt wildcard certificate, next to *.edai.localhost.
+    #   cluster.sh domain <name>.duckdns.org      needs ~/.edai/secrets/duckdns_token; the domain's IP on DuckDNS is 127.0.0.1
+    # DNS-01, so nothing has to be reachable from the internet. No email is sent. ACME_SERVER=letsencrypt_test for a dry run.
+    # shortcut: no automatic renewal, re-run within 90 days (acme.sh skips a certificate that is not due yet).
+    domain=${2:?usage: cluster.sh domain <name>.duckdns.org}
+    server=${ACME_SERVER:-letsencrypt}
+    acme=$HOME/.edai/acme-$server
+    mkdir -p "$acme"
+    DuckDNS_Token=$(tr -d '\r\n' < "$HOME/.edai/secrets/duckdns_token")
+    export DuckDNS_Token
+    rc=0
+    MSYS_NO_PATHCONV=1 docker run --rm -e DuckDNS_Token -v "$(cygpath -m "$acme" 2>/dev/null || echo "$acme"):/acme.sh" \
+      neilpang/acme.sh:3.1.1 --issue --server "$server" --dns dns_duckdns -d "*.$domain" --keylength ec-256 \
+      --key-file /acme.sh/tls.key --fullchain-file /acme.sh/tls.crt 2>&1 |
+      sed "s/$DuckDNS_Token/****/g" || rc=$?
+    unset DuckDNS_Token
+    [[ $rc == 0 || $rc == 2 ]] || exit "$rc" # 2 = not due for renewal
+    [[ $server == letsencrypt ]] || exit 0
+    routes=$(sed -e "s/\${EDAI_DOMAIN}/$domain/" -e '/^    cert-manager:/d' -e '/cluster-issuer:/d' \
+      -e 's/^    secret: .*-tls$/    secret: public-tls/' -e '/^metadata:/{n;s/$/-public/}' ../k8s/ingress/virtualservers.yaml)
+    for ns in $(sed -n 's/^  namespace: //p' <<<"$routes" | sort -u); do
+      kubectl create secret tls public-tls -n "$ns" --cert="$acme/tls.crt" --key="$acme/tls.key" \
+        --dry-run=client -o yaml | kubectl --context k3d-edai apply -f -
+    done
+    kubectl --context k3d-edai apply -f - <<<"$routes"
     ;;
   llm)
     # T27: LLM serving on the local GPU, llm-d router (EPP + Envoy) -> vLLM (Qwen3-4B FP8). RAM is tight: scale KFP
@@ -567,7 +594,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|rag-eval|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|domain|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|rag-eval|down" >&2
     exit 2
     ;;
 esac

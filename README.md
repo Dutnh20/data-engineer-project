@@ -347,7 +347,8 @@ Số đo thật trên máy dev (k3d), trừ dòng IaC chạy trên AWS. Mỗi d�
 | Novel ideas (R56, R57) | Cổng Ragas chặn cấu hình chunk 16/2 (faithfulness 0,78 < 0,94) mà kiểm recall cũ để lọt; Chaos Mesh E1–E4: lỗi ≤ 0,08% khi có bảo vệ, 7–100% khi không | [novel-ideas.md](docs/edai2/novel-ideas.md) |
 | Tài liệu (R02, R55) | `python scripts/check_docs.py`: mọi file, class, hàm có docstring; mọi link tương đối tồn tại; mọi ảnh trong `docs/` có tài liệu nhắc tới | [scripts/check_docs.py](scripts/check_docs.py) |
 
-Chưa làm: T57 (CI/CD cho model ML, không bắt buộc) và DNS/TLS công khai trên cloud (cần domain, T01).
+Phần ứng dụng chạy trên cluster local; EKS và VM trên AWS đã dựng để kiểm rồi gỡ. Web API có domain công khai
+`api.edaidu.duckdns.org` với chứng chỉ Let's Encrypt, DNS trỏ về `127.0.0.1` nên chỉ mở được trên máy chạy cluster.
 
 ### Chạy EDAI-2 trên máy dev
 

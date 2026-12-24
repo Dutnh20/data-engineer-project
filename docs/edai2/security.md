@@ -21,7 +21,7 @@ Mọi đường vào đều qua một gateway có kiểm khóa. Mỗi client ho�
 | Đường vào | Xác thực | Phân quyền và giới hạn | Kiểm chứng |
 |---|---|---|---|
 | NGINX: Grafana, Kibana, Jaeger, kagent UI, agentregistry (R37–R42) | HTTPS (cert-manager), basic auth với htpasswd từ Vault | Rate limit 20 request/s, burst 400 theo IP; 300 request vào UI: 116 × 200, 184 × 429 | [infrastructure.md](infrastructure.md) mục 6, [agents_ui_v1.txt](evidence/agents_ui_v1.txt) |
-| NGINX: Web API (R43) | HTTPS, header `X-API-Key` | Chỉ mở `/v1/`; `/mcp`, `/metrics`, `/docs` không ra ngoài | [ingress_https_v1.txt](evidence/ingress_https_v1.txt) |
+| NGINX: Web API (R43) | HTTPS, header `X-API-Key` | Chỉ mở `/v1/`; `/mcp`, `/metrics`, `/docs` không ra ngoài | [ingress_https_v1.txt](evidence/ingress_https_v1.txt), [public_domain_v1.txt](evidence/public_domain_v1.txt) |
 | LLM gateway (R05) | Khóa API theo client; thiếu hoặc sai khóa: 401 | 600 request và 300 000 token mỗi phút mỗi client; prompt có email hoặc số điện thoại: 451, chặn trước khi tới model | [llm_platform.md](llm_platform.md) mục 2 |
 | MCP gateway (R23) | Khóa theo agent, chế độ `Strict`; gateway ghi đè header caller bằng tên trong khóa, client không tự khai được | Tool theo agent bằng biểu thức CEL (`data-agent` chỉ `feature_*`, `rag_*`; Job `rag-eval` chỉ `rag_search_chunks`); 600 request mỗi phút mỗi agent | [mcp_services.md](mcp_services.md) mục 8, [mcp_gateway_v1.txt](evidence/mcp_gateway_v1.txt) |
 | A2A gateway (R24) | Khóa theo agent | Chỉ khóa của coordinator gọi được hai agent chuyên môn (200); hai agent chuyên môn gọi nhau: 403 | [agent_platform.md](agent_platform.md) mục 5 |
@@ -55,7 +55,8 @@ mục 1 và mục 5 ("Giới hạn của NetworkPolicy"); bằng chứng [sandbo
 ## 6. Rủi ro đã biết
 
 - Jenkins dùng Docker socket của máy: ai sửa được Jenkinsfile thì có quyền ngang root trên máy. UI Jenkins chỉ mở ở `127.0.0.1`.
-- Chứng chỉ local do CA tự ký `edai-local-ca` cấp; trình duyệt và test phải tin CA này. Bản cloud cần domain thật (T01).
+- Chứng chỉ local do CA tự ký `edai-local-ca` cấp; trình duyệt và test phải tin CA này. Domain công khai dùng
+  chứng chỉ Let's Encrypt (`cluster.sh domain`), không cần cài CA.
 - Vault local dùng một khóa unseal (key share 1) và phải unseal tay sau mỗi lần khởi động lại; bản AWS dùng KMS.
 - Không có service mesh (mTLS giữa pod). Thay vào đó là NetworkPolicy cộng xác thực ở gateway, như quyết định trong
   [docs/plan/08](../plan/08-gateway-and-security-plan.md).

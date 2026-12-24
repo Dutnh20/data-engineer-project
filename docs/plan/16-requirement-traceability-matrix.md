@@ -59,7 +59,7 @@
 | R40 | Agent test UI behind NGINX | 2 | T51 | [loadtest/agents_ui_check.py](../../loadtest/agents_ui_check.py) | [virtualservers.yaml](../../infra/k8s/ingress/virtualservers.yaml) (`agents`) | [agent_platform.md](../edai2/agent_platform.md) section 2 | Login + chat in Edge (Playwright) | [agents_ui_v1.txt](../edai2/evidence/agents_ui_v1.txt), [chat](../edai2/evidence/agents_ui_chat_v1.png) | Done (evidence) |
 | R41 | Registry UI behind NGINX | 2 | T50 | — | [virtualservers.yaml](../../infra/k8s/ingress/virtualservers.yaml), [infra/helm/values/agentregistry.yaml](../../infra/helm/values/agentregistry.yaml) | [agent_platform.md](../edai2/agent_platform.md) section 7 | UI 401 / 401 / 200 | [agentregistry_v1.txt](../edai2/evidence/agentregistry_v1.txt), [UI](../edai2/evidence/agentregistry_ui_v1.png) | Done (evidence) |
 | R42 | Basic auth + rate limit | 2 | T08, T51 | — | [infra/k8s/ingress/policies.yaml](../../infra/k8s/ingress/policies.yaml) | [infrastructure.md](../edai2/infrastructure.md) section 6 | [loadtest/ingress_check.sh](../../loadtest/ingress_check.sh) | [ingress_https_v1.txt](../edai2/evidence/ingress_https_v1.txt), [agents_ui_v1.txt](../edai2/evidence/agents_ui_v1.txt): 116 × 200, 184 × 429 | Done (evidence) |
-| R43 | Domain + HTTPS for the Web API | 1 | T42 | — | [virtualservers.yaml](../../infra/k8s/ingress/virtualservers.yaml) (`api`), [infra/k8s/base/cluster-issuers.yaml](../../infra/k8s/base/cluster-issuers.yaml) | [infrastructure.md](../edai2/infrastructure.md) section 6 | [loadtest/ingress_check.sh](../../loadtest/ingress_check.sh) | [ingress_https_v1.txt](../edai2/evidence/ingress_https_v1.txt): `https://api.edai.localhost`, certificate from the local CA | Partly done: public domain and public CA need T01 |
+| R43 | Domain + HTTPS for the Web API | 1 | T01, T42 | [infra/local/cluster.sh](../../infra/local/cluster.sh) (`domain`) | [virtualservers.yaml](../../infra/k8s/ingress/virtualservers.yaml) (`api`), [infra/k8s/base/cluster-issuers.yaml](../../infra/k8s/base/cluster-issuers.yaml) | [infrastructure.md](../edai2/infrastructure.md) section 6 | [loadtest/ingress_check.sh](../../loadtest/ingress_check.sh) | [public_domain_v1.txt](../edai2/evidence/public_domain_v1.txt): `https://api.edaidu.duckdns.org`, Let's Encrypt certificate (the DNS record points to 127.0.0.1: reachable from the cluster's machine only) | Done (evidence) |
 | R44 | Terraform | 1 | T04 | [infra/aws/tf.sh](../../infra/aws/tf.sh) | [infra/aws/](../../infra/aws/common.tfvars.example) modules bootstrap … vm | [infrastructure.md](../edai2/infrastructure.md) section 7 | `terraform validate`, plan after apply | [aws_terraform_v1.txt](../edai2/evidence/aws_terraform_v1.txt) (AWS): 7 modules `No changes`, 2 EKS nodes Ready | Done (evidence) |
 | R45 | Ansible roles | 1 | T05 | [infra/ansible/](../../infra/ansible/roles/vault/files/external-secrets.hcl) roles common, docker, vault, jenkins, langfuse | Inventory `aws.yml` | [infrastructure.md](../edai2/infrastructure.md) section 7 | `ansible-lint`, play recap | [aws_ops_vm_v1.txt](../edai2/evidence/aws_ops_vm_v1.txt) (AWS): `failed=0`; [Jenkins](../edai2/evidence/aws_jenkins_v1.png), [Langfuse](../edai2/evidence/aws_langfuse_v1.png) | Done (evidence) |
 | R46 | Web API metrics | 1 | T58 | [services/common/edai_service/app.py](../../services/common/edai_service/app.py) (`/metrics`) | [infra/k8s/monitoring/edai-web-api-dashboard.json](../../infra/k8s/monitoring/edai-web-api-dashboard.json) | [observability.md](../edai2/observability.md) section 1 | [scripts/dashboard_check.py](../../scripts/dashboard_check.py) | [dashboards_v1.txt](../edai2/evidence/dashboards_v1.txt) | Done (evidence) |
@@ -79,8 +79,7 @@
 
 | Status | Rows (R03–R57) | Points |
 |---|---|---|
-| Done (evidence) | 54 | 99 |
-| Partly done | 1 (R43) | 1 |
+| Done (evidence) | 55 | 100 |
 | **Total** | **55** | **100** |
 
 R02 (0 points) is `Done (evidence)`.
@@ -91,5 +90,4 @@ R02 (0 points) is `Done (evidence)`.
 
 | Item | Rows | What is missing |
 |---|---|---|
-| Public domain (T01) | R43 (and the cloud copy of R37–R42) | A registered domain and a public CA certificate. Locally every UI and the Web API are served over HTTPS with `*.edai.localhost` and the local CA |
 | Application layer on the cloud | All rows except R44, R45, R54 | EKS and the ops VM were created and checked on AWS, then removed to stay in the free plan; the workloads were run on the local k3d cluster. Re-create with [infra/aws/tf.sh](../../infra/aws/tf.sh) |

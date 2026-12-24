@@ -5,12 +5,12 @@
 | Task | Trạng thái | Bằng chứng |
 |---|---|---|
 | T03: chốt version, kiểm tương thích | Xong ngày 2026-12-11 | Mục 1–3: số liệu lấy trực tiếp từ registry (Artifact Hub, PyPI, GitHub Releases, OCI `helm show chart`, Hugging Face, Jenkins plugins), tài liệu chính thức và mã nguồn Feast 0.69.0 |
-| T01: truy cập GCP, quota 2 × L4, domain | Chờ người dùng | Mục 4: các bước cần làm |
+| T01: truy cập GCP, quota 2 × L4, domain | Xong bằng AWS (thay GCP) và domain DuckDNS | Mục 6: domain công khai |
 | T07: nền cluster trên k3d local | Xong ngày 2026-12-16 | Mục 5, [evidence/cluster_base_local_v1.txt](evidence/cluster_base_local_v1.txt) |
 | T08 + T42: HTTPS qua NGINX trên local (Grafana basic auth + rate limit, Web API có API key) | Xong ngày 2026-12-20 | Mục 6, [evidence/ingress_https_v1.txt](evidence/ingress_https_v1.txt) |
 | T04: Terraform trên AWS (EKS 1.37, 2 node, VM ops) | Xong ngày 2026-12-22 | Mục 7, [evidence/aws_terraform_v1.txt](evidence/aws_terraform_v1.txt) |
 | T05 + T06: Ansible cho VM ops (Vault auto-unseal KMS, Jenkins, Langfuse), Vault nối với ESO trên EKS | Xong ngày 2026-12-22 | Mục 7, [evidence/aws_ops_vm_v1.txt](evidence/aws_ops_vm_v1.txt), ảnh [Jenkins](evidence/aws_jenkins_v1.png), [Vault](evidence/aws_vault_v1.png), [Langfuse](evidence/aws_langfuse_v1.png) |
-| T08–T10 trên cloud (DNS/TLS, logs, traces) | Chưa chạy | Cần domain (T01) |
+| T08–T10 trên cloud (DNS/TLS, logs, traces) | Chưa chạy | EKS đã gỡ để không tốn tiền; đã chạy trên local |
 
 Kế hoạch đầy đủ nằm ở [docs/plan/](../plan/00-executive-summary.md). Phần cloud chạy trên AWS (gói Free, region ap-southeast-2) thay cho GCP, xem mục 7.
 
@@ -252,6 +252,13 @@ Let's Encrypt. Route `api.` không giới hạn theo IP, vì Locust (T41) chạy
 Windows (certmgr.msc). Việc này là quyết định của người dùng: CA đó ký được chứng chỉ cho mọi tên miền. Không import
 thì trình duyệt báo chứng chỉ không tin cậy, nhưng vẫn vào được nếu bấm bỏ qua. Mật khẩu basic auth nằm ở Vault
 `secret/edai/ingress`.
+
+**Domain công khai (T01).** `bash infra/local/cluster.sh domain edaidu.duckdns.org` tạo thêm một bản của mọi route trên
+`*.edaidu.duckdns.org`, dùng chung một chứng chỉ wildcard của Let's Encrypt; route `*.edai.localhost` giữ nguyên. Chứng chỉ xin
+bằng DNS-01 qua API của DuckDNS, nên không phải mở cổng nào ra internet. Token nằm ở `~/.edai/secrets/duckdns_token`, khóa riêng
+và chứng chỉ ở `~/.edai/acme-letsencrypt/`, đều ngoài repo. Kết quả: [evidence/public_domain_v1.txt](evidence/public_domain_v1.txt).
+- DNS trỏ về `127.0.0.1`: ai cũng phân giải được tên, nhưng chỉ máy chạy cluster mở được dịch vụ. Lên cloud thì đổi bản ghi A.
+- Không tự gia hạn: chạy lại lệnh trên khi chứng chỉ gần hết hạn (90 ngày).
 
 **Giới hạn:**
 - Ở local, NGINX thấy IP của loadbalancer k3d thay vì IP client thật, nên mọi client dùng chung một bucket rate limit.

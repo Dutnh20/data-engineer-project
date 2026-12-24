@@ -56,7 +56,7 @@ Cập nhật lần cuối: 2026-12-23.
 
 | ID | Task | Trạng thái | Phụ thuộc | Triển khai / lệnh | Kiểm chứng / bằng chứng | Blocker | Việc tiếp theo |
 |---|---|---|---|---|---|---|---|
-| T01 | Truy cập cloud, domain | IMPLEMENTED | — | Thay GCP bằng AWS (profile `edai`, ap-southeast-2) | Đã kiểm kết nối AWS | Chưa chọn domain công khai cho HTTPS trên cloud | Chọn domain ở Bước 7 |
+| T01 | Truy cập cloud, domain | VERIFIED | — | Thay GCP bằng AWS (profile `edai`, ap-southeast-2); domain `edaidu.duckdns.org`, `cluster.sh domain` | Đã kiểm kết nối AWS; [public_domain_v1.txt](edai2/evidence/public_domain_v1.txt): chứng chỉ Let's Encrypt, 401/403/200 | — | Chạy lại `cluster.sh domain` trước 2027-03-24 để gia hạn |
 | T02 | Commit bản nháp | VERIFIED | — | — | git log | — | — |
 | T03 | Chốt version | VERIFIED | — | [infrastructure.md](edai2/infrastructure.md) mục 1–3 | — | — | — |
 | T04 | Terraform apply | VERIFIED | T01 | `infra/aws/tf.sh <module> apply` (bootstrap → budget → network → iam, registry, storage → eks → vm) | [aws_terraform_v1.txt](edai2/evidence/aws_terraform_v1.txt): plan lại 7 module `No changes`, 2 node EKS Ready | — | Đã gỡ `vm`, `eks` lúc 22:52 ngày 22/12; apply lại khoảng 15 phút khi cần |

@@ -268,6 +268,13 @@ python -c "import json,os; print(json.load(open(os.path.expanduser('~/.edai/vaul
   sh -c 'read -r VAULT_TOKEN && export VAULT_TOKEN && vault kv get secret/edai/ingress'
 ```
 
+**Domain công khai (tùy chọn).** Có chứng chỉ Let's Encrypt nên trình duyệt tin ngay, không phải cài CA. Tạo subdomain ở
+<https://www.duckdns.org> với IP `127.0.0.1`, lưu token vào `~/.edai/secrets/duckdns_token`, rồi chạy (mỗi 90 ngày chạy lại một lần):
+
+```bash
+bash infra/local/cluster.sh domain edaidu.duckdns.org   # thêm https://<tên>.edaidu.duckdns.org cho mọi giao diện ở trên
+```
+
 ## 4. Bảng lệnh kiểm
 
 | Phần | Lệnh | Đạt khi |
