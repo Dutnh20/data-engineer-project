@@ -42,8 +42,10 @@ flowchart LR
 | Job | Rubric | Trạng thái |
 |---|---|---|
 | `base-check` | Nền cho R33–R36 | Chạy xanh: [jenkins_base_v1.txt](evidence/jenkins_base_v1.txt) |
+| `unit-tests` | Test của EDAI-1 và repo Feast | `tests/`, `tests_spark/`, `feature_repo/tests`; chỉ báo xanh/đỏ, không deploy ([unit-tests.Jenkinsfile](../../jenkins/unit-tests.Jenkinsfile)) |
 | `rag-pipeline` | R33, R56 | Chạy xanh, rollback đã thử: [jenkins_rag_pipeline_v1.txt](evidence/jenkins_rag_pipeline_v1.txt); cổng Ragas chặn cấu hình chunk xấu: [ragas_gate_v1.txt](evidence/ragas_gate_v1.txt) |
 | `data-agent` | R34 | Chạy xanh, rollback và prompt mới từ Langfuse đã thử: [jenkins_data_agent_v1.txt](evidence/jenkins_data_agent_v1.txt) |
+| `ml-rag-agent` | Agent 2 (R22) | Cùng Jenkinsfile với `data-agent`: ml-mcp, prompt Langfuse, golden check |
 | `coordinator` | R35 | Chạy xanh, prompt mới từ Langfuse đã thử: [jenkins_coordinator_v1.txt](evidence/jenkins_coordinator_v1.txt) |
 | `stream-features` | R36 | Chạy xanh, rollback đã thử: [jenkins_stream_features_v1.txt](evidence/jenkins_stream_features_v1.txt) |
 | `ml-model` | Tùy chọn (T57) | Chạy xanh, rollback đã thử: [jenkins_ml_model_v1.txt](evidence/jenkins_ml_model_v1.txt) |
@@ -63,14 +65,16 @@ Job chỉ chạy khi commit đụng tới đường dẫn của nó (danh sách 
 |---|---|---|
 | Build image | Build `feature-repo` rồi `rag-tasks` (dựa trên bản `feature-repo` vừa build), tag là commit, đẩy lên registry | Dừng, chưa deploy |
 | Test (song song) | Test chunking và governance chạy trong image vừa build. Test DAG chạy trên bản DAG của commit, trong container Airflow | Dừng, chưa deploy |
-| Deploy + chạy DAG | Ghi lại image đang chạy, đặt Variable `edai_rag_image` sang image mới, chạy `edai_rag_pipeline` rồi đợi kết quả. Task `validate` của DAG kiểm golden recall@5 ≥ 0,9 trên index vừa ghi | Rollback |
+| Deploy + chạy DAG | Ghi lại image đang chạy, đặt Variable `edai_rag_image` và `edai_feast_image` sang image mới, chạy `edai_rag_pipeline` rồi đợi kết quả. Task `validate` của DAG kiểm golden recall@5 ≥ 0,9 trên index vừa ghi | Rollback |
 | Smoke rag-mcp | Gọi thật `rag_search_chunks` trong pod rag-mcp ([rag_smoke.py](../../jenkins/rag_smoke.py)), cần đủ 5 kết quả hợp lệ | Rollback |
 | Ragas gate (T63) | Job `rag-eval` ([rag-eval.sh](../../jenkins/rag-eval.sh)): 50 câu golden qua MCP gateway và LLM gateway; faithfulness, context recall không thấp hơn baseline quá 0,05 ([novel-ideas.md](novel-ideas.md) mục 2) | Rollback |
 
 **Rollback.** Jenkins trả Variable về image cũ, hoặc xoá Variable để DAG dùng image mặc định, rồi chạy lại DAG. Lý do phải chạy lại:
 `write_online` đã thay chunk trong online store, nên phải ghi lại index của bản cũ.
 
-**Deploy chọn image thế nào.** DAG đọc Variable `edai_rag_image`; chưa có Variable thì dùng env `EDAI_RAG_IMAGE`. Form Trigger không
+**Deploy chọn image thế nào.** DAG RAG đọc Variable `edai_rag_image`, DAG `edai_feast_materialize` đọc `edai_feast_image`; chưa có
+Variable thì dùng env `EDAI_RAG_IMAGE`, `EDAI_FEAST_IMAGE`. Jenkins luôn đổi cả hai cùng lúc: `feast apply` xoá khỏi registry mọi
+object không có trong repo của nó, nên hai DAG chạy hai bản `definitions.py` khác nhau sẽ xoá object của nhau. Form Trigger không
 có Param để đổi image, vì chọn image là chọn code sẽ chạy. Airflow chỉ chạy trên Docker của máy dev, nên Jenkins điều khiển
 nó bằng `docker exec`. Lên cloud thì thay bằng REST API của Airflow.
 
@@ -84,8 +88,9 @@ Kết quả 2026-12-23:
 
 ## 5. T54: MCP server + data-agent + prompt từ Langfuse (R34)
 
-[agent.Jenkinsfile](../../jenkins/agent.Jenkinsfile) dùng chung cho hai job. Tên job là tên agent: `data-agent` gồm feature-mcp và
-rag-mcp, `coordinator` (T55) gồm a2a-delegate.
+[agent.Jenkinsfile](../../jenkins/agent.Jenkinsfile) dùng chung cho ba job. Tên job là tên agent: `data-agent` gồm feature-mcp và
+rag-mcp, `ml-rag-agent` gồm ml-mcp (feature-mcp và rag-mcp mà agent này cũng gọi do job `data-agent` deploy), `coordinator` (T55)
+gồm a2a-delegate.
 
 | Stage | Làm gì | Trượt thì |
 |---|---|---|
@@ -97,7 +102,8 @@ rag-mcp, `coordinator` (T55) gồm a2a-delegate.
 | Golden check | Hội thoại mẫu của agent ([agent_golden_check.sh](../../loadtest/agent_golden_check.sh)): đúng tool, câu trả lời khớp regex | Rollback |
 | Đăng agentregistry | `arctl apply` MCP server và agent | Rollback |
 
-**Rollback.** Jenkins chạy `helm rollback` cho các MCP server đã deploy trong lượt đó. Nếu lượt đó đã ghi prompt mới thì trả lại
+**Rollback.** Jenkins chạy `helm rollback` cho các MCP server đã deploy trong lượt đó và apply lại manifest agent của bản trước
+(lấy bằng `kubectl apply view-last-applied` ngay trước khi deploy). Nếu lượt đó đã ghi prompt mới thì trả lại
 prompt cũ rồi đợi kagent dựng lại revision của nó.
 
 **Đổi prompt.** Sửa prompt trong Langfuse rồi gắn nhãn `production`, sau đó bấm Build Now. Việc đổi prompt không tạo commit, nên
@@ -185,4 +191,4 @@ thấy alias khác version đang phục vụ thì sẽ deploy. Muốn dừng h�
 | Deploy trượt nhưng log không có lỗi | Container đã bị khởi động lại, 30 dòng log cuối chỉ là lúc khởi động lần sau | In thêm dòng lỗi của mọi lần chạy |
 | Mọi thay đổi cấu hình chunk đều trượt ở unit test, không tới được cổng chất lượng | Test BVA của cửa sổ chunk gọi `windows()` với cấu hình mặc định | Test truyền rõ 256/32: test kiểm thuật toán, cổng Ragas kiểm cấu hình |
 | Chạy lại cùng commit nhưng predictor vẫn là model cũ (`ml-model`) | Tag image chỉ có commit nên trùng tag, KServe không thấy gì đổi | Tag có cả version model; smoke so version với alias vừa promote |
-| Hủy build giữa chừng thì không rollback | `post { failure }` không chạy khi build là `ABORTED` | `ml-model` dùng `post { unsuccessful }`. Ba job `rag-pipeline`, `data-agent`/`coordinator`, `stream-features` vẫn là `failure`: hủy sau bước Deploy thì phải tự trả lại bản cũ |
+| Hủy build giữa chừng thì không rollback | `post { failure }` không chạy khi build là `ABORTED` | Mọi job có rollback dùng `post { unsuccessful }` |

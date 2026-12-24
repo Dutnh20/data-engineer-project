@@ -1,8 +1,10 @@
 // CI/CD của RAG pipeline (T53, R33): build image -> test -> deploy vào Airflow -> chạy DAG -> smoke rag-mcp -> cổng Ragas (T63, R56).
-// Deploy = đổi Variable edai_rag_image mà DAG edai_rag_pipeline đọc; lỗi sau bước đó thì trả image cũ và chạy lại DAG,
-// để online store về đúng index của bản trước.
+// Deploy = đổi Variable edai_rag_image (DAG edai_rag_pipeline) và edai_feast_image (DAG edai_feast_materialize): cả hai chạy
+// feast apply nên phải cùng bản feature_repo. Lỗi sau bước đó thì trả image cũ và chạy lại DAG, để online store về đúng index
+// của bản trước.
 // shortcut: Airflow là container Compose trên cùng Docker với Jenkins (docker exec), chỉ có ở máy dev; lên cloud thì đổi sang REST API.
-def ci, ref, evalRef, previous
+def ci, ref, evalRef
+def images = [:], previous = [:] // Variable của Airflow -> image
 def deployed = false
 AIRFLOW = 'edai-synthetic-airflow-1' // không có def: hàm bên dưới chỉ thấy biến của binding
 DAG = 'edai_rag_pipeline'
@@ -34,7 +36,9 @@ pipeline {
             steps {
                 script {
                     def base = ci.buildPush('feature-repo', 'feature_repo/Dockerfile', 'feature_repo')
+                    images.edai_feast_image = base
                     ref = ci.buildPush('rag-tasks', 'pipelines/rag/Dockerfile', 'pipelines', [FEATURE_REPO_IMAGE: base])
+                    images.edai_rag_image = ref
                     evalRef = ci.buildPush('rag-eval', 'pipelines/rag/eval/Dockerfile', 'pipelines')
                 }
             }
@@ -67,10 +71,14 @@ pipeline {
         stage('Deploy + chạy DAG') {
             steps {
                 script {
-                    previous = sh(returnStdout: true, script: "docker exec ${AIRFLOW} airflow variables get edai_rag_image 2>/dev/null || true").trim()
-                    echo "Image đang chạy: ${previous ?: '(mặc định của DAG)'} -> ${ref}"
-                    airflow "variables set edai_rag_image '${ref}'"
+                    images.each { name, image ->
+                        previous[name] = sh(returnStdout: true, script: "docker exec ${AIRFLOW} airflow variables get ${name} 2>/dev/null || true").trim()
+                    }
                     deployed = true
+                    images.each { name, image ->
+                        echo "${name}: ${previous[name] ?: '(mặc định của DAG)'} -> ${image}"
+                        airflow "variables set ${name} '${image}'"
+                    }
                     runDag "ci-${ci.tag()}-${env.BUILD_NUMBER}"
                 }
             }
@@ -85,11 +93,13 @@ pipeline {
         }
     }
     post {
-        failure {
+        unsuccessful { // cả khi bị hủy hoặc quá giờ (ABORTED), không chỉ FAILURE
             script {
                 if (deployed) {
-                    echo "Trả về image cũ: ${previous ?: '(mặc định của DAG)'}"
-                    airflow(previous ? "variables set edai_rag_image '${previous}'" : 'variables delete edai_rag_image')
+                    previous.each { name, image ->
+                        echo "${name}: trả về ${image ?: '(mặc định của DAG)'}"
+                        airflow(image ? "variables set ${name} '${image}'" : "variables delete ${name}")
+                    }
                     runDag "rollback-${ci.tag()}-${env.BUILD_NUMBER}"
                 }
             }

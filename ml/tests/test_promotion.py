@@ -28,6 +28,9 @@ def m(auc=0.70, log_loss=0.37, baseline=BASE):
     pytest.param(m(log_loss=0.37 + EPS), m(log_loss=0.37), False, id="bva-just-worse-than-production"),
     pytest.param(m(auc=0.6971, log_loss=0.4054), m(auc=0.6964, log_loss=0.3708), False,
                  id="ep-higher-auc-worse-probabilities"),  # the 1-tree model that AUC alone promoted
+    # Each version has its own test set. A set with more buyers has a higher baseline and a higher log-loss for the same skill.
+    pytest.param(m(log_loss=0.45, baseline=0.60), m(log_loss=0.37, baseline=0.41), True, id="ep-harder-test-set-better-skill"),
+    pytest.param(m(log_loss=0.30, baseline=0.31), m(log_loss=0.37, baseline=0.41), False, id="ep-easier-test-set-worse-skill"),
     pytest.param(m(auc=0.60, log_loss=0.30), m(log_loss=0.37), False, id="ep-better-than-production-but-auc-below-min"),
     pytest.param(m(auc=math.nan), None, False, id="ep-nan-auc"),
     pytest.param(m(log_loss=math.nan), m(), False, id="ep-nan-log-loss"),

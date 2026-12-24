@@ -300,8 +300,8 @@ Hai lỗi gặp khi chạy và cách sửa:
 - VM không gọi được EKS API qua endpoint private (timeout): security group do EKS tạo chỉ nhận traffic từ chính nó. Đã
   thêm rule mở cổng 443 từ security group của VM (`api_from_ops` trong `infra/aws/eks`), dùng cho Jenkins và cho Vault TokenReview.
 
-**Vào UI trên VM:** các cổng 8080 (Jenkins), 8200 (Vault) và 3000 (Langfuse) chỉ mở cho IP trong `authorized_cidrs` và
-cho VPC. Nên dùng SSH tunnel:
+**Vào UI trên VM:** từ ngoài chỉ có cổng 22 mở, cho IP trong `authorized_cidrs`; trong VPC mở thêm 8200 (Vault) và 3000
+(Langfuse) cho pod EKS. Các UI là HTTP nên vào qua SSH tunnel:
 `ssh -i ~/.ssh/edai_aws -L 18080:10.10.0.10:8080 -L 18200:10.10.0.10:8200 -L 3000:10.10.0.10:3000 ubuntu@<ops_public_ip>`,
 rồi mở `http://localhost:18080`, `:18200`, `:3000`. Langfuse cần đúng cổng 3000 vì `NEXTAUTH_URL` là `localhost:3000`.
 Mật khẩu admin nằm ở `~/.edai/secrets/` (Jenkins: `jenkins-admin`, Langfuse: `langfuse-langfuse_admin_password`, user

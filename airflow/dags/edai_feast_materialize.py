@@ -3,7 +3,8 @@
 feast_apply : trỏ nguồn customer_orders_90d vào bản DP3 đã công bố của Variable edai_feat_version.
 materialize : lần đầu nạp cả lịch sử, các lần sau materialize_incremental (Feast giữ mốc end của lần trước);
               end = min(data_interval_end, snapshot mới nhất) -> /data/feast/materialize/<ts>.json.
-Có snapshot mới: chạy DP3 với feat_version mới rồi đổi Variable edai_feat_version; lần chạy sau chỉ nạp phần mới.
+Có snapshot mới hoặc bản sửa: chạy DP3 với feat_version mới rồi đổi Variable edai_feat_version; lần chạy sau thấy nguồn đổi
+thì nạp lại cả lịch sử của bản đó.
 """
 import os
 from datetime import datetime, timedelta
@@ -13,7 +14,9 @@ from airflow.providers.docker.operators.docker import DockerOperator
 
 from edai_common import BASE_DAG, COMMON, FEAST_ENV, S3_ENV
 
-FEAST_IMAGE = os.environ.get("EDAI_FEAST_IMAGE", "edai/feature-repo:dev")
+# Cùng cách chọn image như edai_rag_pipeline. Jenkins (T53) đổi hai Variable cùng lúc: feast apply xóa khỏi registry mọi object
+# không có trong repo của nó, nên hai DAG chạy hai bản definitions.py khác nhau sẽ xóa object của nhau.
+FEAST_IMAGE = "{{ var.value.get('edai_feast_image', '%s') }}" % os.environ.get("EDAI_FEAST_IMAGE", "edai/feature-repo:dev")
 
 with DAG(dag_id="edai_feast_materialize", description="Feast: offline -> online, tăng dần",
          start_date=datetime(2026, 12, 1), tags=["edai2", "feast"], doc_md=__doc__,

@@ -1,14 +1,16 @@
-// CI/CD của MCP server + agent, một file cho hai job (jenkins.yaml): data-agent (T54, R34) và coordinator (T55, R35).
-// Tên job là tên agent. Build + test các MCP server agent dùng -> helm upgrade --atomic -> prompt production của Langfuse vào
+// CI/CD của MCP server + agent, một file cho ba job (jenkins.yaml): data-agent (T54, R34), ml-rag-agent (Agent 2, R22) và
+// coordinator (T55, R35). Tên job là tên agent. Build + test các MCP server agent dùng -> helm upgrade --atomic -> prompt production của Langfuse vào
 // ConfigMap của agent -> manifest agent -> golden check -> đăng agentregistry.
-// Golden trượt thì trả cả hai về bản trước: helm rollback cho MCP server, prompt cũ cho agent.
+// Golden trượt thì trả tất cả về bản trước: helm rollback cho MCP server, manifest và prompt cũ cho agent.
 // Prompt đổi trong Langfuse không tạo commit, nên muốn deploy prompt mới thì bấm Build Now (chạy lại từ commit hiện tại).
 def rendered
 def deployed = []
+def manifestApplied = false
 def promptApplied = false
 // Không có def: hàm bên dưới chỉ thấy biến của binding.
 AGENT = env.JOB_NAME
-SERVICES = ['data-agent': ['feature-mcp', 'rag-mcp'], 'coordinator': ['a2a-delegate']][AGENT]
+// ml-rag-agent dùng cả feature-mcp và rag-mcp, nhưng hai service đó do job data-agent deploy.
+SERVICES = ['data-agent': ['feature-mcp', 'rag-mcp'], 'ml-rag-agent': ['ml-mcp'], 'coordinator': ['a2a-delegate']][AGENT]
 ci = null
 images = [:]
 
@@ -45,7 +47,7 @@ pipeline {
                     if (!SERVICES) { error "Job ${AGENT} không có trong SERVICES của jenkins/agent.Jenkinsfile" }
                     // Image nền của MCP server (FROM ${ARG}); ARG thừa chỉ bị Docker cảnh báo.
                     def bases = [:]
-                    if (SERVICES.contains('feature-mcp') || SERVICES.contains('rag-mcp')) {
+                    if (!SERVICES.contains('a2a-delegate')) { // mọi service khác dựa trên image repo Feast
                         bases.FEATURE_REPO_IMAGE = ci.buildPush('feature-repo', 'feature_repo/Dockerfile', 'feature_repo')
                     }
                     if (SERVICES.contains('rag-mcp')) {
@@ -90,6 +92,11 @@ pipeline {
         stage('Deploy agent') {
             steps {
                 script {
+                    // Bản đang chạy của các object trong manifest, để rollback. Object mới của commit này chưa có bản cũ nên bỏ qua;
+                    // bỏ cả ConfigMap prompt, vì applyPrompt đợi revision đổi: prompt đã về bản cũ trước đó thì nó đợi mãi.
+                    ci.tools """kubectl get -f infra/k8s/agents/${AGENT}.yaml --ignore-not-found -o name | sed '/^configmap\\//d' |
+                        xargs -r kubectl -n kagent apply view-last-applied -o json > .ci/agent-previous.json"""
+                    manifestApplied = true
                     // ConfigMap prompt trong file là bản ban đầu (nhãn edai.dev/prompt): bỏ qua, prompt đi từ Langfuse.
                     ci.tools "kubectl apply -f infra/k8s/agents/${AGENT}.yaml -l '!edai.dev/prompt'"
                     def cmp = sh(returnStatus: true, script: 'cmp -s .ci/prompt.txt .ci/prompt-previous.txt')
@@ -129,9 +136,10 @@ pipeline {
         }
     }
     post {
-        failure {
+        unsuccessful { // cả khi bị hủy hoặc quá giờ (ABORTED), không chỉ FAILURE
             script {
                 deployed.each { svc -> ci.tools "helm rollback ${svc} -n mcp --wait --timeout 5m" }
+                if (manifestApplied) { ci.tools 'if [[ -s .ci/agent-previous.json ]]; then kubectl apply -f .ci/agent-previous.json; fi' }
                 if (promptApplied) { applyPrompt('.ci/prompt-previous.txt', 'edai.dev/langfuse-prompt=rollback') }
             }
         }

@@ -166,7 +166,7 @@ if [[ $stage == agents ]]; then
   up keda keda 2.21.2 keda --repo https://kedacore.github.io/charts
   kubectl apply -f infra/k8s/agents/worker-pools.yaml
   # Prompt trong file chỉ là bản đầu tiên: đã có thì giữ, vì Jenkins ghi bản production của Langfuse vào ConfigMap này (T54).
-  for agent in data-agent coordinator; do
+  for agent in data-agent ml-rag-agent coordinator; do
     kubectl -n kagent get configmap "prompt-$agent" >/dev/null 2>&1 || kubectl apply -f "infra/k8s/agents/$agent.yaml" -l edai.dev/prompt
   done
   kubectl apply -l '!edai.dev/prompt' -f infra/k8s/agents/data-agent.yaml -f infra/k8s/agents/ml-rag-agent.yaml # Agent 1, 2 (T45, T46)

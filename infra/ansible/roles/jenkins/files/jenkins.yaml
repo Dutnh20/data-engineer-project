@@ -38,6 +38,8 @@ jobs:
       // tên job: [Jenkinsfile, các đường dẫn khác mà commit đụng tới thì job chạy]
       def pipelines = [
         'base-check': ['jenkins/base-check.Jenkinsfile', 'jenkins/common.groovy'],
+        'unit-tests': ['jenkins/unit-tests.Jenkinsfile', 'edai_generator/.*', 'pipelines/.*', 'spark_jobs/.*', 'scripts/.*', 'llm/.*',
+                       'configs/.*', 'infra/spark/.*', 'feature_repo/.*', 'tests/.*', 'tests_spark/.*'],
         'rag-pipeline': ['jenkins/rag-pipeline.Jenkinsfile', 'jenkins/rag_smoke.py', 'jenkins/rag-eval.sh', 'jenkins/common.groovy',
                          'pipelines/.*', 'infra/k8s/ci/rag-eval-job.yaml',
                          'feature_repo/.*', 'airflow/dags/edai_rag_pipeline.py', 'airflow/dags/edai_common.py',
@@ -46,6 +48,10 @@ jobs:
                        'services/common/.*', 'services/feature-mcp/.*', 'services/rag-mcp/.*', 'helm/mcp-server/.*', 'feature_repo/.*',
                        'pipelines/.*', 'infra/k8s/agents/data-agent.yaml', 'infra/agentregistry/.*', 'loadtest/golden/data-agent.tsv',
                        'loadtest/agent_golden_check.sh'],
+        'ml-rag-agent': ['jenkins/agent.Jenkinsfile', 'jenkins/langfuse_prompt.py', 'jenkins/test-service.sh', 'jenkins/common.groovy',
+                         'services/common/.*', 'services/ml-mcp/.*', 'helm/mcp-server/.*', 'feature_repo/.*',
+                         'infra/k8s/agents/ml-rag-agent.yaml', 'infra/agentregistry/.*', 'loadtest/golden/ml-rag-agent.tsv',
+                         'loadtest/agent_golden_check.sh'],
         'coordinator': ['jenkins/agent.Jenkinsfile', 'jenkins/langfuse_prompt.py', 'jenkins/test-service.sh', 'jenkins/common.groovy',
                         'services/common/.*', 'services/a2a-delegate/.*', 'helm/mcp-server/.*', 'infra/k8s/agents/coordinator.yaml',
                         'infra/agentregistry/.*', 'loadtest/golden/coordinator.tsv', 'loadtest/agent_golden_check.sh'],

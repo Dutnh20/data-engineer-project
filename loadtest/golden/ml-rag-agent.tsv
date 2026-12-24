@@ -1,5 +1,5 @@
 # tool phải gọi (đúng tập này)	các regex câu trả lời phải khớp, nối bằng " & "	câu hỏi
-ml_predict_purchase	38[.,][56]|39 ?%	Khả năng khách hàng 12 mua hàng trong 7 ngày tới là bao nhiêu?
-feature_get_user_features ml_predict_purchase rag_search_chunks	49[.,]9|50([.,]0+)? ?% & 23 & 30 ngày	Hãy đề xuất cách chăm sóc khách hàng 7: nêu khả năng mua trong 7 ngày tới, số đơn hàng trong 90 ngày qua, và thời hạn đổi trả hàng thời trang để đưa vào tin nhắn.
+ml_predict_purchase	32[.,][56]|33 ?%	Khả năng khách hàng 12 mua hàng trong 7 ngày tới là bao nhiêu?
+feature_get_user_features ml_predict_purchase rag_search_chunks	47[.,]8|48 ?% & 23 & 30 ngày	Hãy đề xuất cách chăm sóc khách hàng 7: nêu khả năng mua trong 7 ngày tới, số đơn hàng trong 90 ngày qua, và thời hạn đổi trả hàng thời trang để đưa vào tin nhắn.
 rag_search_chunks	7 ngày & [0-9a-f]{16}	Hàng điện tử được đổi trả trong bao nhiêu ngày?
 ml_predict_purchase	[Cc]hưa có|[Kk]hông có|[Kk]hông tìm thấy|[Kk]hông tồn tại	Khả năng khách hàng 999999 mua hàng trong 7 ngày tới là bao nhiêu?

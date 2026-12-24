@@ -165,6 +165,11 @@ def test_rag_commands_and_params():
     ref = "localhost:5000/edai/rag-tasks:abc"
     assert {render(t.image) for t in dag.tasks} == {"edai/rag-tasks:dev"}
     assert {render(t.image, None, {"edai_rag_image": ref}) for t in dag.tasks} == {ref}
+    # feast apply xóa object không có trong repo của nó: hai DAG phải chạy cùng bản feature_repo, Jenkins đổi cả hai Variable.
+    feast = bag().get_dag("edai_feast_materialize")
+    assert {render(t.image) for t in feast.tasks} == {"edai/feature-repo:dev"}
+    ref = "localhost:5000/edai/feature-repo:abc"
+    assert {render(t.image, None, {"edai_feast_image": ref}) for t in feast.tasks} == {ref}
     validate(dag, {"corpus_version": "v1.2-b_c"})
     for bad in ["V1", "../v1", "v1;id", "", "-v1"]:
         try:

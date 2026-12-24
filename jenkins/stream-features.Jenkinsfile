@@ -32,7 +32,7 @@ pipeline {
         stage('Smoke') { steps { sh 'bash jenkins/stream-push.sh smoke' } }
     }
     post {
-        failure {
+        unsuccessful { // cả khi bị hủy hoặc quá giờ (ABORTED), không chỉ FAILURE
             script {
                 if (deployed && previous) {
                     echo "Trả về image cũ: ${previous}"

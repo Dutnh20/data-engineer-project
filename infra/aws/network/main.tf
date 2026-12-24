@@ -65,21 +65,18 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
-# VM ops: SSH (Ansible) và UI Jenkins/Vault/Langfuse chỉ mở cho IP của bạn. Pod EKS (VPC CNI cấp IP trong VPC)
+# VM ops: từ ngoài chỉ vào được SSH, và chỉ từ IP của bạn. UI Jenkins/Vault/Langfuse là HTTP nên đi qua SSH tunnel. Pod EKS (VPC CNI cấp IP trong VPC)
 # gọi Vault (External Secrets) và Langfuse (agent lấy system prompt) qua IP nội bộ.
 resource "aws_security_group" "ops" {
   name        = "edai-ops"
   description = "EDAI ops VM: admin from authorized CIDRs, Vault/Langfuse from the VPC"
   vpc_id      = aws_vpc.edai.id
 
-  dynamic "ingress" {
-    for_each = [22, 3000, 8080, 8200]
-    content {
-      from_port   = ingress.value
-      to_port     = ingress.value
-      protocol    = "tcp"
-      cidr_blocks = var.authorized_cidrs
-    }
+  ingress {
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = var.authorized_cidrs
   }
 
   dynamic "ingress" {

@@ -31,12 +31,14 @@ spec:
     - name: Authorization
       valueFrom: {type: Secret, name: mcp-key-ml-rag-agent, key: authorization}
 ---
-# Prompt ban đầu; từ T54 Jenkins ghi đè bằng bản production trong Langfuse.
+# Prompt ban đầu; từ T54 Jenkins ghi đè bằng bản production trong Langfuse
+# (jenkins/agent.Jenkinsfile apply file này với -l '!edai.dev/prompt' để không đè lại bản đó).
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: prompt-ml-rag-agent
   namespace: kagent
+  labels: {edai.dev/prompt: initial}
 data:
   prompt: |
     Bạn là trợ lý chăm sóc khách hàng dựa trên dự đoán, cho một cửa hàng thương mại điện tử. Luôn trả lời bằng tiếng Việt, ngắn gọn.

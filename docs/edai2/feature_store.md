@@ -26,6 +26,7 @@ Variable edai_feat_version ──> feast_apply: definitions.py đọc marker, tr
                            ──> materialize: materialize.py --end {{ data_interval_end }}
                                  lần đầu  : FeatureStore.materialize(start = snapshot cũ nhất, end)
                                  lần sau  : FeatureStore.materialize_incremental(end)   (start = mốc Feast giữ trong registry)
+                                 đổi nguồn: nạp lại như lần đầu, rồi xóa khách mà bản mới không còn (kiểu reload)
                                  kiểm     : số khách trong online store có event_ts = end phải bằng số khách của snapshot đó
                                ──> /data/feast/materialize/<ts>.json
 ```
@@ -36,6 +37,9 @@ Variable edai_feat_version ──> feast_apply: definitions.py đọc marker, tr
   nếu lấy giờ thật (2026) làm `end`, mốc của Feast sẽ vượt qua mọi snapshot đến sau và chúng không bao giờ được nạp.
 - **Lần đầu dùng `materialize()`, không dùng `materialize_incremental()`:** khi chưa có mốc, Feast 0.69 lấy
   `start = giờ thật − TTL` (2 ngày), bỏ qua toàn bộ dữ liệu cũ hơn (đã đọc mã nguồn). Từ lần thứ hai mới dùng cơ chế tăng dần của Feast.
+- **Đổi `feat_version` thì nạp lại cả lịch sử:** bản sửa thường có đúng các mốc snapshot cũ, nên nếu chỉ so mốc thời gian thì kết quả
+  là `up_to_date` và online giữ mãi số sai. `materialize.py` so cột `created` của nguồn với `created_ts` trong online store:
+  mỗi lần chạy DP3 ghi một giá trị `created`, khác nhau nghĩa là nguồn đã đổi, kể cả khi trỏ về bản cũ hơn.
 - **Nguồn theo `feat_version`, chung cho mọi DAG:** Airflow truyền `FEAST_FEAT_VERSION` (Variable `edai_feat_version`) cho mọi task
   `feast apply`, gồm cả DAG RAG. Nếu không, mỗi lần DAG RAG apply sẽ trả nguồn khách hàng về đường dẫn mặc định. Đã kiểm:
   chạy `feast_apply` của DAG RAG sau khi đổi sang `feat_v4`, registry vẫn trỏ `feat_v4`. Giá trị Variable được kiểm bằng regex
@@ -47,8 +51,8 @@ Variable edai_feat_version ──> feast_apply: definitions.py đọc marker, tr
 ## 3. Chạy
 
 ```bash
-# Có snapshot mới: chạy DP3 với feat_version mới, rồi trỏ Variable sang bản đó; lần chạy theo lịch kế tiếp chỉ nạp phần mới.
-docker exec edai-synthetic-airflow-1 airflow variables set edai_feat_version feat_v4
+# Có snapshot mới hoặc bản sửa: chạy DP3 với feat_version mới, rồi trỏ Variable sang bản đó; lần chạy theo lịch kế tiếp nạp bản đó.
+docker exec edai-synthetic-airflow-1 airflow variables set edai_feat_version <feat_version mới>
 docker exec edai-synthetic-airflow-1 airflow dags trigger edai_feast_materialize
 ```
 
@@ -58,9 +62,9 @@ nếu không, DP3 báo lỗi thay vì ghi đè.
 
 ## 4. Test
 
-- `feature_repo/tests/test_materialize.py`: 8 ca EP/BVA cho cửa sổ (lần đầu, snapshot đơn, trước dữ liệu, chênh 1 µs, không có gì mới,
-  nguồn cũ hơn mốc, interval kết thúc trước snapshot mới nhất); đọc marker DP3; từ chối `feat_version` không an toàn
-  (`../`, khoảng trắng, `;`, `/`, rỗng). Chạy cùng `bash feature_repo/check_local.sh` (21 test + kiểm tích hợp).
+- `feature_repo/tests/test_materialize.py`: 14 ca EP/BVA cho cửa sổ (lần đầu, snapshot đơn, trước dữ liệu, chênh 1 µs, không có gì mới,
+  nguồn cũ hơn mốc, interval kết thúc trước snapshot mới nhất, nguồn đổi sang bản khác); đọc marker DP3; từ chối `feat_version` không an toàn
+  (`../`, khoảng trắng, `;`, `/`, rỗng). Chạy cùng `bash feature_repo/check_local.sh` (27 test + kiểm tích hợp).
 - `tests_airflow/test_dags.py`: thứ tự task, lịch `@hourly`, lệnh render, và hai DAG RAG/materialize apply cùng `feat_version`.
 
 ## 5. Streaming push (T20, R12)

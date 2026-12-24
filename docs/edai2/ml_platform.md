@@ -218,7 +218,7 @@ Pipeline có thêm bước thứ 6 `promote-model`, chạy ngay sau `register-mo
 | Nhãn | Loại trong MLflow | Khi nào chuyển sang version mới |
 |---|---|---|
 | `latest` | Tag của version (`latest=true`), có di chuyển: gỡ khỏi version đang giữ | Luôn luôn |
-| `production` | Alias của registered model (`models:/purchase-propensity@production`) | Khi cả ba điều kiện trên tập test đều đạt: ROC-AUC ≥ `min_auc`; log-loss < log-loss của baseline (luôn đoán tỉ lệ dương của tập train); log-loss ≤ log-loss của version đang giữ `production` (chưa có `production` thì bỏ qua điều kiện này) |
+| `production` | Alias của registered model (`models:/purchase-propensity@production`) | Khi cả ba điều kiện trên tập test đều đạt: ROC-AUC ≥ `min_auc`; log-loss < log-loss của baseline (luôn đoán tỉ lệ dương của tập train); tỉ số log-loss / baseline ≤ tỉ số đó của version đang giữ `production` (chưa có `production` thì bỏ qua điều kiện này) |
 
 **Vì sao log-loss quyết định chứ không phải AUC.** Kế hoạch ban đầu ([docs/plan/06](../plan/06-ml-platform-plan.md))
 chỉ so ROC-AUC. Chạy thật với cổng đó, AUC tăng ở mức nhiễu nhưng xác suất xấu đi rõ:
@@ -240,8 +240,9 @@ Các quyết định khi cài đặt:
   chuyển sang bản build mới nhất. Chạy lại cổng trên chính version `production` không đổi gì.
 - **NaN không bao giờ qua cổng:** mọi phép so với NaN đều sai.
 - **`min_auc` = 0,65** (tham số pipeline): đoán ngẫu nhiên là 0,5, run đầu tiên ở T24 đạt 0,696.
-- **Các version so trên tập test riêng của run mình:** cùng `feat_version` thì tập test trùng nhau. Đổi `feat_version` thì
-  phép so chỉ mang tính tương đối; khi đó nên chạy lại version `production` trên dữ liệu mới trước khi so.
+- **So log-loss / baseline, không so log-loss thô:** mỗi version được chấm trên tập test của run mình. Đổi `feat_version` thì tập
+  test đổi theo, và tập có nhiều người mua hơn làm log-loss lẫn baseline cùng tăng, nên so thô sẽ loại nhầm model tốt hơn.
+  Cùng tập test thì baseline bằng nhau và phép so giống hệt so thô.
 - **`production` là alias, `latest` là tag:** từ MLflow 2.9, alias thay cho stage (đã deprecated), và việc deploy
   (T26) lấy model qua `@production`. MLflow cấm alias tên `latest`, vì `models:/<tên>/latest` vốn đã trỏ tới version
   mới nhất. Run đầu tiên lỗi đúng chỗ này (`'latest' alias name (case insensitive) is reserved`), nên `latest` được
