@@ -192,3 +192,5 @@ thấy alias khác version đang phục vụ thì sẽ deploy. Muốn dừng h�
 | Mọi thay đổi cấu hình chunk đều trượt ở unit test, không tới được cổng chất lượng | Test BVA của cửa sổ chunk gọi `windows()` với cấu hình mặc định | Test truyền rõ 256/32: test kiểm thuật toán, cổng Ragas kiểm cấu hình |
 | Chạy lại cùng commit nhưng predictor vẫn là model cũ (`ml-model`) | Tag image chỉ có commit nên trùng tag, KServe không thấy gì đổi | Tag có cả version model; smoke so version với alias vừa promote |
 | Hủy build giữa chừng thì không rollback | `post { failure }` không chạy khi build là `ABORTED` | Mọi job có rollback dùng `post { unsuccessful }` |
+| Hủy build thì rollback chạy được nửa chừng rồi bị cắt (`Forcibly terminating running steps`) | Sau khi bấm Stop, Jenkins tự dừng cưỡng bức sau 15 giây, còn rollback chạy lại DAG mất vài phút | `termGracePeriod=30m` trong [Dockerfile](../../infra/ansible/roles/jenkins/files/Dockerfile) của Jenkins |
+| Build quá giờ thì rollback bị cắt sau 60 giây | `timeout` ở `options` cấp pipeline bao cả khối `post`; 60 giây này không chỉnh được | Đặt `timeout` ở stage `CI` bọc các stage; khối `post` có `timeout` riêng 30 phút |

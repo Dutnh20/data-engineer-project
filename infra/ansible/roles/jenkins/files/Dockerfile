@@ -15,5 +15,8 @@ USER jenkins
 COPY plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
 COPY jenkins.yaml /usr/share/jenkins/ref/jenkins.yaml
+# termGracePeriod: bấm Stop thì khối post (rollback) có 30 phút; mặc định Jenkins cắt nó sau 15 giây.
+# Đặt ở JENKINS_JAVA_OPTS vì compose của máy dev ghi đè JAVA_OPTS.
 ENV CASC_JENKINS_CONFIG=/usr/share/jenkins/ref/jenkins.yaml \
-    JAVA_OPTS=-Djenkins.install.runSetupWizard=false
+    JAVA_OPTS=-Djenkins.install.runSetupWizard=false \
+    JENKINS_JAVA_OPTS=-Dorg.jenkinsci.plugins.workflow.job.WorkflowRun.termGracePeriod=30m

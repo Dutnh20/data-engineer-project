@@ -38,7 +38,9 @@ def applyPrompt(String file, String source) {
 
 pipeline {
     agent any
-    options { timestamps(); timeout(time: 60, unit: 'MINUTES') }
+    options { timestamps() }
+    stages { stage('CI') {
+    options { timeout(time: 60, unit: 'MINUTES') } // không đặt ở cấp pipeline: khi quá giờ, Jenkins cắt cả khối post sau 60 giây
     stages {
         stage('Nạp bước dùng chung') { steps { script { ci = load 'jenkins/common.groovy' } } }
         stage('Build image') {
@@ -135,13 +137,14 @@ pipeline {
             }
         }
     }
+    } }
     post {
         unsuccessful { // cả khi bị hủy hoặc quá giờ (ABORTED), không chỉ FAILURE
-            script {
+            timeout(time: 30, unit: 'MINUTES') { script {
                 deployed.each { svc -> ci.tools "helm rollback ${svc} -n mcp --wait --timeout 5m" }
                 if (manifestApplied) { ci.tools 'if [[ -s .ci/agent-previous.json ]]; then kubectl apply -f .ci/agent-previous.json; fi' }
                 if (promptApplied) { applyPrompt('.ci/prompt-previous.txt', 'edai.dev/langfuse-prompt=rollback') }
-            }
+            } }
         }
     }
 }

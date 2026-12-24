@@ -29,7 +29,9 @@ def runDag(String runId) {
 
 pipeline {
     agent any
-    options { timestamps(); timeout(time: 60, unit: 'MINUTES') }
+    options { timestamps() }
+    stages { stage('CI') {
+    options { timeout(time: 60, unit: 'MINUTES') } // không đặt ở cấp pipeline: khi quá giờ, Jenkins cắt cả khối post sau 60 giây
     stages {
         stage('Nạp bước dùng chung') { steps { script { ci = load 'jenkins/common.groovy' } } }
         stage('Build image') {
@@ -92,9 +94,10 @@ pipeline {
             steps { script { ci.tools "bash jenkins/rag-eval.sh '${evalRef}'" } }
         }
     }
+    } }
     post {
         unsuccessful { // cả khi bị hủy hoặc quá giờ (ABORTED), không chỉ FAILURE
-            script {
+            timeout(time: 30, unit: 'MINUTES') { script {
                 if (deployed) {
                     previous.each { name, image ->
                         echo "${name}: trả về ${image ?: '(mặc định của DAG)'}"
@@ -102,7 +105,7 @@ pipeline {
                     }
                     runDag "rollback-${ci.tag()}-${env.BUILD_NUMBER}"
                 }
-            }
+            } }
         }
     }
 }

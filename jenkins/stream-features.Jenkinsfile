@@ -11,7 +11,9 @@ def s3Env = ['AWS_ACCESS_KEY_ID=stream-push']
 
 pipeline {
     agent any
-    options { timestamps(); timeout(time: 45, unit: 'MINUTES') }
+    options { timestamps() }
+    stages { stage('CI') {
+    options { timeout(time: 45, unit: 'MINUTES') } // không đặt ở cấp pipeline: khi quá giờ, Jenkins cắt cả khối post sau 60 giây
     stages {
         stage('Nạp bước dùng chung') { steps { script { ci = load 'jenkins/common.groovy' } } }
         stage('Build image') { steps { script { ref = ci.buildPush('spark', 'infra/spark/Dockerfile', '.') } } }
@@ -31,14 +33,15 @@ pipeline {
         }
         stage('Smoke') { steps { sh 'bash jenkins/stream-push.sh smoke' } }
     }
+    } }
     post {
         unsuccessful { // cả khi bị hủy hoặc quá giờ (ABORTED), không chỉ FAILURE
-            script {
+            timeout(time: 30, unit: 'MINUTES') { script {
                 if (deployed && previous) {
                     echo "Trả về image cũ: ${previous}"
                     withEnv(s3Env) { withVault(vaultSecrets: s3) { sh "bash jenkins/stream-push.sh deploy '${previous}'" } }
                 }
-            }
+            } }
         }
     }
 }

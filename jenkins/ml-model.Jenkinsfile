@@ -19,7 +19,9 @@ def rollout(String image) {
 
 pipeline {
     agent any
-    options { timestamps(); timeout(time: 90, unit: 'MINUTES') }
+    options { timestamps() }
+    stages { stage('CI') {
+    options { timeout(time: 90, unit: 'MINUTES') } // không đặt ở cấp pipeline: khi quá giờ, Jenkins cắt cả khối post sau 60 giây
     stages {
         stage('Nạp bước dùng chung') { steps { script { ci = load 'jenkins/common.groovy' } } }
         stage('Build image') {
@@ -90,9 +92,10 @@ pipeline {
             }
         }
     }
+    } }
     post {
         unsuccessful { // cả khi bị hủy hoặc quá giờ (ABORTED), không chỉ FAILURE
-            script {
+            timeout(time: 30, unit: 'MINUTES') { script {
                 if (deployed && previousImage) {
                     echo "Trả InferenceService về ${previousImage}"
                     ci.tools rollout(previousImage)
@@ -103,7 +106,7 @@ pipeline {
                         --image='${mlRef}' --env=MLFLOW_TRACKING_URI=http://mlflow.ml.svc.cluster.local --command -- \\
                         python -c 'import sys; from mlflow import MlflowClient; MlflowClient().set_registered_model_alias("purchase-propensity", "production", sys.argv[1])' '${served}'"""
                 }
-            }
+            } }
         }
     }
 }
