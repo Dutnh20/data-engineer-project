@@ -318,7 +318,7 @@ flowchart LR
     linkStyle 16,17,18,19,20 stroke:#495057,stroke-width:2px
 ```
 
-- **C (CI/CD):** 4 job Jenkins tự chạy khi có commit chạm đúng đường dẫn của job, tự rollback khi kiểm sau deploy trượt
+- **C (CI/CD):** job Jenkins tự chạy khi có commit chạm đúng đường dẫn của nó; job có deploy tự rollback khi kiểm sau deploy trượt
   ([cicd.md](docs/edai2/cicd.md)).
 - **V (secret):** mọi secret nằm trong Vault; pod nhận qua External Secrets, Jenkins đọc qua plugin Vault. Không có secret
   trong repo.

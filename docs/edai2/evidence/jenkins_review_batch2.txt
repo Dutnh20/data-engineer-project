@@ -1,0 +1,61 @@
+CI sau đợt rà soát code thứ hai (mục 4-10 và 12), Jenkins local, 2026-12-24 (giờ log là UTC).
+Commit 2e920e9 (sửa theo rà soát) và 1d943ff (rollback chạy trọn khi build bị hủy hoặc quá giờ). Mỗi lần chỉ chạy một job.
+
+== Lỗi tìm được khi thử hủy build: rag-pipeline #9 (commit 2e920e9), hủy ngay sau khi kích hoạt DAG
+  15:53:35 Stop -> 15:53:46 khối "post unsuccessful" bắt đầu, xoá Variable edai_feast_image
+  15:53:5x "Forcibly terminating running steps" -> khối post bị giết; edai_rag_image vẫn trỏ image mới, DAG rollback không chạy.
+  Nguyên nhân: plugin workflow-job tự gửi "term" 15 s sau khi bấm Stop (WorkflowRun.termGracePeriod, đọc trong bytecode của
+  plugin 1624.ve973eb_34e031). Lần hủy ở T57 (ml-model #6) không lộ ra vì rollback của nó chỉ mất vài giây.
+
+  Ba job thử (agent none), khối post cần 75 s:
+    timeout ở options cấp pipeline   post bị cắt sau 60 s: "Body did not finish within grace period; aborting build"
+    timeout ở options của stage      post chạy trọn
+    Stop, cấu hình mặc định          post bị cắt: "Forcibly terminating running steps"
+    Stop, termGracePeriod=30m        post chạy trọn
+  Sửa (1d943ff): termGracePeriod=30m trong image Jenkins; timeout chuyển xuống stage CI, khối post có timeout riêng 30 phút.
+
+== rag-pipeline
+  #10 ABORTED cố ý, cùng kịch bản với #9
+      edai_feast_image: (chưa có) -> feature-repo:1d943ff38dfe -> xoá Variable
+      edai_rag_image: rag-tasks:3ecfbf99cfd9 -> rag-tasks:1d943ff38dfe -> rag-tasks:3ecfbf99cfd9
+      DAG rollback-1d943ff38dfe-10: success (6/6 task), xong khoảng 14 phút sau khi bấm Stop (đợi lần chạy bị hủy xong trước).
+  #11 FAILURE ở Smoke: rag-mcp quá hạn 2 s ở lời gọi đầu tiên sau DAG (máy thiếu RAM). Rollback chạy trọn, 248 s.
+  #12 SUCCESS: 50 passed; DAG 226 s; smoke 4 s; Ragas 50 câu, 0 lỗi, faithfulness 1.0 (min 0.94), context_recall 1.0 (min 0.95).
+      Trước lần này đã tạm dừng kagent, Agent Substrate, ml-mcp, agentregistry và Langfuse để có RAM.
+      Sau đó chạy edai_feast_materialize (run ci-image-check-1): container dùng feature-repo:1d943ff38dfe, mode up_to_date, đạt.
+
+== ml-rag-agent (job mới, Agent 2)
+  Trước #1, gắn label edai.dev/rollback-test=old vào Agent đang chạy (manifest trong repo không có label này).
+  #1 ABORTED cố ý khi golden check đang chạy
+      trước khi hủy: labels=[]                                 image=localhost:5000/edai/ml-mcp:1d943ff38dfe
+      sau rollback:  labels={"edai.dev/rollback-test":"old"}   image=edai/ml-mcp:sha-c43f448d848b
+      "Rollback was a success!", "agent.api.kagent.dev/ml-rag-agent configured"; khối post 48 s.
+  #2 FAILURE ở golden 3/4: rag_search_chunks quá hạn 2 s (thiếu RAM, nạp lại trang 135-585 MB/s). Rollback chạy trọn.
+  #3 SUCCESS: 58 passed, coverage 100 %; prompt Langfuse version 1, sha256 khớp; golden 4/4
+      khách 12: 32,56 %; khách 7: 47,8 %, 23 đơn, đổi trả thời trang 30 ngày. Label thử đã bị manifest của repo gỡ.
+
+== coordinator
+  #9 SUCCESS: 34 passed; golden 3/3 (khách 7: 23 đơn và 47,8 %; khách 12: 32,56 %). Đây là job trượt ba lần ở T65.
+
+== data-agent
+  #12 SUCCESS: feature-mcp và rag-mcp coverage 100 %; golden 5/5; ổ D: 6,4 -> 4,9 GB vì k3d kéo rag-mcp mới.
+
+  Golden của ml-rag-agent #3, coordinator #9 và data-agent #12 chạy kèm một lời gọi giữ ấm rag-mcp mỗi 10 s
+  (x-edai-caller: warm-probe; 45 lời gọi, trung vị 276 ms, lớn nhất 2414 ms, 1 lần quá hạn), ingress và cert-manager tạm tắt để có RAM.
+  Không nới timeout.
+
+== stream-features
+  #7 ABORTED cố ý ở Smoke: Jenkins chạy lại container với spark:1f461c524be1, đợi query khởi động xong, mất
+      68 s (cấu hình cũ sẽ cắt bước đợi này sau 15 s: container cũ đã chạy nhưng không ai kiểm query).
+  #8 SUCCESS: 4 test OK; container chạy spark:1d943ff38dfe; online đúng sau 15 s.
+
+== unit-tests (job mới)
+  #1 SUCCESS trên 2e920e9: tests/ 105 passed, feature_repo/tests 27 passed, năm bộ tests_spark OK; khoảng 6 phút.
+
+== ml-model
+  #7 SUCCESS: 31 passed, 1 skipped; KFP 437 s; cổng promotion mới (so log-loss / baseline):
+      v12 gate passed: "test_log_loss 0.3708 vs baseline 0.4157 and production v10 0.3708 (baseline 0.4157)"
+      Image: purchase-model:b9eafb2ab818-v10 -> purchase-model:1d943ff38dfe-v12; smoke trả version 12.
+      v12 train trên cùng dữ liệu (ml_feat_v1) nên bằng v10: chênh lệch xác suất trên 5.000 đầu vào ngẫu nhiên là 0.0.
+      Vì vậy golden của agent (chạy lúc còn v10) vẫn đúng. Trường hợp hai tập test khác nhau, tức là lý do sửa cổng,
+      mới được unit test kiểm (ml/tests), chưa có lần train thật nào.

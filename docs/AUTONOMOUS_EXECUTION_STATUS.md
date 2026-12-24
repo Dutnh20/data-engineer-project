@@ -26,6 +26,14 @@ Cập nhật lần cuối: 2026-12-24.
   `unique_customers` đếm theo `customer_id` (smoke: 4.651 -> 4.515); `install.sh agents` giữ prompt production; Airflow giữ
   `edai_feat_version` qua lần khởi động lại. Mặc định mới là `gold_v5`/`feat_v5`, đã chạy DP1 -> DP3 thật trên Airflow.
   `cluster.sh agents` bật KEDA lại 1 replica; đã trả về 0.
+- 2026-12-24 (rà soát code, đợt 2 và mục 12): sửa xong mục 4-10 và 12 (commit 2e920e9, 1d943ff); kết quả CI:
+  [jenkins_review_batch2.txt](edai2/evidence/jenkins_review_batch2.txt). Khi thử hủy build tìm thêm một lỗi: Jenkins cắt rollback
+  sau 15 giây (Stop) hoặc 60 giây (quá giờ), đã sửa. Biến Airflow: `edai_rag_image` = `rag-tasks:1d943ff38dfe`,
+  `edai_feast_image` = `feature-repo:1d943ff38dfe`; predictor `purchase-model:1d943ff38dfe-v12`, alias production v12. UI trên VM ops
+  chỉ vào được qua SSH tunnel (security group chỉ mở cổng 22).
+- 2026-12-24 (ổ D:): 3,1 -> 13,7 GB trống nhờ `ctr -n k8s.io content prune references` trong node k3d (9,6 GB lớp nén), GC registry và
+  compact vhdx; chạy lại cả bảy job và compact lần nữa thì còn 7,6 GB. Bật registry (`edai-ci`) sau cluster: registry chiếm IP cũ của node
+  thì k3s dừng với lỗi "NodeIPs changed for the node".
 - Bật lại sau khi dừng: Docker Desktop -> `docker compose -p edai-synthetic start minio feast-pg` -> `k3d cluster start edai`
   (treo thì kill k3d.exe khi node Ready) -> unseal Vault (đoạn unseal của `cluster.sh base`) -> `docker compose -p edai-ci start`
   -> Langfuse: `postgres`, `redis`, `clickhouse`, `langfuse-web` (web cần ClickHouse lúc khởi động; sau đó dừng ClickHouse

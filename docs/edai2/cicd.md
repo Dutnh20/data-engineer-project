@@ -42,16 +42,21 @@ flowchart LR
 | Job | Rubric | Trạng thái |
 |---|---|---|
 | `base-check` | Nền cho R33–R36 | Chạy xanh: [jenkins_base_v1.txt](evidence/jenkins_base_v1.txt) |
-| `unit-tests` | Test của EDAI-1 và repo Feast | `tests/`, `tests_spark/`, `feature_repo/tests`; chỉ báo xanh/đỏ, không deploy ([unit-tests.Jenkinsfile](../../jenkins/unit-tests.Jenkinsfile)) |
+| `unit-tests` | Test của EDAI-1 và repo Feast | `tests/`, `tests_spark/`, `feature_repo/tests`; chỉ báo xanh/đỏ, không deploy ([unit-tests.Jenkinsfile](../../jenkins/unit-tests.Jenkinsfile)). Chạy xanh: [jenkins_review_batch2.txt](evidence/jenkins_review_batch2.txt) |
 | `rag-pipeline` | R33, R56 | Chạy xanh, rollback đã thử: [jenkins_rag_pipeline_v1.txt](evidence/jenkins_rag_pipeline_v1.txt); cổng Ragas chặn cấu hình chunk xấu: [ragas_gate_v1.txt](evidence/ragas_gate_v1.txt) |
 | `data-agent` | R34 | Chạy xanh, rollback và prompt mới từ Langfuse đã thử: [jenkins_data_agent_v1.txt](evidence/jenkins_data_agent_v1.txt) |
-| `ml-rag-agent` | Agent 2 (R22) | Cùng Jenkinsfile với `data-agent`: ml-mcp, prompt Langfuse, golden check |
+| `ml-rag-agent` | Agent 2 (R22) | Cùng Jenkinsfile với `data-agent`: ml-mcp, prompt Langfuse, golden check. Chạy xanh, rollback đã thử: [jenkins_review_batch2.txt](evidence/jenkins_review_batch2.txt) |
 | `coordinator` | R35 | Chạy xanh, prompt mới từ Langfuse đã thử: [jenkins_coordinator_v1.txt](evidence/jenkins_coordinator_v1.txt) |
 | `stream-features` | R36 | Chạy xanh, rollback đã thử: [jenkins_stream_features_v1.txt](evidence/jenkins_stream_features_v1.txt) |
 | `ml-model` | Tùy chọn (T57) | Chạy xanh, rollback đã thử: [jenkins_ml_model_v1.txt](evidence/jenkins_ml_model_v1.txt) |
 
 Chạy lại trên commit nộp (3ecfbf9): `rag-pipeline` xanh toàn bộ kể cả cổng Ragas; golden check của `coordinator` trượt
 vì MCP tool timeout do máy dev thiếu RAM, rollback chạy đúng. Chi tiết và số đo: [jenkins_rerun_t65.txt](evidence/jenkins_rerun_t65.txt).
+
+Sau đợt rà soát code (commit 1d943ff; `unit-tests` ở 2e920e9), cả bảy job đều chạy xanh. Hủy build giữa chừng đã thử ở
+`rag-pipeline`, `ml-rag-agent` và `stream-features`: rollback chạy trọn, sau khi sửa lỗi Jenkins cắt nó sớm (mục 8). Golden check của
+ba agent chạy lúc đã tạm tắt các phần khác để có RAM và có một lời gọi giữ ấm `rag-mcp` mỗi 10 giây:
+[jenkins_review_batch2.txt](evidence/jenkins_review_batch2.txt).
 
 Job chỉ chạy khi commit đụng tới đường dẫn của nó (danh sách trong
 [jenkins.yaml](../../infra/ansible/roles/jenkins/files/jenkins.yaml)). Bước dùng chung nằm ở
