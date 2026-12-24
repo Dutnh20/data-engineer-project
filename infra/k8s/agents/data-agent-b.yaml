@@ -1,0 +1,32 @@
+# T62 (R52): nhánh B của Agent 1. Giống hệt data-agent (prompt, tool, WorkerPool), chỉ khác temperature của model.
+# Traffic chia ở HTTPRoute a2a-data-agent (a2a-gateway.yaml); `cluster.sh ab` đặt 50/50 khi thử nghiệm rồi trả về 100/0.
+# Cùng một model vì GPU 8 GB không giữ được hai model: Ollama sẽ nạp đi nạp lại và làm sai số đo độ trễ.
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: edai-variant-b
+  namespace: kagent
+spec:
+  provider: Ollama
+  model: qwen3:4b-instruct
+  stream: true
+  ollama:
+    host: host.docker.internal:11434
+    options: {num_ctx: "8192", temperature: "0.7"} # nhánh A: 0
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: data-agent-b
+  namespace: kagent
+spec:
+  harnessRef: {name: specialists}
+  template:
+    inline:
+      description: "Agent 1, nhánh B của thử nghiệm A/B (temperature 0,7)"
+      modelConfig: {name: edai-variant-b}
+      systemPromptFrom: {name: prompt-data-agent, key: prompt}
+      tools:
+        - mcp:
+            server: {kind: RemoteMCPServer, name: edai-mcp-data}
+            tools: [feature_get_user_features, feature_get_chunk, rag_search_chunks]

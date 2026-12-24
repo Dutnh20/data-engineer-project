@@ -1,0 +1,41 @@
+T64 (R57): Chaos Mesh 2.8.10, k3d local, 2026-12-21. Lệnh: bash infra/local/cluster.sh chaos (7 phút 7 giây, tính cả cài và gỡ)
+Monitoring và phần agent tạm dừng để máy không thiếu RAM.
+
+     E3 protection no     799 requests   40.05% failed  p95  1008 ms  typed as model_unavailable: 320/320
+       148 x /v1/users/{id}/features: HTTPError('502 Server Error: Bad Gateway for url: /v1/users/{id}/features')
+       42 x /v1/chunks/{id}: HTTPError('502 Server Error: Bad Gateway for url: /v1/chunks/{id}')
+     E1 protection no    1385 requests   13.72% failed  p95    10 ms  
+PASS E3 protection yes   3637 requests    0.08% failed  p95    18 ms  typed as model_unavailable: 3/3
+PASS E1 protection yes   1400 requests    0.00% failed  p95    10 ms  
+       306 x /v1/users/{id}/features: HTTPError('503 Server Error: Service Unavailable for url: /v1/users/{id}/features')
+       98 x /v1/chunks/{id}: HTTPError('503 Server Error: Service Unavailable for url: /v1/chunks/{id}')
+     E2 protection no     404 requests  100.00% failed  p95   530 ms  stale answers: 0
+PASS E2 protection yes    401 requests    0.00% failed  p95   530 ms  stale answers: 408
+       64 x /v1/users/{id}/features: HTTPError('502 Server Error: Bad Gateway for url: /v1/users/{id}/features')
+       23 x /v1/chunks/{id}: HTTPError('502 Server Error: Bad Gateway for url: /v1/chunks/{id}')
+     E4 protection no    1192 requests    7.30% failed  p95     9 ms  
+PASS E4 protection yes   1190 requests    0.00% failed  p95    11 ms  
+release "chaos-mesh" uninstalled
+exit 0
+
+== Hai lần chạy trước, khi VM thiếu RAM (đọc lại khoảng 400 MB/giây từ đĩa)
+-- lần 1, trước khi thêm keepalive_min_timeout vào NGINX
+     E3 protection no     825 requests   36.36% failed  p95  1012 ms  typed as model_unavailable: 300/300
+     E1 protection no    1390 requests   24.46% failed  p95    35 ms  
+PASS E3 protection yes   3412 requests    0.35% failed  p95    26 ms  typed as model_unavailable: 12/12
+PASS E1 protection yes   1393 requests    0.14% failed  p95    27 ms  
+     E2 protection no     394 requests  100.00% failed  p95   550 ms  stale answers: 0
+PASS E2 protection yes    403 requests    0.00% failed  p95   600 ms  stale answers: 405
+     E4 protection no    1189 requests   15.14% failed  p95    16 ms  
+FAIL E4 protection yes   1188 requests    0.34% failed  p95    65 ms  
+-- E4 chạy riêng ngay sau khi thêm keepalive_min_timeout: 1176 request, 0.00% lỗi
+-- lần 2, đã có keepalive_min_timeout
+     E3 protection no     756 requests   42.33% failed  p95  1018 ms  typed as model_unavailable: 320/320
+     E1 protection no    1351 requests   29.90% failed  p95    94 ms  
+FAIL E3 protection yes      0 requests  100.00% failed  p95     0 ms  typed as model_unavailable: 0/?
+PASS E1 protection yes   1373 requests    0.00% failed  p95    55 ms  
+     E2 protection no     396 requests  100.00% failed  p95   540 ms  stale answers: 0
+PASS E2 protection yes    404 requests    0.00% failed  p95   540 ms  stale answers: 407
+     E4 protection no    1174 requests   14.48% failed  p95    57 ms  
+FAIL E4 protection yes   1147 requests    0.09% failed  p95   210 ms  
+   (E3 có bảo vệ: kubectl mất kết nối tới API server nên không có số liệu)

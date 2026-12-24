@@ -1,0 +1,10 @@
+# k3d local: một pod vLLM trên RTX 4060, RAM của VM sát giới hạn nên EPP và Envoy xin ít tài nguyên.
+router:
+  epp:
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 1Gi}
+  proxy:
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {memory: 512Mi}

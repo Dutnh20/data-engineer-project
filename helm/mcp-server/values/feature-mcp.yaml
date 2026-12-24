@@ -1,0 +1,6 @@
+# feature-mcp (T36): MCP tool + REST Web API đọc Feast online; cache last-known-good khi store lỗi.
+image:
+  repository: edai/feature-mcp
+env:
+  EDAI_ONLINE_TIMEOUT_S: "0.5"
+  EDAI_CACHE_SIZE: "10000"

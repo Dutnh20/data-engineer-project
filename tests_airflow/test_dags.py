@@ -55,7 +55,7 @@ def validate(dag, values):
 def test_no_import_errors():
     assert not bag().import_errors, bag().import_errors
     assert {"edai_dp1_ingest_bronze", "edai_dp2_bronze_to_gold", "edai_dp3_feature_table",
-            "edai_dp4_stream_kafka"} <= set(bag().dag_ids)
+            "edai_dp4_stream_kafka", "edai_rag_pipeline", "edai_feast_materialize"} <= set(bag().dag_ids)
 
 
 def _chain(dag):
@@ -75,9 +75,13 @@ def test_task_order():
     assert _chain(bag().get_dag("edai_dp2_bronze_to_gold")) == [
         "ingest_silver", "validate_silver", "ingest_gold", "validate_gold", "should_trigger_dp3", "trigger_dp3"]
     assert _chain(bag().get_dag("edai_dp3_feature_table")) == ["build_features", "validate_features"]
+    assert _chain(bag().get_dag("edai_rag_pipeline")) == [
+        "feast_apply", "chunk", "embed", "write_online", "validate", "emit_datahub"]
+    assert _chain(bag().get_dag("edai_feast_materialize")) == ["feast_apply", "materialize"]
+    scheduled = {"edai_feast_materialize": "@hourly"}  # các DAG khác chỉ chạy khi Trigger
     for dag_id in bag().dag_ids:
         dag = bag().get_dag(dag_id)
-        assert dag.schedule_interval is None and not dag.catchup and dag.max_active_runs == 1
+        assert dag.schedule_interval == scheduled.get(dag_id) and not dag.catchup and dag.max_active_runs == 1
 
 
 def test_triggers_point_to_next_dag():
@@ -113,22 +117,30 @@ def test_command_render_priority():
 def test_spark_commands_use_same_versions():
     dp2 = bag().get_dag("edai_dp2_bronze_to_gold")
     gold = render(dp2.get_task("ingest_gold").command)
-    assert "dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v4 --out /data/gold/gold_v4" in gold
-    assert render(dp2.get_task("validate_gold").command) == "--zone gold --version gold_v4 --out /data/validation"
+    assert "dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v5 --out /data/gold/gold_v5" in gold
+    assert render(dp2.get_task("validate_gold").command) == "--zone gold --version gold_v5 --out /data/validation"
     dp3 = bag().get_dag("edai_dp3_feature_table")
     feat = render(dp3.get_task("build_features").command, {"gold_version": "g9"})
-    assert "--gold-version g9 --feat-version feat_v3 --window-days 90 --snapshots 1" in feat
+    assert "--gold-version g9 --feat-version feat_v5 --window-days 90 --snapshots 1 --snapshot-step-days 1" in feat
+    weekly = render(dp3.get_task("build_features").command, {"feat_snapshots": "36", "feat_snapshot_step_days": "7"})
+    assert "--snapshots 36 --snapshot-step-days 7" in weekly
+    validate(dp3, {"feat_snapshot_step_days": "7"})
     assert render(dp3.get_task("validate_features").command).endswith("--window-days 90")
 
 
 def test_trigger_conf_carries_versions():
     trigger = bag().get_dag("edai_dp1_ingest_bronze").get_task("trigger_dp2")
-    conf = {k: render(v, {"gold_version": "g7", "run_next": "false"}, {"edai_feat_version": "f_var"})
+    conf = {k: render(v, {"gold_version": "g7", "feat_snapshot_step_days": "7", "run_next": "false"},
+                      {"edai_feat_version": "f_var"})
             for k, v in trigger.conf.items()}
     assert conf == {"bronze_version": "smoke_v1", "silver_version": "smoke_v3", "gold_version": "g7",
-                    "feat_version": "f_var", "feat_window_days": "90", "feat_snapshots": "1", "run_next": "false"}
+                    "feat_version": "f_var", "feat_window_days": "90", "feat_snapshots": "1",
+                    "feat_snapshot_step_days": "7", "run_next": "false"}
     # DAG nhận phải chấp nhận đúng conf này.
     validate(bag().get_dag("edai_dp2_bronze_to_gold"), conf)
+    # DP2 chuyển tiếp nguyên cấu hình snapshot, nếu không DP3 dựng snapshot hằng ngày thay vì hằng tuần.
+    trigger = bag().get_dag("edai_dp2_bronze_to_gold").get_task("trigger_dp3")
+    assert render(trigger.conf["feat_snapshot_step_days"], conf) == "7"
 
 
 def test_gate_follows_run_next():
@@ -137,12 +149,57 @@ def test_gate_follows_run_next():
     assert gate.python_callable(run_next="false") is False
 
 
+def test_rag_commands_and_params():
+    dag = bag().get_dag("edai_rag_pipeline")
+    assert render(dag.get_task("embed").command) == "embed --corpus-version v1"
+    assert render(dag.get_task("write_online").command, None, {"edai_corpus_version": "v3"}) == (
+        "write-online --corpus-version v3")
+    assert render(dag.get_task("validate").command, {"corpus_version": "v2"}) == "validate --corpus-version v2"
+    emit = dag.get_task("emit_datahub")
+    # Chạy cả khi validate lỗi để assertion FAILURE lên DataHub; tự fail theo report nên DAG không xanh nhầm.
+    assert emit.trigger_rule == "all_done" and render(emit.command) == "emit-datahub --corpus-version v1"
+    assert render(emit.environment["DATAHUB_GMS_URL"], None, {"edai_datahub_gms": "http://gms:8080"}) == "http://gms:8080"
+    apply = dag.get_task("feast_apply")
+    assert apply.entrypoint == ["sh", "-c"] and apply.command == ["feast apply && python init_offline.py"]
+    # Image do Jenkins deploy qua Variable edai_rag_image (T53), mọi task cùng một bản.
+    ref = "localhost:5000/edai/rag-tasks:abc"
+    assert {render(t.image) for t in dag.tasks} == {"edai/rag-tasks:dev"}
+    assert {render(t.image, None, {"edai_rag_image": ref}) for t in dag.tasks} == {ref}
+    # feast apply xóa object không có trong repo của nó: hai DAG phải chạy cùng bản feature_repo, Jenkins đổi cả hai Variable.
+    feast = bag().get_dag("edai_feast_materialize")
+    assert {render(t.image) for t in feast.tasks} == {"edai/feature-repo:dev"}
+    ref = "localhost:5000/edai/feature-repo:abc"
+    assert {render(t.image, None, {"edai_feast_image": ref}) for t in feast.tasks} == {ref}
+    validate(dag, {"corpus_version": "v1.2-b_c"})
+    for bad in ["V1", "../v1", "v1;id", "", "-v1"]:
+        try:
+            validate(dag, {"corpus_version": bad})
+        except Exception:
+            continue
+        raise AssertionError(f"Param chấp nhận corpus_version sai: {bad!r}")
+
+
+def test_feast_tasks_apply_the_same_feature_version():
+    materialize = bag().get_dag("edai_feast_materialize")
+    assert materialize.get_task("feast_apply").command == ["apply"]
+    assert materialize.get_task("materialize").command == [
+        "materialize.py", "--end", "{{ data_interval_end.isoformat() }}",
+        "--report", "/data/feast/materialize/{{ ts_nodash }}.json"]
+    # Mọi task `feast apply` (RAG và materialize) phải trỏ cùng một bản DP3, lấy từ Variable chứ không từ Param.
+    for dag_id in ("edai_feast_materialize", "edai_rag_pipeline"):
+        env = bag().get_dag(dag_id).get_task("feast_apply").environment
+        assert render(env["FEAST_FEAT_VERSION"]) == "feat_v5"
+        assert render(env["FEAST_FEAT_VERSION"], {"feat_version": "x"}, {"edai_feat_version": "feat_v4"}) == "feat_v4"
+
+
 def test_secret_comes_from_connection():
     for dag_id in bag().dag_ids:
         for task in bag().get_dag(dag_id).tasks:
             env = getattr(task, "environment", None) or {}
             if "AWS_SECRET_ACCESS_KEY" in env:
                 assert env["AWS_SECRET_ACCESS_KEY"] == "{{ conn.edai_minio.password }}", task.task_id
+            if "FEAST_PG_PASSWORD" in env:
+                assert env["FEAST_PG_PASSWORD"] == "{{ conn.edai_feast_pg.password }}", task.task_id
 
 
 if __name__ == "__main__":

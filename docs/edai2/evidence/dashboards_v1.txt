@@ -1,0 +1,43 @@
+# T58 (R46) + T59 (R47): Grafana dashboards Web API và compute. k3d local, 2026-12-21.
+# Dashboard: infra/k8s/monitoring/edai-web-api-dashboard.json (uid edai-web-api), edai-compute-dashboard.json (uid edai-compute)
+# Cài: infra/helm/install.sh (hàm dashboard -> ConfigMap nhãn grafana_dashboard=1, sidecar Grafana tự nạp)
+
+== Lưu lượng
+1. Locust 90 s qua HTTPS https://api.edai.localhost (loadtest/locustfile.py, -u 30 -r 5):
+   Aggregated 2582 request, 0 lỗi (0.00%), 28.88 req/s; median 4 ms, p95 7 ms, p99 16 ms, max 70 ms
+2. loadtest/rollout_probe.py 120 s trong pod namespace monitoring (REST feature-mcp + rag_search_chunks + ml_predict_purchase):
+   {"calls": 4020, "failures": {}, "p95_ms": 33.9}
+
+== python scripts/dashboard_check.py http://127.0.0.1:9090 <2 dashboard>  (mỗi truy vấn của panel, $__range = 15m)
+== EDAI Web API và MCP server (R46) (infra/k8s/monitoring/edai-web-api-dashboard.json)
+OK      4 series, first      11.29 | Request/s theo service và endpoint
+OK      3 series, first       4022 | Tổng request trong khoảng thời gian
+OK      3 series, first          0 | Tỉ lệ lỗi 5xx và 4xx
+OK      3 series, first          0 | Tỉ lệ lỗi 5xx và 4xx
+OK      3 series, first      0.005 | Độ trễ p50 / p95 / p99
+OK      3 series, first     0.0095 | Độ trễ p50 / p95 / p99
+OK      3 series, first     0.0099 | Độ trễ p50 / p95 / p99
+OK      2 series, first      10.16 | Lời gọi MCP tool/s theo tool, caller, status
+OK      1 series, first          0 | Lỗi và fallback của tool
+== EDAI tài nguyên tính toán theo namespace (R47) (infra/k8s/monitoring/edai-compute-dashboard.json)
+OK     15 series, first   0.002661 | CPU (core) theo namespace
+OK     15 series, first  1.135e+08 | RAM (working set) theo namespace
+OK     15 series, first  2.337e+05 | Mạng nhận / gửi theo namespace
+OK     15 series, first -1.171e+05 | Mạng nhận / gửi theo namespace
+OK     15 series, first          0 | Ghi đĩa của container theo namespace
+OK     18 series, first  1.381e+11 | Đĩa của node: dung lượng còn trống
+OK      1 series, first     0.1253 | Node: CPU và RAM đang dùng
+OK      1 series, first     0.6427 | Node: CPU và RAM đang dùng
+exit 0
+Ghi đĩa: series đầu là 0, max theo namespace (rate 5m) = 32760 B/s, tức có dữ liệu thật.
+
+== Grafana đã nạp (đăng nhập /login, GET /api/search?query=EDAI)
+edai-compute | EDAI tài nguyên tính toán theo namespace (R47)
+edai-web-api | EDAI Web API và MCP server (R46)
+edai-web-api: 6 panels, panel độ trễ dùng http_request_duration_highr_seconds; edai-compute: 6 panels
+
+== Sửa trong lúc kiểm tra
+- Tỉ lệ lỗi rỗng khi không có request lỗi (tử số không có series). Sửa: "(lỗi or tổng * 0) / tổng" để hiện 0.
+- Panel lỗi tool rỗng khi chưa có lỗi nào (counter chưa sinh series). Sửa: "or on() vector(0)".
+- p50 = 0.05 s trong khi Locust đo ~4 ms: http_request_duration_seconds chỉ có bucket 0.1/0.5/1. Đổi sang
+  http_request_duration_highr_seconds (bucket nhỏ nhất 10 ms, không có nhãn handler). Dưới 10 ms vẫn là nội suy.

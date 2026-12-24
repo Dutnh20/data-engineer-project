@@ -1,0 +1,4 @@
+# Nhận kết quả Job đánh giá A/B (llm/ab_eval.py), Prometheus scrape lại để Grafana vẽ.
+serviceMonitor:
+  enabled: true
+  honorLabels: true # giữ nhãn variant/job do Job đẩy lên

@@ -1,0 +1,31 @@
+# T51 (R40, R42): kagent UI qua NGINX tại https://agents.edai.localhost (basic auth + rate limit). k3d local, 2026-12-21.
+# Route: infra/k8s/ingress/virtualservers.yaml (VirtualServer agents, ns kagent), áp bằng cluster.sh routes.
+# Agent: spike-assistant (ModelConfig mặc định -> Ollama qwen3:4b trên máy host, đến khi có LLM gateway T29/T34).
+
+== Xác thực (curl --cacert edai-local-ca.crt)
+không có thông tin đăng nhập : 401
+sai mật khẩu                 : 401
+đúng (Vault secret/edai/ingress) : 200, trang kagent
+HTTP -> HTTPS                : local không map cổng 80 (giống T42)
+Chứng chỉ agents-tls         : Ready (CA edai-local-ca)
+
+== UI -> controller qua route
+gRPC-web POST /api/kagent.api.v1.AgentService/ListAgents (protobuf rỗng) -> 200, có agent "spike-assistant"
+(API của UI là gRPC-web proto; gọi Connect JSON thì controller trả 200 rỗng cho mọi path, không dùng để kiểm được)
+
+== Chat trong trình duyệt thật (loadtest/agents_ui_check.py, Edge 159 headless qua Playwright)
+python loadtest/agents_ui_check.py kagent/spike-assistant "What is 6 + 7? Answer in one short sentence." 13 shot.png
+PASS after 7 s, reply: Agent 6 + 7 equals 13. Send
+Ảnh: agents_ui_chat_v1.png
+
+== Lỗi gặp và cách sửa
+Lần đầu chat qua route: "The agent could not finish this turn / input was not accepted; retry after the session becomes
+available" (controller: A2AService/SendStreamingMessage grpc_code FailedPrecondition sau 20 ms).
+Cùng session: kagent agent invoke qua port-forward -> "2 + 3 equals 5." (43 s); UI qua port-forward thẳng vào
+kagent-ui (không NGINX) -> "4 + 4 equals 8." Vậy lỗi nằm ở route: NGINX chuyển tiếp header Authorization (Basic)
+xuống kagent. Sửa: action.proxy.requestHeaders đặt Authorization rỗng. Sau khi sửa: chat mới qua route PASS (trên).
+
+== Rate limit (Policy ui-rate-limit: 20 r/s, burst 100) trên route agents, sau khi sửa header
+curl --parallel --parallel-max 100 "https://agents.edai.localhost/?n=[1-300]" (có mật khẩu): 300 request trong 1.1 s
+-> 116 x 200, 184 x 429. Xác thực kiểm lại cùng lượt: 401 (không có), 401 (sai), 200 (đúng).
+Lưu ý: mở 300 process curl (xargs -P 100) trên Windows chậm hơn 20 r/s nên trả 300 x 200; phải dùng một process.

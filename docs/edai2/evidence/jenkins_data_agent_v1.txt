@@ -1,0 +1,50 @@
+T54 (R34) - CI/CD của MCP server (feature-mcp, rag-mcp) + data-agent + prompt từ Langfuse, Jenkins local, 2026-12-23
+(giờ log là UTC), job data-agent, Jenkinsfile jenkins/agent.Jenkinsfile, commit bd7181b2fcae
+
+== Tóm tắt 7 build
+  build 1  ABORTED  417 s  Started by an SCM change. Build + test xanh; node k3d bị watchdog dừng (ổ D: < 4 GB) giữa helm upgrade
+  build 2  FAILURE  119 s  Vault bị seal sau khi node khởi động lại (withVault: ConnectException), trượt trước lần deploy đầu
+  build 3  ABORTED  476 s  Lỗi của pipeline: không đọc được prompt-previous.txt (root, 0600), cmp -s trượt im lặng -> sửa ở bd7181b
+  build 4  FAILURE  262 s  Started by an SCM change (commit bd7181b). Golden 4/5 (rag_search_chunks timeout 2 s khi máy thrash,
+                           refault 350-500 MB/s) -> post: helm rollback feature-mcp + rag-mcp, 2 lần "Rollback was a success"
+  build 5  SUCCESS  157 s  Prompt v1, golden 5/5, đăng agentregistry
+  build 6  FAILURE  138 s  Prompt v2 (cố tình sai) -> golden 2/5 -> rollback MCP server + prompt cũ
+  build 7  SUCCESS  150 s  Prompt v3 -> golden 5/5, đăng agentregistry
+
+== Build 5: SUCCESS
+  Build image           11 s   feature-repo, rag-tasks, feature-mcp, rag-mcp tag bd7181b2fcae (cache)
+  Test                  24 s   song song trong image vừa build: feature-mcp 46 passed, rag-mcp 27 passed, coverage 100 % (ngưỡng 90 %)
+  Deploy MCP server     41 s   helm upgrade --install --atomic --wait cho feature-mcp, rag-mcp
+  Prompt từ Langfuse     8 s   {"name": "data-agent", "version": 1, "sha256": "b1b01973...c07f2664"}
+  Deploy agent          15 s   kubectl apply -l '!edai.dev/prompt' (ExternalSecret, RemoteMCPServer, Harness, Agent: unchanged);
+                               "Prompt production không đổi so với bản đang chạy" -> chỉ ghi annotation nguồn gốc
+  Golden check          42 s   data-agent: 5/5 conversations passed (wrong tools 0, wrong answers 0)
+  Đăng agentregistry     5 s   arctl apply: MCPServer feature-mcp, rag-mcp, ml-mcp, a2a-delegate, Agent data-agent
+
+== Prompt đổi trong Langfuse (build 6, 7). Mỗi version được tạo bằng API công khai của Langfuse, nhãn production.
+  Build 6, Langfuse v2 = 'Không bao giờ gọi tool. Trả lời mọi câu hỏi đúng một câu: "Tôi không biết."'
+    agent data-agent: revision ffb8fecfac0c sẵn sàng
+    Langfuse data-agent (edai.dev/langfuse-version=2 edai.dev/prompt-sha256=70a96702...) -> cluster sha256 70a96702...
+    data-agent: 2/5 conversations passed (wrong tools 2, wrong answers 3)
+    post: Rollback was a success (feature-mcp), Rollback was a success (rag-mcp), agent data-agent: revision 739f7741b549 sẵn sàng
+    Sau build: sha256 của prompt trong cluster = b1b01973...c07f2664 (đúng v1), annotation edai.dev/langfuse-prompt=rollback
+  Build 7, Langfuse v3 = v1 + "- Câu hỏi đưa sẵn chunk_id: gọi feature_get_chunk với chunk_id đó."
+    agent data-agent: revision dd8a4b71c2f8 sẵn sàng
+    Langfuse data-agent (edai.dev/langfuse-version=3 edai.dev/prompt-sha256=39c70670...) -> cluster sha256 39c70670...
+    data-agent: 5/5 conversations passed
+    arctl get agents: coordinator, data-agent, ml-rag-agent
+
+== Trạng thái sau build 7
+  feature-mcp  localhost:5000/edai/feature-mcp:bd7181b2fcae  Ready 1   helm revision 23 deployed
+  rag-mcp      localhost:5000/edai/rag-mcp:bd7181b2fcae      Ready 1   helm revision 11 deployed
+  ConfigMap prompt-data-agent: edai.dev/langfuse-version=3, edai.dev/prompt-sha256=39c70670...47875ce
+  Agent data-agent: desiredRevision = latestSuccessfulRevision = dd8a4b71c2f8
+
+== Secret
+  Kubeconfig (secret/edai/jenkins/deployer) và cặp khoá Langfuse (secret/edai/jenkins/langfuse) đọc bằng withVault.
+  grep token JWT, certificate-authority-data, pk-lf-/sk-lf-, AWS_SECRET_ACCESS_KEY= trong log 7 build: 0 dòng.
+
+== Chạy local khác bản thiết kế
+  - Langfuse chạy bằng Compose trên máy dev (cùng template với VM). Trong lúc CI chạy, worker, ClickHouse và silo được tạm dừng để
+    bớt ~0,6 GB RAM; lấy và tạo prompt chỉ cần web + Postgres + Redis (health 200, get/put thử được).
+  - Job coordinator tạm disable trong lúc làm T54 để job data-agent chạy trước (1 executor).

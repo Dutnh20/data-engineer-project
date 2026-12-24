@@ -1,0 +1,30 @@
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    # Nhận ServiceMonitor/PodMonitor ở mọi namespace, không chỉ của release này (vLLM, agentgateway, NGINX...).
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: standard-rwo-retain
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 30Gi
+
+grafana:
+  # Mật khẩu admin đồng bộ từ Vault (secret/edai/grafana) bởi ExternalSecret grafana-admin.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  grafana.ini:
+    # NGINX đã chặn bằng basic auth; tắt basic auth của Grafana để nó không đọc nhầm header đó.
+    auth.basic:
+      enabled: false
+  sidecar:
+    dashboards:
+      enabled: true
+      searchNamespace: ALL # dashboard dạng ConfigMap có nhãn grafana_dashboard=1 ở mọi namespace

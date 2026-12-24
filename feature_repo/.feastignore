@@ -1,0 +1,4 @@
+# `feast apply` import mọi file .py trong repo; test và script kiểm tra không phải định nghĩa.
+tests/
+init_offline.py
+materialize.py

@@ -1,0 +1,575 @@
+# PIPELINE DEFINITION
+# Name: purchase-propensity-training
+# Description: 7-day purchase propensity: Feast offline store -> time split -> train -> evaluate -> MLflow -> promotion gate
+# Inputs:
+#    feat_version: str [Default: 'ml_feat_v1']
+#    horizon_days: int [Default: 7.0]
+#    learning_rate: float [Default: 0.1]
+#    max_iter: int [Default: 200.0]
+#    max_leaf_nodes: int [Default: 31.0]
+#    min_auc: float [Default: 0.65]
+#    model_name: str [Default: 'purchase-propensity']
+components:
+  comp-evaluate-model:
+    executorLabel: exec-evaluate-model
+    inputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+        test:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        train:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+      parameters:
+        Output:
+          parameterType: STRING
+  comp-load-data:
+    executorLabel: exec-load-data
+    inputDefinitions:
+      parameters:
+        feat_version:
+          parameterType: STRING
+        horizon_days:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        frame:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        Output:
+          parameterType: STRING
+  comp-promote-model:
+    executorLabel: exec-promote-model
+    inputDefinitions:
+      parameters:
+        min_auc:
+          parameterType: NUMBER_DOUBLE
+        model_name:
+          parameterType: STRING
+        version:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        Output:
+          parameterType: STRING
+  comp-register-model:
+    executorLabel: exec-register-model
+    inputDefinitions:
+      artifacts:
+        frame:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+      parameters:
+        dataset_info:
+          parameterType: STRING
+        kfp_run_id:
+          parameterType: STRING
+        model_name:
+          parameterType: STRING
+        test_metrics:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        Output:
+          parameterType: STRING
+  comp-split-data:
+    executorLabel: exec-split-data
+    inputDefinitions:
+      artifacts:
+        frame:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        gap_days:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        test:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        train:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        validation:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-train-model:
+    executorLabel: exec-train-model
+    inputDefinitions:
+      artifacts:
+        train:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        validation:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        learning_rate:
+          parameterType: NUMBER_DOUBLE
+        max_iter:
+          parameterType: NUMBER_INTEGER
+        max_leaf_nodes:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-evaluate-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - evaluate_model
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef evaluate_model(model: Input[Model], train: Input[Dataset], test:\
+          \ Input[Dataset], metrics: Output[Metrics]) -> str:\n    \"\"\"Test metrics,\
+          \ compared with always predicting the training positive rate.\"\"\"\n  \
+          \  import json\n\n    import joblib\n    import pandas as pd\n\n    from\
+          \ ml import training\n\n    prior = pd.read_parquet(train.path, columns=[training.LABEL])[training.LABEL].mean()\n\
+          \    scores = training.evaluate(joblib.load(model.path), pd.read_parquet(test.path),\
+          \ prior)\n    for name, value in scores.items():\n        metrics.log_metric(f\"\
+          test_{name}\", value)\n    return json.dumps(scores)\n\n"
+        image: edai/ml:dev
+        resources:
+          memoryLimit: 2.147483648
+          memoryRequest: 0.536870912
+          resourceMemoryLimit: 2Gi
+          resourceMemoryRequest: 512Mi
+    exec-load-data:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - load_data
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef load_data(feat_version: str, horizon_days: int, frame: Output[Dataset])\
+          \ -> str:\n    \"\"\"Point-in-time features (Feast offline store, feature\
+          \ service purchase_model_v1) and 7-day labels.\"\"\"\n    import json\n\
+          \    from datetime import timedelta\n\n    from ml import training\n\n \
+          \   df, info = training.load_frame(feat_version, timedelta(days=horizon_days))\n\
+          \    df.to_parquet(frame.path, index=False)\n    frame.metadata.update(info)\n\
+          \    return json.dumps(info)\n\n"
+        env:
+        - name: FEAST_S3_ENDPOINT
+          value: http://minio.data.svc.cluster.local:9000
+        image: edai/ml:dev
+        resources:
+          memoryLimit: 2.147483648
+          memoryRequest: 1.073741824
+          resourceMemoryLimit: 2Gi
+          resourceMemoryRequest: 1Gi
+    exec-promote-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - promote_model
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef promote_model(model_name: str, version: str, min_auc: float)\
+          \ -> str:\n    \"\"\"Promotion gate (T25, R14): tag latest always; alias\
+          \ production only if test ROC-AUC >= min_auc, test\n    log-loss beats the\
+          \ base-rate baseline and is <= the current production version's. Returns\
+          \ the decision as JSON.\"\"\"\n    import json\n\n    from mlflow import\
+          \ MlflowClient\n\n    from ml import promotion\n\n    decision = json.dumps(promotion.promote(MlflowClient(),\
+          \ model_name, version, min_auc))\n    print(decision)\n    return decision\n\
+          \n"
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow.ml.svc.cluster.local
+        image: edai/ml:dev
+        resources:
+          memoryLimit: 2.147483648
+          memoryRequest: 0.536870912
+          resourceMemoryLimit: 2Gi
+          resourceMemoryRequest: 512Mi
+    exec-register-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - register_model
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef register_model(model: Input[Model], frame: Input[Dataset], dataset_info:\
+          \ str, test_metrics: str,\n                   model_name: str, kfp_run_id:\
+          \ str) -> str:\n    \"\"\"MLflow run (params, test metrics, training dataset\
+          \ with digest, frame snapshot) and a new version of the\n    registered\
+          \ model. Returns the version.\"\"\"\n    import json\n    import shutil\n\
+          \    import tempfile\n\n    import joblib\n    import mlflow\n    import\
+          \ pandas as pd\n    from mlflow.models import infer_signature\n\n    from\
+          \ ml import training\n\n    info, scores = json.loads(dataset_info), json.loads(test_metrics)\n\
+          \    clf, df = joblib.load(model.path), pd.read_parquet(frame.path)\n  \
+          \  X = df[list(clf.feature_names_in_)]\n    mlflow.set_experiment(model_name)\n\
+          \    with mlflow.start_run(run_name=f\"kfp-{kfp_run_id[:8]}\"):\n      \
+          \  mlflow.set_tags({\"kfp_run_id\": kfp_run_id, \"feat_version\": info[\"\
+          feat_version\"],\n                         \"gold_version\": info[\"gold_version\"\
+          ], \"feature_service\": info[\"feature_service\"]})\n        mlflow.log_params({**clf.get_params(),\
+          \ \"horizon_days\": info[\"horizon_days\"],\n                          \
+          \ \"snapshots\": f\"{info['first_snapshot']}..{info['last_snapshot']}\"\
+          })\n        mlflow.log_metrics({f\"test_{k}\": v for k, v in scores.items()})\n\
+          \        mlflow.log_input(mlflow.data.from_pandas(df, source=info[\"features_path\"\
+          ], targets=training.LABEL,\n                                           \
+          \      name=f\"{info['feature_service']}@{info['feat_version']}\",\n   \
+          \                                              digest=info[\"digest\"]),\
+          \ context=\"training\")\n        snapshot = f\"{tempfile.mkdtemp()}/training_frame.parquet\"\
+          \n        shutil.copy(frame.path, snapshot)\n        mlflow.log_artifact(snapshot,\
+          \ artifact_path=\"dataset\")  # the exact rows behind the digest\n     \
+          \   # skops refuses TreePredictor by default (its node indices are not bounds-checked).\
+          \ This file is written\n        # by this step into our own MLflow, so that\
+          \ one type is trusted; MLmodel records it for the loader (T26).\n      \
+          \  logged = mlflow.sklearn.log_model(\n            clf, name=\"model\",\
+          \ registered_model_name=model_name, input_example=X.head(3),\n         \
+          \   signature=infer_signature(X.head(200), clf.predict_proba(X.head(200))[:,\
+          \ 1]),\n            skops_trusted_types=[\"sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor\"\
+          ])\n    return str(logged.registered_model_version)\n\n"
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow.ml.svc.cluster.local
+        image: edai/ml:dev
+        resources:
+          memoryLimit: 2.147483648
+          memoryRequest: 0.536870912
+          resourceMemoryLimit: 2Gi
+          resourceMemoryRequest: 512Mi
+    exec-split-data:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - split_data
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef split_data(frame: Input[Dataset], gap_days: int, train: Output[Dataset],\
+          \ validation: Output[Dataset],\n               test: Output[Dataset]):\n\
+          \    \"\"\"Time split 70/15/15 of the snapshots, with a label-window gap\
+          \ between the sets.\"\"\"\n    from datetime import timedelta\n\n    import\
+          \ pandas as pd\n\n    from ml import training\n\n    parts = training.split_by_time(pd.read_parquet(frame.path),\
+          \ gap=timedelta(days=gap_days))\n    for out, part in zip((train, validation,\
+          \ test), parts):\n        part.to_parquet(out.path, index=False)\n     \
+          \   out.metadata.update(training.describe(part))\n\n"
+        image: edai/ml:dev
+        resources:
+          memoryLimit: 2.147483648
+          memoryRequest: 0.536870912
+          resourceMemoryLimit: 2Gi
+          resourceMemoryRequest: 512Mi
+    exec-train-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train_model
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train_model(train: Input[Dataset], validation: Input[Dataset],\
+          \ max_iter: int, learning_rate: float,\n                max_leaf_nodes:\
+          \ int, model: Output[Model], metrics: Output[Metrics]):\n    \"\"\"HistGradientBoostingClassifier\
+          \ on the training set; validation metrics for the KFP UI.\"\"\"\n    import\
+          \ joblib\n    import pandas as pd\n\n    from ml import training\n\n   \
+          \ fit = pd.read_parquet(train.path)\n    clf = training.train_model(fit,\
+          \ {\"max_iter\": max_iter, \"learning_rate\": learning_rate,\n         \
+          \                            \"max_leaf_nodes\": max_leaf_nodes})\n    scores\
+          \ = training.evaluate(clf, pd.read_parquet(validation.path), prior=fit[training.LABEL].mean())\n\
+          \    joblib.dump(clf, model.path)\n    model.metadata.update({\"framework\"\
+          : \"scikit-learn\", \"features\": list(clf.feature_names_in_)})\n    for\
+          \ name in (\"roc_auc\", \"pr_auc\", \"log_loss\"):\n        metrics.log_metric(f\"\
+          validation_{name}\", scores[name])\n\n"
+        image: edai/ml:dev
+        resources:
+          memoryLimit: 2.147483648
+          memoryRequest: 0.536870912
+          resourceMemoryLimit: 2Gi
+          resourceMemoryRequest: 512Mi
+pipelineInfo:
+  description: '7-day purchase propensity: Feast offline store -> time split -> train
+    -> evaluate -> MLflow -> promotion gate'
+  name: purchase-propensity-training
+root:
+  dag:
+    tasks:
+      evaluate-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-evaluate-model
+        dependentTasks:
+        - split-data
+        - train-model
+        inputs:
+          artifacts:
+            model:
+              taskOutputArtifact:
+                outputArtifactKey: model
+                producerTask: train-model
+            test:
+              taskOutputArtifact:
+                outputArtifactKey: test
+                producerTask: split-data
+            train:
+              taskOutputArtifact:
+                outputArtifactKey: train
+                producerTask: split-data
+        taskInfo:
+          name: evaluate-model
+      load-data:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-load-data
+        inputs:
+          parameters:
+            feat_version:
+              componentInputParameter: feat_version
+            horizon_days:
+              componentInputParameter: horizon_days
+        taskInfo:
+          name: load-data
+      promote-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-promote-model
+        dependentTasks:
+        - register-model
+        inputs:
+          parameters:
+            min_auc:
+              componentInputParameter: min_auc
+            model_name:
+              componentInputParameter: model_name
+            version:
+              taskOutputParameter:
+                outputParameterKey: Output
+                producerTask: register-model
+        taskInfo:
+          name: promote-model
+      register-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-register-model
+        dependentTasks:
+        - evaluate-model
+        - load-data
+        - train-model
+        inputs:
+          artifacts:
+            frame:
+              taskOutputArtifact:
+                outputArtifactKey: frame
+                producerTask: load-data
+            model:
+              taskOutputArtifact:
+                outputArtifactKey: model
+                producerTask: train-model
+          parameters:
+            dataset_info:
+              taskOutputParameter:
+                outputParameterKey: Output
+                producerTask: load-data
+            kfp_run_id:
+              runtimeValue:
+                constant: '{{$.pipeline_job_uuid}}'
+            model_name:
+              componentInputParameter: model_name
+            test_metrics:
+              taskOutputParameter:
+                outputParameterKey: Output
+                producerTask: evaluate-model
+        taskInfo:
+          name: register-model
+      split-data:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-split-data
+        dependentTasks:
+        - load-data
+        inputs:
+          artifacts:
+            frame:
+              taskOutputArtifact:
+                outputArtifactKey: frame
+                producerTask: load-data
+          parameters:
+            gap_days:
+              componentInputParameter: horizon_days
+        taskInfo:
+          name: split-data
+      train-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-train-model
+        dependentTasks:
+        - split-data
+        inputs:
+          artifacts:
+            train:
+              taskOutputArtifact:
+                outputArtifactKey: train
+                producerTask: split-data
+            validation:
+              taskOutputArtifact:
+                outputArtifactKey: validation
+                producerTask: split-data
+          parameters:
+            learning_rate:
+              componentInputParameter: learning_rate
+            max_iter:
+              componentInputParameter: max_iter
+            max_leaf_nodes:
+              componentInputParameter: max_leaf_nodes
+        taskInfo:
+          name: train-model
+  inputDefinitions:
+    parameters:
+      feat_version:
+        defaultValue: ml_feat_v1
+        isOptional: true
+        parameterType: STRING
+      horizon_days:
+        defaultValue: 7.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      learning_rate:
+        defaultValue: 0.1
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      max_iter:
+        defaultValue: 200.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      max_leaf_nodes:
+        defaultValue: 31.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      min_auc:
+        defaultValue: 0.65
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      model_name:
+        defaultValue: purchase-propensity
+        isOptional: true
+        parameterType: STRING
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.3
+---
+platforms:
+  kubernetes:
+    deploymentSpec:
+      executors:
+        exec-load-data:
+          secretAsEnv:
+          - keyToEnv:
+            - envVar: AWS_ACCESS_KEY_ID
+              secretKey: s3-access-key
+            - envVar: AWS_SECRET_ACCESS_KEY
+              secretKey: s3-secret-key
+            optional: false
+            secretName: ml-training
+            secretNameParameter:
+              runtimeValue:
+                constant: ml-training

@@ -175,7 +175,7 @@ erDiagram
 
 | Bảng | Grain | Mô tả |
 |------|-------|-------|
-| `agg_daily_sales` | ngày × category × shipping_city | Tóm tắt kinh doanh hàng ngày. `net_revenue_vnd` chỉ tính đơn `completed`. |
+| `agg_daily_sales` | ngày × category × shipping_city | Tóm tắt kinh doanh hàng ngày. `net_revenue_vnd` chỉ tính đơn `completed`. `unique_customers` đếm `customer_id`: khách đổi segment giữa hai đơn trong ngày vẫn là một. |
 | `agg_customer_ltv` | 1 hàng/khách hàng | Lifetime value: tổng chi tiêu, số đơn, v.v. `total_spend_vnd` chỉ tính đơn `completed`. |
 
 ---
@@ -220,13 +220,13 @@ Invoke-Expression "$c run --rm --name edai-silver-job --service-ports spark-job 
 Tham số đầu là file job, phần còn lại là tham số của DP3:
 
 ```powershell
-Invoke-Expression "$c run --rm --name edai-silver-job --service-ports spark-job dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v4 --out /data/gold/gold_v4 --shuffle-partitions 8"
+Invoke-Expression "$c run --rm --name edai-silver-job --service-ports spark-job dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v5 --out /data/gold/gold_v5 --shuffle-partitions 8"
 ```
 
 Không cần cluster thì chạy local mode trong cùng image:
 
 ```powershell
-Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[4] /opt/app/spark_jobs/dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v4 --out /data/gold/gold_v4"
+Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[4] /opt/app/spark_jobs/dp3_silver_to_gold.py --silver-version smoke_v3 --gold-version gold_v5 --out /data/gold/gold_v5"
 ```
 
 DP3 chỉ đọc Silver đã công bố và từ chối chạy nếu file Silver bị sửa sau khi công bố.

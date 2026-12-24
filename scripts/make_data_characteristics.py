@@ -62,8 +62,8 @@ def main():
         "| Cột | Giá trị | Số dòng | Tỉ lệ |", "|---|---|---:|---:|",
         *[f"| `orders.shipping_city` | {k} | {n:,} | {pct(n / city_total)} |" for k, n in sorted(cities.items(), key=lambda kv: (-kv[1], kv[0]))],
         *[f"| `products.category` | {k} | {n:,} | {pct(n / cat_total)} |" for k, n in sorted(cats.items(), key=lambda kv: (-kv[1], kv[0]))], "",
-        "Skew thành phố làm các phép group/join theo `shipping_city` lệch; skew `order_items.product_id` (một số sản phẩm rất hot) "
-        "được thấy ở benchmark Spark (`docs/spark_optimization.md`).", "",
+        "Skew thành phố làm các phép group/join theo `shipping_city` lệch (đo ở `docs/spark_optimization.md`). "
+        "`order_items.product_id` phân bố đều, không skew.", "",
         "## Cardinality (số giá trị khác nhau / tổng số dòng)", "",
         "| Cột | Giá trị khác nhau | Số dòng | Tỉ lệ |", "|---|---:|---:|---:|",
         *[f"| `{c}` | {i['unique_values']:,} | {i['rows']:,} | {i['ratio']:.4f} |" for c, i in v["cardinality"].items()], "",

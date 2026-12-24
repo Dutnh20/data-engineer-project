@@ -1,0 +1,26 @@
+T50 (R08, R41): agentregistry 0.5.0, 2026-12-21, k3d local
+$ bash infra/local/cluster.sh registry
+✓ MCPServer/feature-mcp (latest) unchanged
+✓ MCPServer/rag-mcp (latest) unchanged
+✓ MCPServer/ml-mcp (latest) unchanged
+✓ MCPServer/a2a-delegate (latest) unchanged
+✓ Agent/data-agent (latest) created
+✓ Agent/ml-rag-agent (latest) created
+✓ Agent/coordinator (latest) unchanged
+NAME           TAG      DESCRIPTION
+a2a-delegate   latest   a2a_delegate: coordinator giao việc cho agent chuyên m...
+feature-mcp    latest   feature_get_user_features, feature_get_chunk: feature kh...
+ml-mcp         latest   ml_predict_purchase: xác suất khách hàng mua hàng t...
+rag-mcp        latest   rag_search_chunks: tìm vector trong chính sách, FAQ v...
+NAME           TAG      MODE     DESCRIPTION
+coordinator    latest   <none>   Giao việc cho data-agent và ml-rag-agent qua A2A gatew...
+data-agent     latest   <none>   Trả lời câu hỏi về dữ liệu khách hàng và ...
+ml-rag-agent   latest   <none>   Dự đoán khả năng mua hàng của khách và đề ...
+
+UI và API qua NGINX (https://registry.edai.localhost)
+không mật khẩu:  401
+sai mật khẩu:    401
+đúng mật khẩu:   200
+GET /v0/agents:  3 ['coordinator', 'data-agent', 'ml-rag-agent']
+POST /v0/apply không mật khẩu: 401
+pod ở namespace mcp gọi thẳng agentregistry:12121: blocked ConnectError

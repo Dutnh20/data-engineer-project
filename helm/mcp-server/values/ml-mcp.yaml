@@ -1,0 +1,6 @@
+# ml-mcp (T38): feature online của purchase_model_v1 -> KServe purchase-propensity (T26).
+image:
+  repository: edai/ml-mcp
+env:
+  EDAI_KSERVE_URL: http://purchase-propensity-predictor.kserve-models.svc.cluster.local
+  EDAI_KSERVE_TIMEOUT_S: "1"

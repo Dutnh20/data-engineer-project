@@ -1,0 +1,41 @@
+T30 (R04) - LoRA text-to-SQL cho Qwen3-4B-Instruct-2507, huấn luyện trên RTX 4060 Laptop 8 GB (k3d local). Ngày 2026-12-22/23.
+Lệnh: infra/local/cluster.sh lora  (Job infra/local/k8s/train-lora.yaml; bản cloud infra/k8s/llm/jobs/train-lora.yaml)
+QLoRA: base bf16 nạp NF4 4-bit (bitsandbytes), 1 mẫu/bước, tích lũy 16 (batch hiệu dụng 16), lr 2e-4 cosine, seed 42.
+Dữ liệu: llm/sql_dataset.py, 18 mẫu câu hỏi -> 264 mẫu train, 33 mẫu eval là tổ hợp tham số không có trong train.
+
+== log của Job (bỏ thanh tiến trình)
+NVIDIA GeForce RTX 4060 Laptop GPU, 8188 MiB, 971 MiB
+{"train": 264, "eval": 33, "templates": 18}
+trainable params: 16,515,072 || all params: 4,038,983,168 || trainable%: 0.4089
+{'loss': '1.512', 'grad_norm': '4.733', 'learning_rate': '0.00016', 'epoch': '0.303'}
+{'loss': '0.2389', 'grad_norm': '0.5609', 'learning_rate': '0.00015', 'epoch': '0.6061'}
+{'loss': '0.09828', 'grad_norm': '0.4083', 'learning_rate': '2.929e-05', 'epoch': '0.9091'}
+{'train_runtime': '231.7', 'train_samples_per_second': '1.139', 'train_steps_per_second': '0.073', 'train_loss': '0.557', 'epoch': '1'}
+{"name": "edai-sql-v1", "base_model": "Qwen/Qwen3-4B-Instruct-2507", "rank": 8, "epochs": 1.0, "lr": 0.0002, "examples": 264, "load_in_4bit": true, "train_loss": 0.5570054106852588, "loss_log": [[0.3, 1.5116798400878906], [0.61, 0.23888185024261474], [0.91, 0.09827640652656555]], "train_sha256": "63ab30d2421a6b7554c06ae519df777d429fd45d3904b109100573782f5ef49f"}
+trainable params: 33,030,144 || all params: 4,055,498,240 || trainable%: 0.8145
+{'loss': '1.319', 'grad_norm': '1.91', 'learning_rate': '0.00016', 'epoch': '0.303'}
+{'loss': '0.1426', 'grad_norm': '0.5574', 'learning_rate': '0.0001963', 'epoch': '0.6061'}
+{'loss': '0.02894', 'grad_norm': '0.6481', 'learning_rate': '0.0001817', 'epoch': '0.9091'}
+{'loss': '0.02049', 'grad_norm': '0.5325', 'learning_rate': '0.0001577', 'epoch': '1.182'}
+{'loss': '0.004614', 'grad_norm': '0.2866', 'learning_rate': '0.000127', 'epoch': '1.485'}
+{'loss': '0.004399', 'grad_norm': '0.0168', 'learning_rate': '9.318e-05', 'epoch': '1.788'}
+{'loss': '0.001831', 'grad_norm': '0.0639', 'learning_rate': '6.016e-05', 'epoch': '2.061'}
+{'loss': '0.001251', 'grad_norm': '0.04282', 'learning_rate': '3.174e-05', 'epoch': '2.364'}
+{'loss': '0.00119', 'grad_norm': '0.005602', 'learning_rate': '1.121e-05', 'epoch': '2.667'}
+{'loss': '0.0004469', 'grad_norm': '0.01827', 'learning_rate': '9.314e-07', 'epoch': '2.97'}
+{'train_runtime': '696', 'train_samples_per_second': '1.138', 'train_steps_per_second': '0.073', 'train_loss': '0.1495', 'epoch': '3'}
+{"name": "edai-sql-v2", "base_model": "Qwen/Qwen3-4B-Instruct-2507", "rank": 16, "epochs": 3.0, "lr": 0.0002, "examples": 264, "load_in_4bit": true, "train_loss": 0.1494594070599323, "loss_log": [[0.3, 1.3186236381530763], [0.61, 0.14264533519744874], [0.91, 0.028941971063613892], [1.18, 0.02048884630203247], [1.48, 0.004613840207457543], [1.79, 0.004399031773209572], [2.06, 0.0018307125195860864], [2.36, 0.001250724121928215], [2.67, 0.0011895637027919293], [2.97, 0.00044685360044240954]], "train_sha256": "63ab30d2421a6b7554c06ae519df777d429fd45d3904b109100573782f5ef49f"}
+
+== s3://llm/adapters/ trên MinIO
+5.1KiB STANDARD edai-sql-v1/README.md
+1.2KiB STANDARD edai-sql-v1/adapter_config.json
+63MiB STANDARD edai-sql-v1/adapter_model.safetensors
+456B STANDARD edai-sql-v1/train_meta.json
+5.1KiB STANDARD edai-sql-v2/README.md
+1.2KiB STANDARD edai-sql-v2/adapter_config.json
+126MiB STANDARD edai-sql-v2/adapter_model.safetensors
+825B STANDARD edai-sql-v2/train_meta.json
+
+== adapter_config.json (trường chính)
+edai-sql-v1 {'base_model_name_or_path': 'Qwen/Qwen3-4B-Instruct-2507', 'r': 8, 'lora_alpha': 16, 'peft_type': 'LORA'} ['down_proj', 'gate_proj', 'k_proj', 'o_proj', 'q_proj', 'up_proj', 'v_proj']
+edai-sql-v2 {'base_model_name_or_path': 'Qwen/Qwen3-4B-Instruct-2507', 'r': 16, 'lora_alpha': 32, 'peft_type': 'LORA'} ['down_proj', 'gate_proj', 'k_proj', 'o_proj', 'q_proj', 'up_proj', 'v_proj']

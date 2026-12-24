@@ -1,0 +1,63 @@
+T05 + T06 (R45, R54) - VM edai-ops trên AWS (m7i-flex.large, Ubuntu), cấu hình bằng Ansible. Ngày 2026-12-22.
+Lệnh: EDAI_OPS_HOST=<ops_public_ip> infra/ansible/run.sh -i inventory/aws.yml playbooks/ops.yml [-e gke_host=<endpoint EKS> -e gke_ca_cert=<CA base64>]
+
+== lần chạy 1: lỗi ở 'Đợi Vault mở cổng' - thư mục config root:root 0750, Vault (uid 100, gid 1000) không đọc được
+   sửa: roles/vault/tasks/main.yml, config thuộc nhóm 1000 (đọc được, không sửa được)
+
+== lần chạy 2 (sau khi sửa)
+edai-ops                   : ok=31   changed=13   unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+== lần chạy 3 (thêm endpoint + CA của EKS; trước đó mở 443 từ VM vào security group của EKS ở infra/aws/eks)
+edai-ops                   : ok=31   changed=1    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+   (2 task skip = init Vault, vì đã init ở lần 2)
+
+== dịch vụ trên VM
+jenkins-jenkins-1  Up 14 minutes
+langfuse-clickhouse-1  Up 13 minutes (healthy)
+langfuse-langfuse-web-1  Up 12 minutes
+langfuse-langfuse-worker-1  Up 12 minutes
+langfuse-postgres-1  Up 13 minutes (healthy)
+langfuse-redis-1  Up 13 minutes (healthy)
+langfuse-silo-1  Up 13 minutes (healthy)
+vault-vault-1  Up 11 minutes
+
+Jenkins  GET /login               200
+Langfuse GET /api/public/health  {"status":"OK","version":"3.227.1"}
+Vault    GET /v1/sys/health       {'initialized': True, 'sealed': False, 'version': '1.21.4'}
+
+== Vault auto-unseal bằng AWS KMS (alias/edai-vault-unseal): restart container, Vault tự mở
+Seal Type                awskms
+Initialized              true
+Sealed                   false
+
+== vault secrets list / auth list
+Path          Type         Accessor              Description
+secret/       kv           kv_a00a199f           n/a
+Path           Type          Accessor                    Description                Version
+kubernetes/    kubernetes    auth_kubernetes_b0c4cda7    n/a                        n/a
+token/         token         auth_token_c8366f7e         token based credentials    n/a
+
+== vault read auth/kubernetes/role/external-secrets
+bound_service_account_names                 [external-secrets]
+bound_service_account_namespaces            [external-secrets]
+policies                                    [external-secrets]
+token_policies                              [external-secrets]
+ttl                                         1h
+
+== vault kv list secret/edai (chỉ tên path, không có giá trị)
+Keys
+----
+grafana
+langfuse
+
+== External Secrets trên EKS đọc Vault của VM (http://10.10.0.10:8200, Kubernetes auth)
+NAME    AGE   STATUS   CAPABILITIES   READY
+vault   71s   Valid    ReadWrite      True
+
+NAME            STORETYPE            STORE   REFRESH INTERVAL   STATUS         READY   LAST SYNC
+grafana-admin   ClusterSecretStore   vault   1h                 SecretSynced   True    68s
+
+key trong secret monitoring/grafana-admin: admin-password admin-user 
+
+== truy cập UI: SSH tunnel tới 10.10.0.10 (cổng 8080/8200/3000 chỉ mở cho IP trong authorized_cidrs và VPC)
+ảnh: aws_jenkins_v1.png (dashboard, job base-check từ JCasC), aws_vault_v1.png (UI đăng nhập = đã unseal), aws_langfuse_v1.png (org EDAI, project edai-agents tạo bằng headless init)
+ghi chú: build #1 của base-check đỏ vì Jenkins trên cloud lấy GitHub nhánh main, chưa có jenkins/base-check.Jenkinsfile (các commit T52 chưa push)

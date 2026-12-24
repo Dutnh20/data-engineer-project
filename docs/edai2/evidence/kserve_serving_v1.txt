@@ -1,0 +1,45 @@
+# T26 (R15): KServe phục vụ purchase-propensity, model nằm trong image. k3d local, 2026-12-19.
+# Lệnh: bash infra/local/cluster.sh ml (cài KServe), bash infra/local/cluster.sh serve (model @production -> isvc)
+== Cài KServe (cluster.sh ml -> install.sh ml)
+helm kserve-crd v0.21.0 (ns kserve) deployed rev 1; helm kserve (kserve-resources v0.21.0) deployed rev 1
+CRD serving.kserve.io: 6
+deploy kserve-controller-manager 1/1: manager=kserve/kserve-controller:v0.21.0, kube-rbac-proxy:v0.18.0; RAM ~50 Mi
+configmap inferenceservice-config deploy = {"defaultDeploymentMode": "Standard"}; ingress.disableIngressCreation = true
+MLflow, KFP chạy lại cùng lệnh: không đổi (chạy lại được nhiều lần)
+== cluster.sh serve (1 phút 44 giây)
+alias production -> version 3 (run kfp-f84a1b72, T25); model tải trong pod edai/ml, stream tar ra ml/serving/model/
+image edai/purchase-model:3 (1,09 GB) nạp vào k3d; isvc apply với đúng tag
+inferenceservice.serving.kserve.io/purchase-propensity condition met
+== kubectl -n kserve-models get isvc,deploy,pods,hpa
+isvc purchase-propensity  READY True  (URL example.com mặc định, không có Ingress nào được tạo)
+deployment purchase-propensity-predictor 2/2
+pod purchase-propensity-predictor-557699ddbf-2sjhp 1/1 Running  image edai/purchase-model:3  ~187 Mi
+pod purchase-propensity-predictor-557699ddbf-w2n5h 1/1 Running  image edai/purchase-model:3  ~182 Mi
+hpa purchase-propensity-predictor  cpu 70%  min 2  max 3
+annotation serving.kserve.io/deploymentMode = Standard
+== Gọi thử từ pod trong cluster (http://purchase-propensity-predictor.kserve-models.svc.cluster.local)
+GET  /v1/models/purchase-propensity -> 200 {"name": "purchase-propensity", "ready": true}
+POST :predict {"instances": [{"not_a_feature": 1}]} -> 400 "unknown features ['not_a_feature']; the model expects
+     ['f_customer_total_orders_90d', 'f_customer_completed_orders_90d', 'f_customer_total_spend_vnd_90d',
+      'f_customer_avg_order_value_vnd_90d', 'f_customer_days_since_last_order']"
+POST :predict [{12, 3, 2500000, 1, 2 theo thứ tự trên}, {mọi feature null}]
+     -> 200 {"predictions": [0.4164515198399202, 0.08428811846881581], "model_version": "3"}
+POST :predict {"instances": [{"f_customer_total_orders_90d": "1"}]} -> 400
+== Đối chiếu với model trong registry
+200 dòng ngẫu nhiên của dataset/training_frame.parquet (run của version 3), 38 dòng có NaN:
+KServe vs mlflow.sklearn.load_model("models:/purchase-propensity@production"): chênh lệch tuyệt đối lớn nhất 0.0
+xác suất trong [0.0745, 0.4443]
+== Test
+ml/tests/test_predictor.py: 19 passed trong image predictor (12 ca từ chối EP/BVA: 0 và 1001 instance, không có
+"instances", payload/instance sai kiểu, feature lạ, chuỗi, bool, inf, NaN, int vượt float; 5 ca hợp lệ; predict khớp
+model đã train, idempotent và không phụ thuộc thứ tự key). numpy/pandas/scikit-learn/scipy/skops trùng bản image train.
+== Phục vụ lại sau khi T25 promote version 6 (cluster.sh serve, 33 giây)
+alias production -> version 6 (run kfp-4b444261, cổng log-loss); image edai/purchase-model:6 nạp vào k3d
+rolling update: pod :3 được thay dần bằng pod :6 (2/2 Ready). Lỗi phát hiện: isvc vẫn Ready trên pod cũ nên serve báo
+xong trước khi rollout kết thúc -> serve chờ thêm image mới trong Deployment rồi `rollout status`.
+pod purchase-propensity-predictor-54c78499d6-99vvg  image edai/purchase-model:6
+pod purchase-propensity-predictor-54c78499d6-h9k97  image edai/purchase-model:6
+POST :predict cùng 2 instance ở trên -> 200 {"predictions": [0.4164515198399202, 0.08428811846881581], "model_version": "6"}
+(v6 train lại đúng dữ liệu và tham số của v3, random_state 0, nên xác suất trùng)
+200 dòng training_frame.parquet của run version 6 (38 dòng NaN): KServe vs models:/purchase-propensity@production
+chênh lệch tuyệt đối lớn nhất 0.0; xác suất trong [0.0745, 0.4443]

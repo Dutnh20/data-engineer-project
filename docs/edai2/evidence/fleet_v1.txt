@@ -1,0 +1,9 @@
+T49 (R27): agent fleet, 2026-12-21, k3d local
+$ bash infra/local/cluster.sh fleet-check     (43 s)
+20/20 sessions answered in 18 s on at most 6 workers (4 turns at a time)
+second turn in the first session: ok
+cold start (boot from image):    n=12 mean=2.80 s
+warm start (snapshot restore):   n=105 mean=0.35 s p95<=0.88 s
+PASS
+
+Trang Substrate của kagent UI cùng lúc (fleet_substrate_ui_v1.png): Actors running 1/107, Workers busy 1/9.

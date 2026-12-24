@@ -1,0 +1,9 @@
+# Jenkins chạy ngoài cluster, trong mạng Docker k3d-edai, gọi Vault ở http://k3d-edai-server-0:30820. k3d không mở cổng này ra
+# máy Windows. Cloud: Vault nằm cùng VM với Jenkins, không cần Service này.
+apiVersion: v1
+kind: Service
+metadata: {name: vault-ci, namespace: vault}
+spec:
+  type: NodePort
+  selector: {app.kubernetes.io/name: vault, component: server}
+  ports: [{port: 8200, targetPort: 8200, nodePort: 30820}]

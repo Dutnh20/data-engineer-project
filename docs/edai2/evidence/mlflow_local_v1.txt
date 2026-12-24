@@ -1,0 +1,36 @@
+# T22 MLflow trên k3d local, 2026-12-16. Sinh bằng kubectl/docker/curl; không chứa mật khẩu hay khóa.
+== helm release (secret của Helm) / deployment
+release mlflow revision 1 status superseded
+release mlflow revision 2 status deployed
+chart mlflow-1.11.7 image burakince/mlflow:3.16.0 limit 1536Mi
+args: ["server","--host=0.0.0.0","--port=5000","--backend-store-uri=postgresql://","--artifacts-destination=s3://mlflow/","--serve-artifacts","--uvicorn-opts='--log-level=info'","--workers=2"]
+env names: MLFLOW_VERSION PGPASSWORD PGUSER AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY MLFLOW_S3_ENDPOINT_URL MLFLOW_SERVER_ALLOWED_HOSTS MLFLOW_SERVER_ENABLE_JOB_EXECUTION 
+memory steady state: mlflow-64696ccc9c-wltvx 619Mi
+(trước khi tắt job runner: OOMKilled ở limit 1536Mi; đo với limit tạm 4Gi = 1864Mi, 7 tiến trình huey_consumer ~226 MiB mỗi cái)
+== release / secret / pod
+externalsecret mlflow SecretSynced
+pod mlflow-64696ccc9c-wltvx 1/1 Running
+endpointslice minio-compose 9000 172.24.0.5
+endpointslice postgres-compose 5432 172.24.0.6
+== client run from inside the cluster (no AWS_* in the pod)
+🏃 View run t22-smoke at: http://mlflow.ml.svc.cluster.local/#/experiments/1/runs/d2ae32eb9af74265a55893d15cc6885f
+🧪 View experiment at: http://mlflow.ml.svc.cluster.local/#/experiments/1
+run_id d2ae32eb9af74265a55893d15cc6885f
+artifact_uri mlflow-artifacts:/1/d2ae32eb9af74265a55893d15cc6885f/artifacts
+params {'alpha': '0.5'} metrics {'auc': 0.87}
+dataset [('t22_entities', 'df342a9a')]
+artifact roundtrip ok: True
+== stored in Postgres (database mlflow) and MinIO (bucket mlflow)
+runs 2
+datasets 1
+alembic 1
+minio object: mlflow/1/58c0cce227df411b85c5e44c4cbf75bd/artifacts/notes/hello.txt
+minio object: mlflow/1/d2ae32eb9af74265a55893d15cc6885f/artifacts/notes/hello.txt
+== MLflow S3 key is confined to bucket mlflow
+list mlflow: allowed (2 keys)
+list gold: AccessDenied
+list feast-offline: AccessDenied
+== UI through port-forward
+GET /health -> 200
+GET / (UI) -> 200
+experiments: ['Default', 't22-smoke']

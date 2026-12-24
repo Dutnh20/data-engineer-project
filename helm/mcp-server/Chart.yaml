@@ -1,0 +1,7 @@
+apiVersion: v2
+name: mcp-server
+description: >-
+  Một chart cho 3 MCP server của EDAI-2 (feature-mcp, rag-mcp, ml-mcp; T39, R18). Mỗi service là một release với
+  values/<release>.yaml. Rolling update không mất request, helm --atomic tự rollback bản lỗi.
+type: application
+version: 0.1.0

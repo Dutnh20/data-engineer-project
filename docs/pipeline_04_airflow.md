@@ -17,18 +17,20 @@ của image đã build (Airflow chỉ điều phối). Mọi kết nối và bi�
 
 - Connection `edai_minio` (Admin → Connections): login, password và `endpoint_url` trong extra. Task lấy qua `{{ conn.edai_minio... }}`.
 - Variables `edai_*` (Admin → Variables): `source_prefix`, `bronze_version`, `silver_version`, `gold_version`, `feat_version`,
-  `feat_window_days`, `feat_snapshots`, `stream_version`, `topic_prefix`, `kafka_bootstrap`.
+  `feat_window_days`, `feat_snapshots`, `feat_snapshot_step_days` (khoảng cách giữa các snapshot, mặc định 1 ngày),
+  `stream_version`, `topic_prefix`, `kafka_bootstrap`.
 - Thứ tự ưu tiên: config lúc Trigger > Variable `edai_<tên>` > mặc định trong `edai_common.DEFAULTS`.
-  Ví dụ Trigger w/ config `{"gold_version": "gold_v4"}`.
+  Ví dụ Trigger w/ config `{"gold_version": "gold_v5"}`.
 - Config được kiểm tra theo Param trước khi tạo run: version chỉ gồm `A-Za-z0-9_-`, `source_prefix` dạng `a/b`,
   `feat_window_days`/`feat_snapshots` là số dương. Giá trị sai (có dấu cách, `;`, `..`) bị từ chối ngay ở form Trigger,
   không lọt vào dòng lệnh của container.
 - Giá trị khởi tạo nằm trong `compose.airflow.yaml` (`EDAI_MINIO_CONN`, `EDAI_VARIABLES`). Mỗi lần container khởi động,
   lệnh `airflow connections add` và `airflow variables import` ghi chúng vào DB của Airflow nên hiện trên Admin UI.
   Sửa trên UI có hiệu lực ngay, tới lần khởi động lại thì bị ghi đè bằng giá trị trong compose/`.env`.
+  Riêng `edai_feat_version` (bản feature mà Feast đang đọc) chỉ được đặt khi chưa có, nên giá trị đã đổi được giữ nguyên.
 - Code DP2/DP3 nằm trong identity của snapshot (`code_sha256`), nên sau khi sửa code phải dùng version mới.
-  Mặc định hiện tại: `smoke_v1` (Bronze), `smoke_v3` (Silver), `gold_v4`, `feat_v3`
-  (nâng ngày 06/12/2026 khi fingerprint code chuyển sang chuẩn hóa xuống dòng).
+  Mặc định hiện tại: `smoke_v1` (Bronze), `smoke_v3` (Silver), `gold_v5`, `feat_v5`
+  (Gold và feature nâng ngày 24/12/2026 khi sửa cách đếm `unique_customers`).
 
 ## Chuẩn bị và bật Airflow
 
@@ -57,7 +59,7 @@ Muốn chạy riêng một DAG (ví dụ chỉ dựng lại Gold), Trigger DAG �
 DAG kế tiếp. Từ Git Bash:
 
 ```bash
-docker exec edai-synthetic-airflow-1 airflow dags trigger edai_dp1_ingest_bronze -c '{"gold_version": "gold_v4"}'
+docker exec edai-synthetic-airflow-1 airflow dags trigger edai_dp1_ingest_bronze -c '{"gold_version": "gold_v5"}'
 ```
 
 Chạy lại cùng tham số là idempotent (`already_published`). Nếu đổi quy tắc/code của một zone, dùng version mới cho zone đó.

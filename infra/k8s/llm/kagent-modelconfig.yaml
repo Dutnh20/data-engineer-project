@@ -1,0 +1,41 @@
+# Global model configuration: mọi Agent của kagent trong namespace có nhãn edai.dev/agents=true dùng chung
+# ModelConfig này. Agent không biết vLLM ở đâu, chỉ biết gateway và model "edai-chat"; đổi model cho mọi agent
+# = sửa AgentgatewayModel edai-chat (hoặc trường model dưới đây), không sửa từng Agent.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: kagent-llm-key
+  namespace: kagent
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  target:
+    name: kagent-llm-key
+  data:
+    - secretKey: api-key
+      remoteRef:
+        key: edai/llm-api-keys
+        property: kagent.key # đường dẫn gjson vào object của client kagent
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: edai-default
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: edai-chat
+  apiKeySecret: kagent-llm-key
+  apiKeySecretKey: api-key
+  openAI:
+    baseUrl: http://agentgateway-proxy.agentgateway-system.svc.cluster.local/v1
+    apiFormat: chatCompletions # agentgateway và vLLM đều hỗ trợ /v1/chat/completions
+    temperature: "0" # cùng cấu hình đã kiểm với bộ câu hỏi mẫu của agent (T45-T47)
+    maxTokens: 1024
+  allowedNamespaces:
+    from: Selector
+    selector:
+      matchLabels:
+        edai.dev/agents: "true"

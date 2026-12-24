@@ -1,0 +1,14 @@
+# Chép thành common.tfvars (đã nằm trong .gitignore) rồi sửa. Mọi thư mục dùng chung file này qua tf.sh.
+# Tài khoản AWS kiểu "project" bị khoá ở region nhà ap-southeast-2: không đổi được region.
+region       = "ap-southeast-2"
+state_bucket = "edai-tfstate-123456789012" # output state_bucket của bootstrap
+
+# network/eks: IP được SSH vào VM ops và gọi API của EKS (IP nhà bạn, dạng x.x.x.x/32)
+authorized_cidrs = ["203.0.113.10/32"]
+
+# vm: khoá SSH công khai cho Ansible (nội dung file ~/.ssh/edai_aws.pub; khoá công khai, không phải secret)
+ssh_public_key = "ssh-ed25519 AAAA... you@laptop"
+
+# budget: cảnh báo khi chi phí tháng (trước khi trừ tín dụng) chạm 50%, 90%, 100% mức này
+monthly_budget = 20
+alert_email    = "you@example.com"

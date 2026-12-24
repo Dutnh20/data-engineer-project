@@ -1,0 +1,9 @@
+# KServe v0.21.0, chart kserve-resources (T26, R15). Chế độ Standard (tên mới của RawDeployment): mỗi
+# InferenceService là Deployment + Service thường, không cần Knative hay Istio (docs/edai2/infrastructure.md D11).
+kserve:
+  controller:
+    deploymentMode: Standard
+    imagePullPolicy: IfNotPresent
+    gateway:
+      # Không có Istio; predictor chỉ được gọi trong cluster (ml-mcp), route ra ngoài nếu cần thì qua NGINX (T08).
+      disableIngressCreation: true

@@ -1,0 +1,30 @@
+ui            = true
+disable_mlock = true
+api_addr      = "http://{{ ops_ip }}:8200"
+cluster_addr  = "http://127.0.0.1:8201"
+
+storage "raft" {
+  path    = "/vault/data"
+  node_id = "edai-ops"
+}
+
+# shortcut: HTTP trong VPC private (chỉ pod GKE và IAP tới được cổng 8200); bật TLS khi có CA nội bộ.
+listener "tcp" {
+  address     = "0.0.0.0:8200"
+  tls_disable = true
+}
+
+# Tự unseal bằng KMS qua danh tính của VM (service account GCP / instance role AWS): không có unseal key nào phải cất giữ.
+{% if cloud | default('gcp') == 'aws' %}
+seal "awskms" {
+  region     = "{{ region }}"
+  kms_key_id = "{{ vault_kms.kms_key_id }}"
+}
+{% else %}
+seal "gcpckms" {
+  project    = "{{ project_id }}"
+  region     = "{{ region }}"
+  key_ring   = "{{ vault_kms.key_ring }}"
+  crypto_key = "{{ vault_kms.crypto_key }}"
+}
+{% endif %}

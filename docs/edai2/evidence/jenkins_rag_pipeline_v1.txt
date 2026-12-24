@@ -1,0 +1,39 @@
+T53 (R33) - CI/CD của RAG pipeline trên Jenkins local, 2026-12-23 (giờ log là UTC), job rag-pipeline,
+Jenkinsfile jenkins/rag-pipeline.Jenkinsfile, commit a91111c0736c
+
+== Build 1: FAILURE, 657 s, "Started by an SCM change" (Jenkins tự chạy khi quét thấy commit). Cố ý để rag-mcp ở 0 replica
+   để thấy bước smoke trượt và bản cũ được trả lại.
+  Checkout SCM          SUCCESS   10 s
+  Build image           SUCCESS  354 s   feature-repo + rag-tasks:a91111c0736c, đẩy lên localhost:5000
+                                         (lần đầu lâu: checkout của Jenkins là LF, image :dev build từ CRLF nên lớp torch cài lại)
+  Chunking + governance SUCCESS   13 s   37 passed (tests/test_rag_chunk.py, tests/test_rag_governance.py, trong image vừa build)
+  DAG                   SUCCESS    3 s   11/11 PASS tests_airflow/test_dags.py trên bản DAG của commit, trong container Airflow
+  Deploy + chạy DAG     SUCCESS   96 s   airflow variables set edai_rag_image localhost:5000/edai/rag-tasks:a91111c0736c
+                                         run ci-a91111c0736c-1: success
+  Smoke rag-mcp         FAILED    69 s   kubectl exec deploy/rag-mcp: "timed out waiting for the condition" (không có pod)
+  Post (rollback)       SUCCESS   93 s   "Trả về image cũ: (mặc định của DAG)": airflow variables delete edai_rag_image
+                                         run rollback-a91111c0736c-1: success
+  Image từng run dùng (log task của Airflow, "from image ..."):
+    ci-a91111c0736c-1        6/6 task từ localhost:5000/edai/rag-tasks:a91111c0736c, validate golden_recall_at_5 1.0, passed true
+    rollback-a91111c0736c-1  6/6 task từ edai/rag-tasks:dev,                       validate golden_recall_at_5 1.0, passed true
+
+== Build 2: SUCCESS, 119 s, "Started by user admin" (rag-mcp đã bật lại, 1 replica)
+  Build image           SUCCESS    5 s   cache của build 1
+  Chunking + governance SUCCESS   15 s   37 passed
+  DAG                   SUCCESS    3 s   11/11 PASS
+  Deploy + chạy DAG     SUCCESS   94 s   (mặc định của DAG) -> localhost:5000/edai/rag-tasks:a91111c0736c, run ci-a91111c0736c-2: success
+  Smoke rag-mcp         SUCCESS    2 s   câu "Chính sách đổi trả hàng trong bao nhiêu ngày?":
+    {"ok": true, "hits": [["returns-fashion", 0.8961], ["returns-electronics", 0.89547], ["returns-home", 0.892071],
+     ["returns-fashion", 0.883377], ["returns-electronics", 0.882362]], "error": null}
+  Sau build: airflow variables get edai_rag_image = localhost:5000/edai/rag-tasks:a91111c0736c
+
+== Secret
+  Kubeconfig của jenkins-deployer đọc từ Vault (secret/edai/jenkins/deployer) bằng withVault, không có trong log:
+  grep token JWT / certificate-authority-data / AWS_SECRET_ACCESS_KEY trong log cả hai build: 0 dòng.
+  Credentials MinIO và Feast của task DAG nằm ở Airflow Connection (edai_minio, edai_feast_pg), không đi qua Jenkins.
+
+== Lỗi gặp khi dựng
+  Job rag-pipeline không xuất hiện sau `cluster.sh jenkins` (API 404) dù log có "createOrUpdateConfig for rag-pipeline"
+  và thư mục jobs/rag-pipeline đã có config.xml: Job DSL ghi job lúc khởi động, rồi Jenkins nạp danh sách job từ đĩa mà
+  không có nó. Khởi động lại Jenkins thì job hiện ra; cluster.sh jenkins nay khởi động lại một lần sau khi bật.
+  Test DAG trong CI phải đặt PYTHONPATH tới bản DAG của commit, nếu không edai_common được import từ /opt/airflow/dags.

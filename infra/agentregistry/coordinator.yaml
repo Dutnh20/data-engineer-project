@@ -1,0 +1,13 @@
+# Catalog agentregistry (T50). Agent chạy trên kagent: infra/k8s/agents/coordinator.yaml
+apiVersion: ar.dev/v1alpha1
+kind: Agent
+metadata:
+  name: coordinator
+spec:
+  title: Coordinator
+  description: "Giao việc cho data-agent và ml-rag-agent qua A2A gateway, rồi gộp câu trả lời"
+  source:
+    repository:
+      url: https://github.com/Dutnh20/data-engineer-project
+  mcpServers:
+    - {kind: MCPServer, name: a2a-delegate}

@@ -1,6 +1,8 @@
 """Kiểm thử logic feature offline (point-in-time, cửa sổ 90 ngày) bằng Spark local, không cần MinIO."""
+import json
 import sys
 import unittest
+from argparse import Namespace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -9,7 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pyspark.sql import SparkSession  # noqa: E402
 
 from spark_jobs.feat_customer_orders import (build_feat_customer_orders, default_as_of,  # noqa: E402
-                                              feature_names, parse_as_of, quality_checks)
+                                              feature_names, parse_as_of, quality_checks, reuse_existing,
+                                              snapshot_times)
+from spark_jobs.snapshot_store import digest  # noqa: E402
 
 
 class FeatureTests(unittest.TestCase):
@@ -72,11 +76,42 @@ class FeatureTests(unittest.TestCase):
         # main() truyền ngày tính trong Spark (session UTC), không phải datetime của driver.
         self.assertEqual(default_as_of(date(2026, 6, 5)), datetime(2026, 6, 6))
 
+    def test_snapshot_times(self):
+        last = datetime(2026, 6, 1)
+        self.assertEqual(snapshot_times(last, 1), [last])
+        self.assertEqual(snapshot_times(last, 3), [datetime(2026, 5, 30), datetime(2026, 5, 31), last])
+        self.assertEqual(snapshot_times(last, 3, 7), [datetime(2026, 5, 18), datetime(2026, 5, 25), last])
+
     def test_parse_as_of_normalizes_to_utc(self):
         """--as-of có múi giờ được đổi về UTC; không có múi giờ thì hiểu là UTC."""
         self.assertEqual(parse_as_of("2026-06-01T00:00:00Z"), datetime(2026, 6, 1))
         self.assertEqual(parse_as_of("2026-06-01T07:00:00+07:00"), datetime(2026, 6, 1))
         self.assertEqual(parse_as_of("2026-06-01"), datetime(2026, 6, 1))
+
+    def test_reuse_requires_the_same_snapshots(self):
+        """Chạy lại feat-version đã công bố: chỉ tái dùng khi tham số cho đúng các mốc as_of đã công bố."""
+        class Store:
+            def __init__(self, as_of):
+                report = json.dumps({"passed": True, "as_of": as_of}).encode()
+                marker = {"run_id": "r1", "gold_version": "g", "window_days": 90, "report_key": "report",
+                          "report_sha256": digest(report)}
+                self.objects = {"marker": json.dumps(marker).encode(), "report": report}
+
+            def read(self, key):
+                return self.objects.get(key)
+
+        def reuse(as_of, snapshots, step, last=None):
+            args = Namespace(gold_version="g", window_days=90, snapshots=snapshots, snapshot_step_days=step, as_of=last)
+            return reuse_existing(Store(as_of), "marker", args)["run_id"]
+
+        one, daily = ["2025-01-02T00:00:00"], ["2025-01-01T00:00:00", "2025-01-02T00:00:00"]
+        self.assertEqual(reuse(one, 1, 1), "r1")
+        self.assertEqual(reuse(one, 1, 7), "r1")  # một snapshot thì khoảng cách không có nghĩa
+        self.assertEqual(reuse(daily, 2, 1, "2025-01-02T07:00:00+07:00"), "r1")
+        for published, snapshots, step, last in [(one, 36, 7, None), (daily, 2, 7, None), (daily, 1, 1, None),
+                                                 (one, 1, 1, "2025-01-03")]:
+            with self.subTest(snapshots=snapshots, step=step, last=last), self.assertRaises(ValueError):
+                reuse(published, snapshots, step, last)
 
 
 if __name__ == "__main__":

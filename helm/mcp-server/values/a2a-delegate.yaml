@@ -1,0 +1,16 @@
+# a2a-delegate (T47): coordinator giao việc cho Agent 1, Agent 2 qua A2A gateway bằng khoá của coordinator.
+image:
+  repository: edai/a2a-delegate
+feast: null
+secretEnv:
+  EDAI_A2A_KEY: {key: edai/mcp-agent-keys, property: coordinator.key}
+env:
+  EDAI_A2A_TIMEOUT_S: "150"
+terminationGracePeriodSeconds: 160
+resources:
+  requests: {cpu: 20m, memory: 96Mi}
+  limits: {memory: 256Mi}
+# Chỉ MCP gateway và Prometheus: tool này mang quyền của coordinator.
+allowFromNamespaces:
+  - agentgateway-system
+  - monitoring

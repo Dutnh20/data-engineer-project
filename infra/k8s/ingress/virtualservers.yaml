@@ -1,0 +1,225 @@
+# Host public qua NGINX (DNS wildcard *.edai.<domain> -> IP tĩnh của controller). HTTPS do cert-manager cấp.
+# ${EDAI_DOMAIN} và ${CLUSTER_ISSUER} được install.sh thay bằng envsubst (chỉ hai biến này).
+# Grafana: basic auth và rate limit ở gateway + đăng nhập của chính Grafana.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  ingressClassName: nginx
+  host: grafana.${EDAI_DOMAIN}
+  tls:
+    secret: grafana-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: basic-auth
+      namespace: ingress
+    - name: ui-rate-limit
+      namespace: ingress
+  upstreams:
+    - name: grafana
+      service: kube-prometheus-stack-grafana
+      port: 80
+  routes:
+    - path: /
+      action:
+        pass: grafana
+---
+# LLM gateway cho client ngoài cluster (benchmark, đánh giá A/B từ máy dev). Không đặt basic auth ở đây vì header
+# Authorization đã dùng cho API key của agentgateway; NGINX chỉ giới hạn tốc độ theo IP.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: llm
+  namespace: agentgateway-system
+spec:
+  ingressClassName: nginx
+  host: llm.${EDAI_DOMAIN}
+  tls:
+    secret: llm-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: rate-limit
+      namespace: ingress
+  upstreams:
+    - name: agentgateway
+      service: agentgateway-proxy
+      port: 80
+      read-timeout: 300s # câu trả lời LLM dài, có streaming
+  routes:
+    - path: /
+      action:
+        pass: agentgateway
+---
+# kagent UI (R40): chat thử với agent. kagent chạy server.auth.mode insecure (mọi người dùng là admin@kagent.dev), nên
+# basic auth ở đây là lớp xác thực duy nhất. UI tự proxy /api, /a2a xuống controller; chat là gRPC-web streaming nên tắt buffering.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: agents
+  namespace: kagent
+spec:
+  ingressClassName: nginx
+  host: agents.${EDAI_DOMAIN}
+  tls:
+    secret: agents-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: basic-auth
+      namespace: ingress
+    - name: ui-rate-limit
+      namespace: ingress
+  upstreams:
+    - name: kagent-ui
+      service: kagent-ui
+      port: 8080
+      read-timeout: 300s
+      buffering: false
+  routes:
+    - path: /
+      action:
+        proxy:
+          upstream: kagent-ui
+          requestHeaders:
+            set:
+              - name: Authorization # header basic auth không được đi tiếp xuống kagent
+                value: ""
+---
+# Kibana (R38, T09). Người đã qua basic auth vào thẳng với quyền chỉ đọc (infra/k8s/observability/elastic.yaml).
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: kibana
+  namespace: logging
+spec:
+  ingressClassName: nginx
+  host: kibana.${EDAI_DOMAIN}
+  tls:
+    secret: kibana-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: basic-auth
+      namespace: ingress
+    - name: ui-rate-limit
+      namespace: ingress
+  upstreams:
+    - name: kibana
+      service: edai-kb-http
+      port: 5601
+  routes:
+    - path: /
+      action:
+        proxy:
+          upstream: kibana
+          requestHeaders:
+            set:
+              - name: Authorization
+                value: ""
+---
+# Jaeger UI (R39, T10). Jaeger không có xác thực: basic auth ở đây là lớp duy nhất.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: jaeger
+  namespace: tracing
+spec:
+  ingressClassName: nginx
+  host: jaeger.${EDAI_DOMAIN}
+  tls:
+    secret: jaeger-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: basic-auth
+      namespace: ingress
+    - name: ui-rate-limit
+      namespace: ingress
+  upstreams:
+    - name: jaeger
+      service: jaeger
+      port: 16686
+  routes:
+    - path: /
+      action:
+        proxy:
+          upstream: jaeger
+          requestHeaders:
+            set:
+              - name: Authorization
+                value: ""
+---
+# agentregistry UI (R41, T50). Bản OSS không có phân quyền: basic auth ở đây là lớp xác thực duy nhất.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: registry
+  namespace: agentregistry
+spec:
+  ingressClassName: nginx
+  host: registry.${EDAI_DOMAIN}
+  tls:
+    secret: registry-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: basic-auth
+      namespace: ingress
+    - name: ui-rate-limit
+      namespace: ingress
+  upstreams:
+    - name: agentregistry
+      service: agentregistry
+      port: 12121
+  routes:
+    - path: /
+      action:
+        proxy:
+          upstream: agentregistry
+          requestHeaders:
+            set:
+              - name: Authorization
+                value: ""
+---
+# Web API (R43): chỉ mở REST /v1/ của feature-mcp. /mcp đi qua MCP gateway trong cluster (T43); /metrics, /healthz,
+# /readyz không ra ngoài. Không giới hạn theo IP ở đây vì Locust (T41) chạy từ một máy; mỗi request phải có API key.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: api
+  namespace: mcp
+spec:
+  ingressClassName: nginx
+  host: api.${EDAI_DOMAIN}
+  tls:
+    secret: api-tls
+    cert-manager:
+      cluster-issuer: ${CLUSTER_ISSUER}
+    redirect:
+      enable: true
+  policies:
+    - name: api-key
+  upstreams:
+    - name: feature-mcp
+      service: feature-mcp
+      port: 80
+  routes:
+    - path: /v1/
+      action:
+        pass: feature-mcp

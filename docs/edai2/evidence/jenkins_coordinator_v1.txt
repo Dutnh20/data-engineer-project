@@ -1,0 +1,46 @@
+T55 (R35) - CI/CD của coordinator (MCP server a2a-delegate + agent coordinator + prompt từ Langfuse), Jenkins local,
+2026-12-23 (giờ log là UTC), job coordinator, cùng Jenkinsfile với T54 (jenkins/agent.Jenkinsfile)
+
+== Tóm tắt 4 build
+  build 1  FAILURE  219 s  Started by an SCM change. Build, test (34 passed, coverage 100 %), deploy, prompt v1 xanh.
+                           Golden 1/3: rag_search_chunks hết hạn 2 s và ml-mcp "feature store unavailable" (đọc Feast quá
+                           0,5 s) khi máy thrash (refault 350-450 MB/s). Post: helm rollback a2a-delegate thành công.
+  build 2  FAILURE  140 s  Golden 2/3: câu đổi trả hàng điện tử trả lời "chưa có thông tin", không có lỗi tool. Post: rollback.
+                           Nguyên nhân (tìm sau khi bật lại máy): MCP gateway trả 500 "upstream call timeout" sau 10016-10044 ms
+                           cho tools/call a2a_delegate, trong khi data-agent trả lời đúng sau ~11 s (a2a 200 OK ở 10755 ms).
+                           Sửa ở 95719d6: policy a2a-delegate-timeout (requestTimeout 160s) gắn vào target a2a của
+                           AgentgatewayBackend edai-mcp. Thử tay sau khi sửa: 200 sau 11409 ms và 13558 ms, trả lời "7 ngày".
+  build 3  SUCCESS  163 s  Prompt v1 không đổi, golden 3/3, đăng agentregistry
+  build 4  SUCCESS  166 s  Prompt v2 từ Langfuse, golden 3/3, đăng agentregistry
+
+== Build 3
+  Build image            3 s   a2a-delegate tag 95719d6aee71
+  Test                  12 s   34 passed, Required test coverage of 90% reached. Total coverage: 100.00%
+  Deploy MCP server     21 s   helm upgrade --install a2a-delegate --atomic --wait
+  Prompt từ Langfuse    18 s   coordinator version 1, sha256 7dd084a9...deebed9ecb6
+  Deploy agent          24 s   "Prompt production không đổi so với bản đang chạy"; cluster sha256 = Langfuse
+  Golden check          63 s   PASS 17004 ms  Khách hàng 7 ... đơn hàng ... và khả năng mua ... (23 đơn, 49,95 %, model_version 6)
+                               PASS 23579 ms  Hàng điện tử được đổi trả trong bao nhiêu ngày? (7 ngày)
+                               PASS 11949 ms  Khả năng khách hàng 12 mua hàng ... (38,5 %, model_version 6)
+                               coordinator: 3/3 conversations passed
+  Đăng agentregistry     8 s
+
+== Build 4: prompt mới trong Langfuse
+  Langfuse coordinator v2 = v1 + "- Giao đúng phần câu hỏi của người dùng, không thêm yêu cầu khác: yêu cầu thêm làm agent
+  trả lời dài và chậm hơn." (build 2 cho thấy coordinator tự thêm "Cung cấp chính sách ..." vào nội dung giao)
+    agent coordinator: revision 9bac021d4b7b sẵn sàng (trước đó 5ff4306479c4)
+    Langfuse coordinator (edai.dev/langfuse-version=2 edai.dev/prompt-sha256=902541ae...45b0cd) -> cluster sha256 902541ae...
+    coordinator: 3/3 conversations passed (16297, 19387, 11812 ms)
+
+== Trạng thái sau build 4
+  a2a-delegate  localhost:5000/edai/a2a-delegate:95719d6aee71  Ready 2
+  ConfigMap prompt-coordinator: edai.dev/langfuse-version=2, sha256 902541ae...45b0cd
+  Agent coordinator: desiredRevision = latestSuccessfulRevision = 9bac021d4b7b
+
+== Secret
+  grep token JWT, certificate-authority-data, pk-lf-/sk-lf-, LANGFUSE_SECRET_KEY= trong log 4 build: 0 dòng.
+
+== Máy
+  Áp lực bộ nhớ trong build 3-4 (13 mẫu, mỗi mẫu 10 s): refault median 320 MB/s, max 562 MB/s. Golden vẫn qua sau khi
+  sửa timeout của gateway; build 1 trượt vì timeout của tool dữ liệu khi máy thrash.
+  Tắt trong lúc chạy: Airflow, monitoring, Langfuse worker/ClickHouse/silo.

@@ -84,5 +84,26 @@ services:
       - "127.0.0.1:4041:4040"
     restart: "no"
 
+  # T20 (R12): job streaming liên tục, push feature clickstream lên feast-server (compose.feast.yaml).
+  # local[2] trong một container: không cần spark-master/worker. Profile riêng để `--profile spark` không kéo theo.
+  # Lỗi push làm job dừng, restart chạy lại từ checkpoint trên MinIO.
+  # Connector Kafka tải từ Maven lúc khởi động (--packages, giống DAG DP4), nên lần đầu cần Internet.
+  stream-push:
+    <<: *spark-common
+    profiles: ["stream"]
+    hostname: stream-push
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      <<: *spark-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      FEAST_FEATURE_SERVER_URL: http://feast-server:6566
+    entrypoint: ["/opt/spark/bin/spark-submit"]
+    command: ["--master", "local[2]", "--driver-memory", "1g",
+              "--packages", "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.6", "--conf", "spark.jars.ivy=/tmp/.ivy2",
+              "/opt/app/spark_jobs/stream_features_push.py"]
+    restart: unless-stopped
+
 volumes:
   spark_events:

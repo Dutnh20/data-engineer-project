@@ -1,0 +1,39 @@
+# Jenkins và registry trên máy dev (T52): cùng image, plugin và JCasC với VM (infra/ansible/roles/jenkins).
+# Chạy bằng `cluster.sh jenkins`, lệnh đó sinh ~/.edai/jenkins.env (AppRole của Vault, mật khẩu admin). UI: http://localhost:8088
+name: edai-ci
+services:
+  jenkins:
+    build: ../../ansible/roles/jenkins/files
+    image: edai-jenkins:local
+    group_add: ["0"] # docker.sock của Docker Desktop thuộc root
+    env_file: ${EDAI_JENKINS_ENV:?}
+    environment:
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=false -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true -Xmx768m
+      VAULT_ADDR: http://k3d-edai-server-0:30820
+      EDAI_GIT_URL: /repo.git
+      EDAI_REGISTRY: localhost:5000
+      EDAI_TOOLS_IMAGE: edai/local-tools:dev
+      EDAI_NETWORK: k3d-edai
+    ports: ["127.0.0.1:8088:8080"]
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../../../.git:/repo.git:ro # chỉ lịch sử commit, không có .env hay file chưa commit
+    configs: [{source: gitconfig, target: /etc/gitconfig}]
+    networks: [k3d-edai]
+  registry:
+    image: registry:3
+    environment: {REGISTRY_STORAGE_DELETE_ENABLED: "true"}
+    ports: ["127.0.0.1:5000:5000"] # Docker đẩy image vào localhost:5000; node k3d kéo qua tên edai-registry
+    volumes: [registry_data:/var/lib/registry]
+    networks: {k3d-edai: {aliases: [edai-registry]}}
+configs:
+  gitconfig: # thư mục .git gắn vào có chủ sở hữu khác uid của jenkins
+    content: |
+      [safe]
+        directory = /repo.git
+volumes:
+  jenkins_home: {}
+  registry_data: {}
+networks:
+  k3d-edai: {external: true}

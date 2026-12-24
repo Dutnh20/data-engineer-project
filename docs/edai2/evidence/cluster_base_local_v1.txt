@@ -1,0 +1,50 @@
+# T07 nghiệm thu nền cluster k3d local, 2026-12-16 (t07_verify.sh, chỉ đọc; mật khẩu không in ra)
+== helm releases
+cert-manager cert-manager cert-manager-v1.21.3 deployed
+external-secrets external-secrets external-secrets-2.15.0 deployed
+gateway-api-crd kube-system gateway-api-crd-1.7.1 deployed
+kagent kagent kagent-1.0.1 deployed
+kagent-crds kagent kagent-crds-1.0.1 deployed
+kube-prometheus-stack monitoring kube-prometheus-stack-95.0.0 deployed
+nginx-ingress ingress nginx-ingress-2.9.2 deployed
+prometheus-pushgateway monitoring prometheus-pushgateway-3.11.2 deployed
+substrate ate-system substrate-1.0.0 deployed
+substrate-atelet ate-system substrate-atelet-1.0.0 deployed
+substrate-crds ate-system substrate-crds-1.0.0 deployed
+substrate-podcert podcertificate-controller-system substrate-podcert-1.0.0 deployed
+vault vault vault-0.35.0 deployed
+== secret store / external secret / issuer
+vault True Valid
+grafana-admin True SecretSynced
+grafana-admin keys: ['admin-password', 'admin-user']
+edai-local-ca True
+selfsigned True
+== pods not ready (base namespaces)
+vault: 1 pods
+external-secrets: 3 pods
+cert-manager: 3 pods
+monitoring: 7 pods
+ingress: 1 pods
+== prometheus targets (API server proxy)
+apiserver up 1
+cainjector up 1
+cert-manager up 1
+coredns up 1
+external-secrets-cert-controller-metrics up 1
+external-secrets-metrics up 1
+external-secrets-webhook up 1
+kube-prometheus-stack-alertmanager up 2
+kube-prometheus-stack-grafana up 1
+kube-prometheus-stack-operator up 1
+kube-prometheus-stack-prometheus up 2
+kube-state-metrics up 1
+kubelet up 3
+node-exporter up 1
+prometheus-pushgateway up 1
+webhook up 1
+== grafana login with the Vault-synced admin secret (curl pod, credentials via secretKeyRef, never printed)
+login with synced secret -> 200
+login with wrong password -> 401
+== nginx
+nginx-ingress-controller LoadBalancer 172.24.0.3 80:32465/TCP,443:30170/TCP
+nginx http://172.24.0.3/ -> 404

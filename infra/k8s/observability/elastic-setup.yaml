@@ -1,0 +1,56 @@
+# T09: cấu hình Elasticsearch và Kibana sau khi cài. Chạy lại được nhiều lần (PUT, overwrite).
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: elastic-setup, namespace: logging}
+data:
+  # Giữ log 7 ngày, mỗi index tối đa 1 ngày hoặc 5 GB.
+  ilm.json: |
+    {"policy": {"phases": {
+      "hot": {"actions": {"rollover": {"max_age": "1d", "max_primary_shard_size": "5gb"}}},
+      "delete": {"min_age": "7d", "actions": {"delete": {}}}}}}
+  # Bổ sung cho template logs-*-* có sẵn. `app` là dòng log JSON của ứng dụng: kiểu flattened nên mỗi ứng dụng tuỳ ý đặt
+  # field mà không làm nổ mapping hay xung đột kiểu; tìm bằng app.trace_id, app.level...
+  template.json: |
+    {"template": {
+      "settings": {"index.lifecycle.name": "logs-7d", "index.number_of_replicas": 0},
+      "mappings": {"properties": {
+        "app": {"type": "flattened", "ignore_above": 1024},
+        "kubernetes": {"properties": {"labels": {"type": "flattened"}}}}}}}
+  saved-objects.ndjson: |
+    {"type":"index-pattern","id":"logs-k8s","attributes":{"title":"logs-k8s-*","name":"Log cluster (logs-k8s-*)","timeFieldName":"@timestamp"},"references":[]}
+    {"type":"search","id":"errors-by-service","attributes":{"title":"Lỗi theo service","description":"Log mức ERROR/WARNING của các service EDAI","columns":["kubernetes.namespace_name","kubernetes.container_name","message"],"sort":[["@timestamp","desc"]],"kibanaSavedObjectMeta":{"searchSourceJSON":"{\"query\":{\"query\":\"app.level: (ERROR or WARNING or error or warn)\",\"language\":\"kuery\"},\"filter\":[],\"indexRefName\":\"kibanaSavedObjectMeta.searchSourceJSON.index\"}"}},"references":[{"name":"kibanaSavedObjectMeta.searchSourceJSON.index","type":"index-pattern","id":"logs-k8s"}]}
+    {"type":"search","id":"by-trace-id","attributes":{"title":"Log theo trace_id","description":"Thêm: and app.trace_id: \"<trace id trong Jaeger>\"","columns":["kubernetes.container_name","message"],"sort":[["@timestamp","asc"]],"kibanaSavedObjectMeta":{"searchSourceJSON":"{\"query\":{\"query\":\"app.trace_id: *\",\"language\":\"kuery\"},\"filter\":[],\"indexRefName\":\"kibanaSavedObjectMeta.searchSourceJSON.index\"}"}},"references":[{"name":"kibanaSavedObjectMeta.searchSourceJSON.index","type":"index-pattern","id":"logs-k8s"}]}
+  setup.sh: |
+    set -euo pipefail
+    es=http://edai-es-http:9200 kb=http://edai-kb-http:5601
+    # Mật khẩu đi qua file cấu hình của curl, không nằm trên dòng lệnh.
+    call() { curl -fsS --retry 5 --retry-connrefused -K <(printf 'user = "elastic:%s"' "$(cat /elastic/elastic)") "$@"; echo; }
+    call -X PUT "$es/_ilm/policy/logs-7d" -H 'Content-Type: application/json' -d @/setup/ilm.json
+    call -X PUT "$es/_component_template/logs@custom" -H 'Content-Type: application/json' -d @/setup/template.json
+    call -X POST "$kb/api/saved_objects/_import?overwrite=true" -H 'kbn-xsrf: true' -F file=@/setup/saved-objects.ndjson
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: elastic-setup, namespace: logging}
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: setup
+          image: docker.elastic.co/elasticsearch/elasticsearch:9.5.8 # đã có trên node, có bash + curl
+          command: [bash, /setup/setup.sh]
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: setup, mountPath: /setup}
+            - {name: elastic, mountPath: /elastic}
+      volumes:
+        - {name: setup, configMap: {name: elastic-setup}}
+        - {name: elastic, secret: {secretName: edai-es-elastic-user}}

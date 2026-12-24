@@ -29,7 +29,7 @@ Khoảng thời gian đơn hàng: 2025-01-01T07:00:00+07:00 → 2025-06-30T06:59
 | `products.category` | fashion | 250,000 | 12.50% |
 | `products.category` | home | 250,000 | 12.50% |
 
-Skew thành phố làm các phép group/join theo `shipping_city` lệch; skew `order_items.product_id` (một số sản phẩm rất hot) được thấy ở benchmark Spark (`docs/spark_optimization.md`).
+Skew thành phố làm các phép group/join theo `shipping_city` lệch (đo ở `docs/spark_optimization.md`). `order_items.product_id` phân bố đều, không skew.
 
 ## Cardinality (số giá trị khác nhau / tổng số dòng)
 

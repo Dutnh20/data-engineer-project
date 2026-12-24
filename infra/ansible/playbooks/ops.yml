@@ -1,0 +1,11 @@
+# Dùng: cd infra/ansible && GCP_PROJECT=<project> EDAI_SSH_USER=<user> ansible-playbook playbooks/ops.yml
+# Thứ tự role là thứ tự phụ thuộc: Docker trước mọi service; Vault trước Langfuse (Langfuse ghi key của nó vào Vault).
+- name: Cấu hình VM edai-ops (Jenkins, Vault, Langfuse bằng Docker Compose)
+  hosts: ops
+  become: true
+  roles:
+    - common
+    - docker
+    - vault
+    - jenkins
+    - langfuse

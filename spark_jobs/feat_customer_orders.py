@@ -106,6 +106,11 @@ def default_as_of(max_order_day):
     return datetime(day.year, day.month, day.day)
 
 
+def snapshot_times(last, snapshots, step_days=1):
+    """Các mốc as_of tăng dần, mốc cuối là `last`, cách nhau `step_days` ngày."""
+    return sorted(last - timedelta(days=k * step_days) for k in range(snapshots))
+
+
 def parse_as_of(value):
     """Chuyển --as-of (ISO, có hoặc không có múi giờ) thành datetime naive theo UTC."""
     parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
@@ -122,7 +127,10 @@ def use_utc_process_clock():
 
 
 def reuse_existing(store, marker_key, args):
-    """Nếu feat-version đã công bố cùng Gold/cửa sổ và report còn nguyên thì trả về marker."""
+    """Nếu feat-version đã công bố cùng Gold/cửa sổ/các mốc as_of và report còn nguyên thì trả về marker.
+
+    Không truyền --as-of thì lấy mốc cuối đã công bố: cùng Gold nên đơn cuối cùng cũng như cũ.
+    """
     existing = store.read(marker_key)
     if not existing:
         return None
@@ -132,6 +140,11 @@ def reuse_existing(store, marker_key, args):
     data = required_read(store, marker["report_key"])
     if digest(data) != marker.get("report_sha256") or json.loads(data).get("passed") is not True:
         raise ValueError("Report của feat-version đã công bố bị thay đổi hoặc không passed")
+    published = json.loads(data)["as_of"]
+    requested = snapshot_times(parse_as_of(args.as_of or published[-1]), args.snapshots, args.snapshot_step_days)
+    if [t.isoformat() for t in requested] != published:
+        raise ValueError(f"feat-version đã công bố với {len(published)} snapshot từ {published[0]} đến {published[-1]}, "
+                         "khác tham số lần này; chọn --feat-version mới")
     return marker
 
 
@@ -143,7 +156,9 @@ def main():
     parser.add_argument("--gold-bucket", default="gold")
     parser.add_argument("--window-days", type=int, default=90)
     parser.add_argument("--as-of", help="Mốc as_of cuối (ISO, UTC); mặc định ngay sau đơn cuối cùng")
-    parser.add_argument("--snapshots", type=int, default=1, help="Số mốc as_of liên tiếp, cách nhau 1 ngày")
+    parser.add_argument("--snapshots", type=int, default=1, help="Số mốc as_of, mốc cuối là --as-of")
+    parser.add_argument("--snapshot-step-days", type=int, default=1,
+                        help="Khoảng cách giữa hai mốc as_of (ngày); 7 cho dataset huấn luyện nhãn 7 ngày")
     parser.add_argument("--shuffle-partitions", type=int, default=8)
     parser.add_argument("--endpoint", default=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"))
     parser.add_argument("--out", required=True)
@@ -153,13 +168,15 @@ def main():
     started = datetime.now(timezone.utc)
     report = {"passed": False, "run_id": run_id, "feat_version": args.feat_version,
               "gold_version": args.gold_version, "window_days": args.window_days,
-              "started_at": started.isoformat()}
+              "snapshot_step_days": args.snapshot_step_days, "started_at": started.isoformat()}
     spark = None
     try:
         validate_version(args.gold_version)
         validate_version(args.feat_version)
         if not 1 <= args.snapshots <= 400:
             raise ValueError("--snapshots phải trong khoảng 1..400")
+        if not 1 <= args.snapshot_step_days <= 30:
+            raise ValueError("--snapshot-step-days phải trong khoảng 1..30")
         if args.window_days < 1:
             raise ValueError("--window-days phải >= 1")
 
@@ -191,7 +208,7 @@ def main():
         if max_day is None:
             raise ValueError("fact_orders rỗng")
         last = parse_as_of(args.as_of) if args.as_of else default_as_of(max_day)
-        as_of_list = sorted(last - timedelta(days=k) for k in range(args.snapshots))
+        as_of_list = snapshot_times(last, args.snapshots, args.snapshot_step_days)
         customers = dim.select("customer_id").distinct()
         n_customers = customers.count()
 

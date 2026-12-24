@@ -1,0 +1,17 @@
+# T10: Jaeger UI không có xác thực, nên chỉ NGINX (basic auth) tới được cổng UI; chỉ OTel Collector ghi trace vào Jaeger.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: jaeger, namespace: tracing}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: jaeger}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress}
+      ports: [{port: 16686}]
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: opentelemetry-collector}
+      ports: [{port: 4317}]

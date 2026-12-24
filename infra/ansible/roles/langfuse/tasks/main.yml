@@ -1,0 +1,52 @@
+- name: Thư mục Langfuse
+  ansible.builtin.file:
+    path: "{{ base_dir }}/langfuse"
+    state: directory
+    mode: "0750"
+
+- name: Compose
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ base_dir }}/langfuse/compose.yml"
+    mode: "0644"
+
+# Mỗi secret sinh một lần (lookup password ghi vào secrets_dir trên máy chạy Ansible) và dùng lại về sau.
+- name: Secret của Langfuse (.env 0600)
+  ansible.builtin.copy:
+    dest: "{{ base_dir }}/langfuse/.env"
+    mode: "0600"
+    content: |
+      {% for name in ['POSTGRES_PASSWORD', 'CLICKHOUSE_PASSWORD', 'REDIS_PASSWORD', 'SILO_PASSWORD', 'NEXTAUTH_SECRET', 'SALT', 'LANGFUSE_ADMIN_PASSWORD'] %}
+      {{ name }}={{ lookup('ansible.builtin.password', secrets_dir ~ '/langfuse-' ~ name | lower ~ ' length=32 chars=ascii_letters,digits') }}
+      {% endfor %}
+      ENCRYPTION_KEY={{ lookup('ansible.builtin.password', secrets_dir ~ '/langfuse-encryption_key length=64 chars=digits,abcdef') }}
+      LANGFUSE_PUBLIC_KEY=pk-lf-{{ lookup('ansible.builtin.password', secrets_dir ~ '/langfuse-public_key length=32 chars=ascii_lowercase,digits') }}
+      LANGFUSE_SECRET_KEY=sk-lf-{{ lookup('ansible.builtin.password', secrets_dir ~ '/langfuse-secret_key length=32 chars=ascii_lowercase,digits') }}
+  no_log: true
+
+- name: Chạy Langfuse
+  ansible.builtin.command: docker compose up -d
+  args:
+    chdir: "{{ base_dir }}/langfuse"
+  register: langfuse_up
+  changed_when: "'Started' in langfuse_up.stderr or 'Created' in langfuse_up.stderr"
+
+- name: Đợi Langfuse sẵn sàng
+  ansible.builtin.uri:
+    url: "http://{{ ops_ip }}:3000/api/public/health"
+  register: langfuse_health
+  until: langfuse_health.status == 200
+  retries: 30
+  delay: 10
+
+# Agent trên GKE đọc key này qua External Secrets (secret/edai/langfuse), không ai phải chép tay.
+- name: Ghi API key của Langfuse vào Vault
+  ansible.builtin.command: >-
+    docker compose exec -T -e VAULT_TOKEN={{ vault_token }} vault
+    vault kv put secret/edai/langfuse host=http://{{ ops_ip }}:3000
+    public_key=pk-lf-{{ lookup('ansible.builtin.password', secrets_dir ~ '/langfuse-public_key length=32 chars=ascii_lowercase,digits') }}
+    secret_key=sk-lf-{{ lookup('ansible.builtin.password', secrets_dir ~ '/langfuse-secret_key length=32 chars=ascii_lowercase,digits') }}
+  args:
+    chdir: "{{ base_dir }}/vault"
+  changed_when: false
+  no_log: true

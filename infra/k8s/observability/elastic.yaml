@@ -1,0 +1,170 @@
+# T09 (R38, R48): Elasticsearch + Kibana do ECK quản lý. Log vào data stream logs-k8s-edai, trace của Jaeger vào jaeger-*.
+# HTTP trong cluster không bật TLS: NetworkPolicy ở cuối file chỉ cho đúng client tới cổng 9200.
+#   vault kv put secret/edai/elastic -    {"fluent-bit": "...", "jaeger": "...", "kibana-viewer": "..."}  (cluster.sh tạo)
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: es-user-fluent-bit, namespace: logging}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: vault}
+  target:
+    name: es-user-fluent-bit
+    template:
+      type: kubernetes.io/basic-auth # dạng ECK đọc: username, password, roles
+      data: {username: fluent-bit, password: "{{ .password }}", roles: fluent_bit}
+  data:
+    - {secretKey: password, remoteRef: {key: edai/elastic, property: fluent-bit}}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: es-user-jaeger, namespace: logging}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: vault}
+  target:
+    name: es-user-jaeger
+    template:
+      type: kubernetes.io/basic-auth
+      data: {username: jaeger, password: "{{ .password }}", roles: jaeger}
+  data:
+    - {secretKey: password, remoteRef: {key: edai/elastic, property: jaeger}}
+---
+# User mà Kibana dùng cho người đã qua basic auth của NGINX: role viewer có sẵn, chỉ đọc.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: es-user-kibana-viewer, namespace: logging}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: vault}
+  target:
+    name: es-user-kibana-viewer
+    template:
+      type: kubernetes.io/basic-auth
+      data: {username: kibana-viewer, password: "{{ .password }}", roles: viewer}
+  data:
+    - {secretKey: password, remoteRef: {key: edai/elastic, property: kibana-viewer}}
+---
+# Mật khẩu của user jaeger cho pod Jaeger (namespace tracing).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: jaeger-es, namespace: tracing}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: vault}
+  target: {name: jaeger-es}
+  data:
+    - {secretKey: password, remoteRef: {key: edai/elastic, property: jaeger}}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: es-roles, namespace: logging}
+stringData: # định nghĩa quyền, không phải bí mật; ECK chỉ nhận roles từ Secret
+  roles.yml: |
+    fluent_bit:
+      cluster: [monitor]
+      indices:
+        - names: ["logs-k8s-*"]
+          privileges: [auto_configure, create_doc, view_index_metadata]
+    jaeger:
+      cluster: [monitor, manage_index_templates]
+      indices:
+        - names: ["jaeger-*"]
+          privileges: [all]
+---
+apiVersion: elasticsearch.k8s.elastic.co/v1
+kind: Elasticsearch
+metadata: {name: edai, namespace: logging}
+spec:
+  version: 9.5.8
+  auth:
+    fileRealm:
+      - secretName: es-user-fluent-bit
+      - secretName: es-user-jaeger
+      - secretName: es-user-kibana-viewer
+    roles:
+      - secretName: es-roles
+  http:
+    tls:
+      selfSignedCertificate: {disabled: true}
+  nodeSets:
+    - name: default
+      count: 1
+      config:
+        node.store.allow_mmap: false # không phải chỉnh vm.max_map_count trên node
+        xpack.ml.enabled: false
+        ingest.geoip.downloader.enabled: false
+      podTemplate:
+        spec:
+          containers:
+            - name: elasticsearch
+              env:
+                - {name: ES_JAVA_OPTS, value: "-Xms512m -Xmx512m"}
+              resources:
+                requests: {cpu: 200m, memory: 1280Mi}
+                limits: {memory: 1280Mi}
+      volumeClaimTemplates:
+        - metadata: {name: elasticsearch-data}
+          spec:
+            accessModes: [ReadWriteOnce]
+            resources:
+              requests: {storage: 10Gi}
+---
+apiVersion: kibana.k8s.elastic.co/v1
+kind: Kibana
+metadata: {name: edai, namespace: logging}
+spec:
+  version: 9.5.8
+  count: 1
+  elasticsearchRef: {name: edai}
+  http:
+    tls:
+      selfSignedCertificate: {disabled: true}
+  secureSettings:
+    - secretName: es-user-kibana-viewer
+      entries:
+        - {key: password, path: xpack.security.authc.providers.anonymous.viewer.credentials.password}
+  config:
+    telemetry.optIn: false
+    xpack.security.authc.selector.enabled: false
+    xpack.security.authc.providers:
+      anonymous.viewer:
+        order: 0
+        credentials: {username: kibana-viewer}
+      basic.basic1: {order: 1}
+  podTemplate:
+    spec:
+      containers:
+        - name: kibana
+          env:
+            - {name: NODE_OPTIONS, value: "--max-old-space-size=900"} # 640 MB: hết heap khi khởi động
+          resources:
+            requests: {cpu: 100m, memory: 900Mi}
+            limits: {memory: 1400Mi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: elasticsearch, namespace: logging}
+spec:
+  podSelector:
+    matchLabels: {common.k8s.elastic.co/type: elasticsearch}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {} # Fluent Bit, Kibana, job elastic-setup, các node Elasticsearch
+        - namespaceSelector:
+            matchExpressions:
+              - {key: kubernetes.io/metadata.name, operator: In, values: [tracing, elastic-system]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kibana, namespace: logging}
+spec:
+  podSelector:
+    matchLabels: {common.k8s.elastic.co/type: kibana}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchExpressions:
+              - {key: kubernetes.io/metadata.name, operator: In, values: [ingress, elastic-system]}

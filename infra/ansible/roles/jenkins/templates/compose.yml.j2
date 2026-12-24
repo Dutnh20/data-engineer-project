@@ -1,0 +1,18 @@
+services:
+  jenkins:
+    build:
+      context: .
+      args:
+        BASE: {{ jenkins_base_image }}
+    image: edai-jenkins:local
+    restart: unless-stopped
+    group_add: ["{{ docker_gid }}"] # đọc/ghi /var/run/docker.sock của VM
+    env_file: .env
+    ports:
+      - "{{ ops_ip }}:8080:8080"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  jenkins_home: {}

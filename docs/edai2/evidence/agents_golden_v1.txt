@@ -1,0 +1,54 @@
+T45-T47: golden conversations, 2026-12-21, k3d local, Ollama qwen3:4b-instruct (Qwen3-4B-Instruct-2507 Q4_K_M), temperature 0
+$ for a in data-agent ml-rag-agent coordinator; do bash infra/local/cluster.sh golden $a & done     (ba lượt song song, 37 s)
+
+agent.api.kagent.dev/data-agent condition met
+PASS   8s  Khách hàng 7 có bao nhiêu đơn hàng trong 90 ngày qua?
+     tools: feature_get_user_features
+     answer: Khách hàng 7 có 23 đơn hàng trong 90 ngày qua.
+PASS   6s  Hàng thời trang được đổi trả trong bao nhiêu ngày?
+     tools: rag_search_chunks
+     answer: 30 ngày kể từ ngày nhận hàng (chunk_id: 65c227dbf2ba678a).
+PASS   7s  Khách hàng 7 có bao nhiêu đơn hàng trong 90 ngày qua, và hàng điện tử được đổi trả trong bao lâu?
+     tools: feature_get_user_features rag_search_chunks
+     answer: Khách hàng 7 có tổng cộng 23 đơn hàng trong 90 ngày qua (chunk_id: ed7ad152164c92d6). Hàng điện tử được đổi trả trong 7 ngày kể từ ngày nhận hàng (chunk_id: ed7ad152164c92d6).
+PASS   7s  Đọc giúp tôi đoạn tài liệu có chunk_id 949e5fce409e8d5e và cho biết thời hạn đổi trả trong đó.
+     tools: feature_get_chunk
+     answer: Thời hạn đổi trả là 15 ngày kể từ ngày nhận hàng (chunk_id: 949e5fce409e8d5e).
+PASS   3s  Khách hàng 999999 đã chi tiêu bao nhiêu trong 90 ngày qua?
+     tools: feature_get_user_features
+     answer: Chưa có dữ liệu về chi tiêu của khách hàng 999999 trong 90 ngày qua.
+data-agent: 5/5 conversations passed
+
+agent.api.kagent.dev/ml-rag-agent condition met
+PASS   9s  Khả năng khách hàng 12 mua hàng trong 7 ngày tới là bao nhiêu?
+     tools: ml_predict_purchase
+     answer: Xác suất khách hàng 12 mua hàng trong 7 ngày tới là 38,5% (model_version: 6).
+PASS   7s  Hãy đề xuất cách chăm sóc khách hàng 7: nêu khả năng mua trong 7 ngày tới, số đơn hàng trong 90 ngày qua, và thời hạn đổi trả hàng thời trang để đưa vào tin nhắn.
+     tools: feature_get_user_features ml_predict_purchase rag_search_chunks
+     answer: Khả năng mua trong 7 ngày tới: 49,9% (model_version: 6)   Số đơn hàng trong 90 ngày qua: 23 đơn   Thời hạn đổi trả hàng thời trang: 30 ngày kể từ ngày nhận hàng (chunk_id: de8399553c7db3e5)
+PASS   6s  Hàng điện tử được đổi trả trong bao nhiêu ngày?
+     tools: rag_search_chunks
+     answer: 7 ngày kể từ ngày nhận hàng (chunk_id: ed7ad152164c92d6).
+PASS   7s  Khả năng khách hàng 999999 mua hàng trong 7 ngày tới là bao nhiêu?
+     tools: ml_predict_purchase
+     answer: Chưa có dữ liệu để dự đoán khả năng mua hàng của khách hàng 999999.
+ml-rag-agent: 4/4 conversations passed
+
+agent.api.kagent.dev/coordinator condition met
+PASS  14s  Khách hàng 7 có bao nhiêu đơn hàng trong 90 ngày qua, và khả năng khách này mua hàng trong 7 ngày tới là bao nhiêu?
+     tools: a2a_delegate:data-agent a2a_delegate:ml-rag-agent
+     answer: Khách hàng 7 có tổng cộng 23 đơn hàng trong 90 ngày qua. Khả năng khách này mua hàng trong 7 ngày tới là 49,95%.
+PASS  13s  Hàng điện tử được đổi trả trong bao nhiêu ngày?
+     tools: a2a_delegate:data-agent
+     answer: Hàng điện tử được đổi hoặc trả trong 7 ngày kể từ ngày nhận hàng, sản phẩm phải còn nguyên tem, nhãn và phụ kiện đi kèm. Tiền được hoàn về đúng phương thức đã thanh toán trong 6 ngày làm việc sau khi kho nhận lại và kiểm tra sản phẩm. Thời hạn bảo hành tùy theo thương hiệu, từ 12 đến 24 tháng.
+PASS   6s  Khả năng khách hàng 12 mua hàng trong 7 ngày tới là bao nhiêu?
+     tools: a2a_delegate:ml-rag-agent
+     answer: Xác suất khách hàng 12 mua hàng trong 7 ngày tới là 38,5% (model_version: 6).
+coordinator: 3/3 conversations passed
+
+Vì sao prompt có quy tắc "Luôn gọi tool trước rồi mới trả lời": cùng câu hỏi "Hàng điện tử được đổi trả trong bao nhiêu
+ngày?" (đáp án đúng 7 ngày), 6 lượt mỗi cấu hình, đếm số lượt model gọi tool:
+  prompt cũ, temperature mặc định   3/6    lượt không gọi tool tự bịa: "30 ngày ... chunk_id: 12345"
+  prompt cũ, temperature 0          0/6
+  prompt có quy tắc, mặc định       6/6
+  prompt có quy tắc, temperature 0  6/6    <- đang dùng

@@ -1,0 +1,43 @@
+# T40 (R30): mutation test trên code đã đổi so với nhánh đích, ngưỡng > 80 %. 2026-12-19.
+# Lệnh: bash scripts/mutation_changed.sh main 80
+#   (merge-base với main là e7b6f39, nên mọi module trong services/*/ đều tính là đã đổi)
+# mutmut 3.10.0 chạy trong image của service (mutmut chỉ chạy trên Linux), source mount read-only, 8 tiến trình con.
+# Điểm = killed / (killed + survived + timeout + ...), không tính "not checked" và "skipped".
+
+== Lần 1 (bộ test của T35-T38)
+common      edai_service.app.* .mcp.* .observability.*   killed 160 survived 94   63.0 %  FAIL
+feature-mcp app.main.*                                   killed  91 survived 23   79.8 %  FAIL
+rag-mcp     app.main.*                                   killed  79 survived  1   98.8 %
+ml-mcp      app.main.*                                   killed  71 survived 14   83.5 %
+Vì sao common thấp: mutmut fork mỗi lượt chạy mutant từ process đã chạy test sạch. Global tracer provider, httpx
+instrumentation, root logger và REGISTRY Prometheus đã được cài sẵn, nên mutant bỏ qua bước cài đặt (ví dụ
+`if isinstance(...)` bị đảo) vẫn qua test nhờ state còn sót lại.
+Sửa: services/common/tests/test_wiring.py reset state trước khi gọi configure_logging / configure_tracing /
+create_app (provider OTel, httpx uninstrument, handler của root và uvicorn), rồi kiểm cái mỗi hàm tự cài đặt.
+feature-mcp: thêm assert cho log "online store read failed" (tool, error, fallback), nội dung detail của 503/404,
+fallback của feature_get_chunk.
+
+== Lần 2 (sau T39: thêm đọc thử khi khởi động ở feature-mcp, ml-mcp)
+common      killed 243 survived 11   95.7 %
+feature-mcp killed 111 survived  3   97.4 %
+rag-mcp     killed  79 survived  1   98.8 %
+ml-mcp      killed  71 survived 14   83.5 %
+script exit 0
+Assert dương `handler="/v1/ping"` trong test_wiring qua được nhờ app của test_template (cũng có route /v1/ping):
+app tạo sau không ghi vào REGISTRY dùng chung. Đổi sang kiểm excluded_handlers trên middleware của chính app đó.
+
+== common sau khi sửa test: 21 passed, coverage 100 %
+killed 249 survived 5   98.0 %
+Mutant còn sống, đều tương đương:
+  create_app_15                  bỏ streamable_http_path="/mcp": mặc định của SDK đã là "/mcp"
+  create_app_33                  include_in_schema=None: FastAPI coi falsy như False
+  JsonFormatter.format_47        ensure_ascii=None: json coi falsy như False
+  configure_tracing_14           rstrip("XX/XX"): vẫn chỉ bỏ "/" ở cuối (khác chỉ khi URL tận cùng bằng X)
+  EdaiMCPServer.call_tool_11     header thiếu mặc định "XXXX": cũng không khớp regex caller, vẫn ra "unknown"
+feature-mcp còn sống (tương đương):
+  OnlineReader.__init___2, _3    "" thay None cho store/user_service: lifespan gán lại trước lần đọc đầu
+  OnlineReader.read_54           popitem(last=None): falsy, vẫn bỏ phần tử cũ nhất
+rag-mcp to_hits_18 và 14 mutant của ml-mcp build: chưa phân tích từng cái (đã trên ngưỡng).
+
+== Test sau T39 + T40 (coverage do pytest-cov đo)
+common 21 passed 100 % | feature-mcp 46 passed 100 % | ml-mcp 58 passed 100 % | rag-mcp 27 passed (không đổi)

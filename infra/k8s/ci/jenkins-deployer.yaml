@@ -1,0 +1,149 @@
+# Danh tính Jenkins dùng để deploy (T52, R33-R36). Chỉ có quyền ở namespace có RoleBinding bên dưới, không có quyền toàn cluster.
+# Quyền đọc Secret là cần thiết: Helm lưu lịch sử release trong Secret của namespace.
+apiVersion: v1
+kind: Namespace
+metadata: {name: ci}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: jenkins-deployer, namespace: ci}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: jenkins-deployer-token
+  namespace: ci
+  annotations: {kubernetes.io/service-account.name: jenkins-deployer}
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: jenkins-deployer}
+rules:
+  - apiGroups: [""]
+    resources: [services, configmaps, secrets, serviceaccounts]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods, pods/log, events]
+    verbs: [get, list, watch]
+  - apiGroups: [""] # smoke test sau deploy chạy trong pod của service (jenkins/rag_smoke.py); không thêm quyền thật: đã deploy được mọi thứ ở đây
+    resources: [pods/exec]
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [external-secrets.io]
+    resources: [externalsecrets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [monitoring.coreos.com]
+    resources: [podmonitors]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-deployer, namespace: mcp}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: jenkins-deployer}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]
+---
+# Deploy agent (T54, T55): manifest của agent, prompt lấy từ Langfuse vào ConfigMap, golden check và đăng agentregistry qua
+# port-forward. Không có Secret, Deployment hay Helm: agent chạy trên WorkerPool do kagent quản lý.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: jenkins-agent-deployer}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, create, update, patch]
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/portforward]
+    verbs: [create]
+  - apiGroups: [api.kagent.dev]
+    resources: [agents, remotemcpservers, harnesses]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [external-secrets.io]
+    resources: [externalsecrets]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-agent-deployer, namespace: kagent}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: jenkins-agent-deployer}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-agent-deployer, namespace: agentregistry}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: jenkins-agent-deployer}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]
+---
+# Cổng Ragas (T63): Jenkins chạy Job rag-eval và đọc log của nó. Secret và NetworkPolicy của Job do `cluster.sh rag-eval` tạo.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: jenkins-ci-jobs, namespace: ci}
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [""]
+    resources: [pods, pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-ci-jobs, namespace: ci}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: jenkins-ci-jobs}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]
+---
+# CI/CD model ML (T57): pod gửi run KFP, pod tải model từ MLflow và pod trả alias, đều chạy trong namespace kubeflow.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: jenkins-ml-runner, namespace: kubeflow}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [""]
+    resources: [pods/log, pods/exec, pods/attach]
+    verbs: [get, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-ml-runner, namespace: kubeflow}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: jenkins-ml-runner}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]
+---
+# T57: cập nhật InferenceService purchase-propensity, chờ Deployment predictor, smoke test trong pod predictor.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: jenkins-ml-deployer, namespace: kserve-models}
+rules:
+  - apiGroups: [serving.kserve.io]
+    resources: [inferenceservices]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-ml-deployer, namespace: kserve-models}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: jenkins-ml-deployer}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: ci}]

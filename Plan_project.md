@@ -114,12 +114,12 @@ Chỉ cần trigger DAG này, hai DAG sau tự chạy:
 | `edai_dp3_feature_table` | Gold → `feat_customer_orders_90d` (point-in-time), validate | — |
 
 Cả chuỗi mất khoảng 3 phút với bộ smoke. Theo dõi ở **Browse → DAG Runs**; kết quả validate nằm ở `output\validation\validation_*.json`.
-Version mặc định: Bronze `smoke_v1`, Silver `smoke_v3`, Gold `gold_v4`, feature `feat_v3`. Muốn dùng version khác, điền vào form
-Trigger (ví dụ `gold_version` = `gold_v4`). Hoặc trigger bằng lệnh:
+Version mặc định: Bronze `smoke_v1`, Silver `smoke_v3`, Gold `gold_v5`, feature `feat_v5`. Muốn dùng version khác, điền vào form
+Trigger (ví dụ `gold_version` = `gold_v5`). Hoặc trigger bằng lệnh:
 
 ```powershell
 docker exec edai-synthetic-airflow-1 airflow dags trigger edai_dp1_ingest_bronze
-docker exec edai-synthetic-airflow-1 airflow dags trigger edai_dp1_ingest_bronze -c '{\"gold_version\": \"gold_v4\"}'
+docker exec edai-synthetic-airflow-1 airflow dags trigger edai_dp1_ingest_bronze -c '{\"gold_version\": \"gold_v5\"}'
 docker exec edai-synthetic-airflow-1 airflow dags list-runs -d edai_dp3_feature_table
 ```
 
@@ -176,7 +176,7 @@ còn bản tối ưu đếm đúng. Xem bảng số đã đo trong [docs/pipelin
 ```powershell
 docker ps --format "{{.Names}}" | Where-Object { $_ -like "edai-*" -and $_ -notmatch "^edai-synthetic-(minio|kafka)-" } | ForEach-Object { docker stop $_ }   # dừng Flink...
 $c = "docker compose -f compose.yaml -f compose.spark.yaml"
-Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] --driver-memory 1g /opt/app/spark_jobs/export_warehouse.py --gold-version gold_v4 --out /data/warehouse_csv"
+Invoke-Expression "$c run --rm --no-deps --entrypoint /opt/spark/bin/spark-submit spark-job --master local[2] --driver-memory 1g /opt/app/spark_jobs/export_warehouse.py --gold-version gold_v5 --out /data/warehouse_csv"
 docker compose -f compose.yaml -f compose.warehouse.yaml up -d --wait warehouse
 $w = "docker compose -f compose.yaml -f compose.warehouse.yaml exec -T warehouse psql -v ON_ERROR_STOP=1 -U edai -d edai_dw"
 Invoke-Expression "$w -f /sql/reset.sql"

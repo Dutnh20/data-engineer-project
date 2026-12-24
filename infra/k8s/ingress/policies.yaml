@@ -1,0 +1,94 @@
+# Policy dùng chung của F5 NGINX Ingress Controller, VirtualServer ở namespace khác tham chiếu tới bằng ingress/<tên>.
+# File htpasswd lấy từ Vault: vault kv put secret/edai/ingress htpasswd="$(htpasswd -nbB admin '<mật khẩu>')"
+# (local: infra/local/cluster.sh routes sinh mật khẩu và dòng htpasswd SHA-512 vào Vault, không in ra).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: basic-auth
+  namespace: ingress
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  target:
+    name: basic-auth
+    template:
+      type: nginx.org/htpasswd
+  data:
+    - secretKey: htpasswd
+      remoteRef:
+        key: edai/ingress
+        property: htpasswd
+---
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata:
+  name: basic-auth
+  namespace: ingress
+spec:
+  basicAuth:
+    realm: EDAI
+    secret: basic-auth
+---
+# Giới hạn theo IP client: 10 request/giây, cho dồn tối đa 20; vượt quá trả 429.
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata:
+  name: rate-limit
+  namespace: ingress
+spec:
+  rateLimit:
+    rate: 10r/s
+    burst: 20
+    noDelay: true
+    key: ${binary_remote_addr}
+    zoneSize: 10M
+    rejectCode: 429
+---
+# Giao diện web: lần mở đầu tải hơn 200 file tĩnh cùng lúc. Burst 100 từng làm Kibana (96 file 429) và dashboard Grafana
+# (37 file 429) không lên được.
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata:
+  name: ui-rate-limit
+  namespace: ingress
+spec:
+  rateLimit:
+    rate: 20r/s
+    burst: 400
+    noDelay: true
+    key: ${binary_remote_addr}
+    zoneSize: 10M
+    rejectCode: 429
+---
+# Web API (REST của feature-mcp, T42): mỗi client một API key trong header X-API-Key. Vault secret/edai/web-api-keys
+# giữ {"<client>": "<key>"}; Policy và Secret phải cùng namespace với nhau (mcp).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: web-api-keys
+  namespace: mcp
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  target:
+    name: web-api-keys
+    template:
+      type: nginx.org/apikey
+  dataFrom:
+    - extract:
+        key: edai/web-api-keys
+---
+apiVersion: k8s.nginx.org/v1
+kind: Policy
+metadata:
+  name: api-key
+  namespace: mcp
+spec:
+  apiKey:
+    suppliedIn:
+      header: [X-API-Key]
+    clientSecret: web-api-keys

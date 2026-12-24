@@ -1,0 +1,41 @@
+# T25 (R14): cổng promotion trong pipeline purchase-propensity-training (bước 6 promote-model). k3d local, 2026-12-19.
+# Lệnh: bash infra/local/cluster.sh train [--max-iter N]; min_auc = 0.65 (mặc định của pipeline)
+== Run lỗi trước khi sửa (giữ lại làm bằng chứng)
+f5ee628a FAILED 15:02:50 -> 15:13:19: 5 bước đầu SUCCEEDED, promote-model FAILED:
+  mlflow.exceptions.RestException: INVALID_PARAMETER_VALUE: 'latest' alias name (case insensitive) is reserved.
+  -> latest chuyển thành tag version di chuyển; production vẫn là alias. Version 2 (do run này đăng ký) để nguyên.
+== Run A: tham số mặc định (max_iter 200)
+f84a1b72 SUCCEEDED 15:20:31 -> 15:31:44; load 425 s, split 34 s, train 21 s, evaluate 20 s, register 62 s, promote 30 s
+version 3: test_roc_auc 0.6964; chưa có production -> so với min_auc
+  tags {latest: true, gate: passed, gate_detail: "test_roc_auc 0.6964 vs min_auc 0.65 and production none"}
+  aliases {production: 3}
+== Run B: --max-iter 3 (định thử model yếu hơn)
+0540b1fb SUCCEEDED 15:32:31 -> 15:43:48; load 473 s, split 20 s, train 21 s, evaluate 30 s, register 43 s, promote 20 s
+version 4: test_roc_auc 0.6970 > 0.6964 của v3 -> cổng cho qua (model 3 cây tốt hơn trên tập test)
+  tags {latest: true, gate: passed, gate_detail: "test_roc_auc 0.6970 vs min_auc 0.65 and production v3 0.6964"}
+  version 3: tag latest đã được gỡ (còn gate, gate_detail); aliases {production: 4}
+== Run C: --max-iter 1 (cổng AUC cũ)
+990f613b SUCCEEDED 15:44:22 -> 15:51:52; version 5: test_roc_auc 0.6971 > 0.6970 -> cổng AUC cho qua, production = 5
+== Metric test của các version (vì sao đổi cổng)
+v  max_iter roc_auc pr_auc log_loss baseline_log_loss
+3  200      0.6964  0.3039 0.3708   0.4157
+4  3        0.6970  0.2869 0.3922   0.4157
+5  1        0.6971  0.2861 0.4054   0.4157
+AUC tăng 0.0007 (mức nhiễu) trong khi log-loss xấu dần về gần baseline: model 1 cây xếp hạng được nhưng xác suất bị nén
+sát tỉ lệ nền. ml-mcp trả xác suất cho agent -> cổng mới: roc_auc >= min_auc, log_loss < baseline_log_loss,
+log_loss <= log_loss của production. Các version 3-5 giữ tag của cổng cũ, không sửa tay.
+== Run D: tham số mặc định, cổng log-loss mới (image edai/ml:dev build lại)
+4b444261 SUCCEEDED 16:07:14 -> 16:15:05; load 258 s, split 20 s, train 21 s, evaluate 20 s, register 51 s, promote 31 s
+version 6: log_loss 0.3708 < baseline 0.4157 và <= production v5 0.4054; roc_auc 0.6964 >= 0.65 -> passed
+  tags {latest: true, gate: passed,
+        gate_detail: "test_log_loss 0.3708 vs baseline 0.4157 and production v5 0.4054; test_roc_auc 0.6964 vs min_auc 0.65"}
+  aliases {production: 6}; version 5: tag latest đã gỡ
+== Run E: --max-iter 3, cổng log-loss mới (model yếu phải bị chặn)
+d67db279 SUCCEEDED 16:15:45 -> 16:23:18; load 245 s, split 20 s, train 20 s, evaluate 21 s, register 46 s, promote 20 s
+version 7: roc_auc 0.6970 (cao hơn v6) nhưng log_loss 0.3922 > production v6 0.3708 -> failed
+  tags {latest: true, gate: failed,
+        gate_detail: "test_log_loss 0.3922 vs baseline 0.4157 and production v6 0.3708; test_roc_auc 0.6970 vs min_auc 0.65"}
+  aliases {production: 6} (không đổi); version 6: tag latest đã gỡ, còn gate passed
+== Unit test (image edai/ml:dev): python -m pytest ml/tests -q
+29 passed, 1 skipped  (16 test_promotion: 12 ca EP/BVA của should_promote + 4 ca promote() với FakeClient;
+                       13 test_training; 1 skipped = test_predictor, chỉ chạy trong image predictor)

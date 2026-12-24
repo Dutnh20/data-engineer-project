@@ -1,0 +1,4 @@
+# Ghi đè cho k3d (EDAI_TARGET=local): một node (cluster.sh base gắn nhãn pool=serving cho node đó, vì chart có JSON
+# schema nên không xóa được nodeSelector bằng null); LoadBalancer do servicelb của k3s cấp.
+controller:
+  replicaCount: 1

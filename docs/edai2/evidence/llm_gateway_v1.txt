@@ -1,0 +1,12 @@
+T29 (R05) - LLM gateway agentgateway v1.8.1 -> router llm-d -> vLLM. Ngày 2026-12-22. Lệnh: bash loadtest/llm_gateway_check.sh
+Khoá API của client bench đọc từ Secret llm-api-keys (Vault secret/edai/llm-api-keys), không in ra. Giới hạn 600 request/phút cho mỗi client và mỗi replica proxy (2 replica).
+
+có key: HTTP 200, 0.745728 s  {"model":"edai-base","usage":{"prompt_tokens":21,"completion_tokens":11,"total_tokens":32},"choices":[{"message":{"content":"Thủ đô của Việt Nam là Hà
+không có key: HTTP 401, 0.001563 s  authentication failed
+key sai: HTTP 401, 0.001294 s  authentication failed
+PII: email: HTTP 451, 0.001889 s  Prompt chứa dữ liệu cá nhân (PII) nên bị chặn ở gateway.
+PII: số điện thoại VN: HTTP 451, 0.001448 s  Prompt chứa dữ liệu cá nhân (PII) nên bị chặn ở gateway.
+1500 request trong 1 phút:    1197 200     303 429 
+
+== Log của proxy: request đi qua router llm-d
+     13 route=internal/llm:request endpoint=llm-d-router-epp.llm.svc.cluster.local:80

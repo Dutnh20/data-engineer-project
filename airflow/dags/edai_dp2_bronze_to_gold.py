@@ -13,7 +13,7 @@ from airflow.providers.docker.operators.docker import DockerOperator
 
 from edai_common import BASE_DAG, RUN_NEXT, params, spark_task, trigger_next, validate_task, var
 
-CHAIN = ("gold_version", "feat_version", "feat_window_days", "feat_snapshots")
+CHAIN = ("gold_version", "feat_version", "feat_window_days", "feat_snapshots", "feat_snapshot_step_days")
 
 with DAG(dag_id="edai_dp2_bronze_to_gold", description="DP2 Bronze -> Silver -> Gold", start_date=datetime(2026, 10, 1),
          params={**params("bronze_version", "silver_version", *CHAIN), **RUN_NEXT},

@@ -1,0 +1,45 @@
+# Catalog agentregistry (T50): 4 MCP server của EDAI. Agent không gọi thẳng server nào: tất cả đi qua một MCP gateway,
+# gateway lọc tool theo khoá của agent (infra/k8s/mcp/gateway.yaml). Đăng: infra/local/cluster.sh registry, hoặc CI (T54).
+apiVersion: ar.dev/v1alpha1
+kind: MCPServer
+metadata:
+  name: feature-mcp
+spec:
+  title: Feature MCP
+  description: "feature_get_user_features, feature_get_chunk: feature khách hàng và chunk tài liệu từ Feast online store"
+  remote:
+    type: streamable-http
+    url: http://agentgateway-mcp.agentgateway-system.svc.cluster.local/mcp
+---
+apiVersion: ar.dev/v1alpha1
+kind: MCPServer
+metadata:
+  name: rag-mcp
+spec:
+  title: RAG MCP
+  description: "rag_search_chunks: tìm vector trong chính sách, FAQ và trang sản phẩm của cửa hàng"
+  remote:
+    type: streamable-http
+    url: http://agentgateway-mcp.agentgateway-system.svc.cluster.local/mcp
+---
+apiVersion: ar.dev/v1alpha1
+kind: MCPServer
+metadata:
+  name: ml-mcp
+spec:
+  title: ML MCP
+  description: "ml_predict_purchase: xác suất khách hàng mua hàng trong 7 ngày tới, từ model KServe purchase-propensity"
+  remote:
+    type: streamable-http
+    url: http://agentgateway-mcp.agentgateway-system.svc.cluster.local/mcp
+---
+apiVersion: ar.dev/v1alpha1
+kind: MCPServer
+metadata:
+  name: a2a-delegate
+spec:
+  title: A2A delegate MCP
+  description: "a2a_delegate: coordinator giao việc cho agent chuyên môn qua A2A gateway"
+  remote:
+    type: streamable-http
+    url: http://agentgateway-mcp.agentgateway-system.svc.cluster.local/mcp

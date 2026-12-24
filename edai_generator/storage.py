@@ -8,23 +8,19 @@ from .common import dump_json, sha256_file
 from .offline import load_completed_run
 
 
-def upload_run(root, endpoint, bucket="source-department", prefix=None):
-    """Upload source shards with resumable skips and publish _READY.json last.
+def not_found(exc):
+    """True for the not-found codes MinIO and S3 return for buckets and objects."""
+    return str(exc.response["Error"]["Code"]) in ("404", "NoSuchBucket", "NoSuchKey", "NotFound")
 
-    Local SHA256 is checked against the generation index. Remote checks use
-    ContentLength plus stored SHA256 metadata; this is not a full remote rehash.
-    """
+
+def s3_client(endpoint, bucket):
+    """MinIO client (path-style, short timeouts, bounded retries); creates the bucket if missing."""
     import boto3
-    from boto3.s3.transfer import TransferConfig
     from botocore.config import Config as ClientConfig
     from botocore.exceptions import ClientError
 
-    root, cfg, manifest = load_completed_run(root)
     if not os.getenv("AWS_ACCESS_KEY_ID") or not os.getenv("AWS_SECRET_ACCESS_KEY"):
         raise ValueError("Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY to the MinIO credentials")
-    prefix = (prefix or f"synthetic/{root.name}").strip("/")
-    if not prefix or ".." in prefix.split("/"):
-        raise ValueError("Choose a nonempty source prefix without '..'")
     s3 = boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1", config=ClientConfig(
         s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=30,
         retries={"max_attempts": 3, "mode": "standard"},
@@ -33,9 +29,26 @@ def upload_run(root, endpoint, bucket="source-department", prefix=None):
     try:
         s3.head_bucket(Bucket=bucket)
     except ClientError as exc:
-        if str(exc.response["Error"]["Code"]) not in ("404", "NoSuchBucket", "NotFound"):
+        if not not_found(exc):
             raise
         s3.create_bucket(Bucket=bucket)
+    return s3
+
+
+def upload_run(root, endpoint, bucket="source-department", prefix=None):
+    """Upload source shards with resumable skips and publish _READY.json last.
+
+    Local SHA256 is checked against the generation index. Remote checks use
+    ContentLength plus stored SHA256 metadata; this is not a full remote rehash.
+    """
+    from boto3.s3.transfer import TransferConfig
+    from botocore.exceptions import ClientError
+
+    root, cfg, manifest = load_completed_run(root)
+    prefix =(prefix or f"synthetic/{root.name}").strip("/")
+    if not prefix or ".." in prefix.split("/"):
+        raise ValueError("Choose a nonempty source prefix without '..'")
+    s3 = s3_client(endpoint, bucket)
     transfer = TransferConfig(multipart_threshold=64 * 1024 * 1024,
                               multipart_chunksize=64 * 1024 * 1024, max_concurrency=4)
     inventory_hash = sha256_file(root / "file_index.jsonl")

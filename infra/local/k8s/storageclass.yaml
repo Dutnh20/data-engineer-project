@@ -1,0 +1,9 @@
+# Cùng tên với class của cloud (infra/k8s/base/storageclass.yaml) để chart/PVC dùng chung values;
+# trên k3d dữ liệu nằm trong container node (local-path), mất khi `cluster.sh down`.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: standard-rwo-retain
+provisioner: rancher.io/local-path
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer

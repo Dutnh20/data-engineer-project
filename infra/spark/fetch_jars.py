@@ -14,6 +14,7 @@ ARTIFACTS = {
 
 
 def main():
+    """Download the pinned JARs into --directory and check their SHA."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--directory", default="/opt/spark/jars")
     args = parser.parse_args()

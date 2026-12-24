@@ -1,0 +1,100 @@
+# T48 (R19, R25): hai WorkerPool cho agent, KEDA scale 2..6 worker theo số worker đang có actor.
+#   wp-specialists : Agent 1 và Agent 2 (T45, T46)      wp-coordinator : Coordinator (T47)
+# limits quyết định sức chứa: actor của kagent cần 1 CPU / 1Gi, worker giữ lại 64Mi, nên 2 CPU / 2304Mi nhận 2 actor.
+# Không đặt limits thì worker khai 1000 actor và mọi agent dồn vào một worker. Substrate tự tạo NetworkPolicy cho pool.
+# Scale xuống có thể bỏ dở câu hỏi đang chạy: worker 1.0.0 thoát ngay, không chờ actor. a2a-delegate hỏi lại một lần.
+# replicas là giá trị khởi đầu; apply lại đưa pool về 2, KEDA chỉnh lại sau tối đa một chu kỳ HPA (15 s).
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: wp-specialists
+  namespace: kagent
+  labels: {kagent.dev/worker-pool-name: wp-specialists, kagent.dev/worker-pool-namespace: kagent} # kagent chọn worker theo nhãn này
+spec:
+  replicas: 2
+  workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0
+  sandboxClasses:
+    - name: gvisor
+      configRef: {name: gvisor-default}
+  template:
+    serviceAccountName: kagent-default
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: "2", memory: 2304Mi}
+---
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: wp-coordinator
+  namespace: kagent
+  labels: {kagent.dev/worker-pool-name: wp-coordinator, kagent.dev/worker-pool-namespace: kagent} # kagent chọn worker theo nhãn này
+spec:
+  replicas: 2
+  workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0
+  sandboxClasses:
+    - name: gvisor
+      configRef: {name: gvisor-default}
+  template:
+    serviceAccountName: kagent-default
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: "2", memory: 2304Mi}
+---
+# ate_workerpool_workers{ate_worker_state="idle|partial|at_capacity|unschedulable"} cho KEDA và telemetry agent (T61).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: ate-api-server
+  namespace: ate-system
+spec:
+  selector:
+    matchLabels: {app: ate-api-server}
+  podMetricsEndpoints:
+    - port: prometheus
+      interval: 15s
+---
+# Worker mong muốn = số worker đang có actor / 0.5: mỗi worker bận có một worker rảnh sẵn. Mọi replica của
+# ate-api-server báo cùng một số nên lấy max trước khi cộng. ignoreNullValues false: mất metric thì giữ nguyên số worker.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: wp-specialists
+  namespace: kagent
+spec:
+  scaleTargetRef: {apiVersion: ate.dev/v1, kind: WorkerPool, name: wp-specialists}
+  minReplicaCount: 2
+  maxReplicaCount: 6
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown: {stabilizationWindowSeconds: 60}
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+        query: >-
+          sum(max by (ate_worker_state) (ate_workerpool_workers{ate_workerpool_name="wp-specialists",ate_worker_state=~"partial|at_capacity"}))
+        threshold: "0.5"
+        ignoreNullValues: "false"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: wp-coordinator
+  namespace: kagent
+spec:
+  scaleTargetRef: {apiVersion: ate.dev/v1, kind: WorkerPool, name: wp-coordinator}
+  minReplicaCount: 2
+  maxReplicaCount: 6
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown: {stabilizationWindowSeconds: 60}
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+        query: >-
+          sum(max by (ate_worker_state) (ate_workerpool_workers{ate_workerpool_name="wp-coordinator",ate_worker_state=~"partial|at_capacity"}))
+        threshold: "0.5"
+        ignoreNullValues: "false"

@@ -1,0 +1,33 @@
+# Local chưa có domain công khai nên không dùng ACME (và không gửi email lên Let's Encrypt).
+# CA tự ký: ClusterIssuer edai-local-ca ký chứng chỉ cho route local (CLUSTER_ISSUER=edai-local-ca ở T08).
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: edai-local-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: edai-local-ca
+  secretName: edai-local-ca
+  duration: 8760h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: ClusterIssuer
+    name: selfsigned
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: edai-local-ca
+spec:
+  ca:
+    secretName: edai-local-ca

@@ -1,0 +1,36 @@
+T57: job Jenkins ml-model (CI/CD của model ML), Jenkins local, 2026-12-23 (giờ log là UTC).
+Jenkinsfile: jenkins/ml-model.Jenkinsfile. Bắt đầu: predictor phục vụ v6, image edai/purchase-model:6.
+
+== #1: SUCCESS, commit a6b885b6d22d
+  Build image 68 s | Test 7 s (29 passed, 1 skipped) | Train (KFP) 432 s | Build predictor 156 s (19 passed) | Deploy 29 s | Smoke 4 s
+  Cổng promotion: v8 passed, test_log_loss 0.3708 vs baseline 0.4157 and production v6 0.3708; test_roc_auc 0.6964 vs min_auc 0.65
+  "Đang phục vụ v6; alias production sau cổng promotion: v8"
+  Smoke: {"ok": true, "model_version": "8", "predictions": [0.398, 0.3983, 0.3987]}; Deployment revision 5
+  Lỗi tìm ra khi đọc lại (không lộ trong lần chạy): tag image chỉ có commit. Chạy lại cùng commit ra model khác thì tag trùng,
+  KServe không rollout và rollback trỏ về chính image mới. Sửa ở 3dcd82f: tag <commit>-v<version>, smoke so đúng version vừa promote.
+
+== #2: ABORTED, commit 3dcd82fb593e
+  Ổ D: còn 2,4 GB, watchdog dừng node k3d và Jenkins giữa bước train. Sau khi compact và bật lại, workflow KFP tự chạy tiếp và
+  promote v9, còn predictor vẫn là v8. Build bị hủy nên khối "post failure" không chạy: alias lệch với bản đang phục vụ.
+  Sửa ở b9eafb2: "post unsuccessful" (FAILURE và ABORTED).
+
+== #3: FAILURE ở docker push, chưa train: container registry chưa được bật lại (lỗi thao tác, không phải lỗi pipeline).
+
+== #4: SUCCESS, commit b9eafb2ab818
+  Build image 5 s | Test 8 s (29 passed, 1 skipped) | Train (KFP) 411 s | Build predictor 18 s (19 passed) | Deploy 22 s | Smoke 3 s
+  "Đang phục vụ v8; alias production sau cổng promotion: v10"
+  Image: purchase-model:a6b885b6d22d -> purchase-model:b9eafb2ab818-v10; Deployment revision 6
+  Smoke: {"ok": true, "model_version": "10", "predictions": [0.398, 0.3983, 0.3987]}
+
+== #5: FAILURE cố ý, Replay của #4 với "exit 1" thêm vào cuối Smoke (thử rollback, cùng commit với #4)
+  Train ra v11, qua cổng, deploy purchase-model:b9eafb2ab818-v11, rollout xong, predictor trả version 11, rồi Smoke lỗi.
+  16:22:17 Trả InferenceService về localhost:5000/edai/purchase-model:b9eafb2ab818-v10
+  16:22:32 deployment "purchase-propensity-predictor" successfully rolled out
+  16:22:32 Trả alias production về v10
+  Kiểm tay sau build: alias production = 10, image ...-v10, 2/2 pod, smoke trả version 10.
+
+== #6: ABORTED cố ý (bấm Stop khi đang train), kiểm khối "post unsuccessful"
+  "Aborted by admin" -> "Trả alias production về v10" -> "Finished: ABORTED"; alias vẫn là 10.
+  Hủy build không dừng workflow KFP: lần này dừng tay (spec.shutdown=Terminate).
+
+Các lần train cho cùng metric vì dữ liệu và random_state không đổi: đây là kiểm pipeline, không phải model tốt hơn.

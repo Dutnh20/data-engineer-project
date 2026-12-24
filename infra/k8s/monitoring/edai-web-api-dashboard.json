@@ -1,0 +1,193 @@
+{
+ "title": "EDAI Web API và MCP server (R46)",
+ "uid": "edai-web-api",
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "refresh": "30s",
+ "tags": [
+  "edai"
+ ],
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "Request/s theo service và endpoint",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (job, handler) (rate(http_requests_total{namespace=\"mcp\"}[1m]))",
+     "legendFormat": "{{job}} {{handler}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Tổng request trong khoảng thời gian",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (job) (increase(http_requests_total{namespace=\"mcp\"}[$__range]))",
+     "legendFormat": "{{job}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Tỉ lệ lỗi 5xx và 4xx",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "(sum by (job) (rate(http_requests_total{namespace=\"mcp\",status=\"5xx\"}[1m])) or sum by (job) (rate(http_requests_total{namespace=\"mcp\"}[1m])) * 0) / sum by (job) (rate(http_requests_total{namespace=\"mcp\"}[1m]))",
+     "legendFormat": "5xx {{job}}"
+    },
+    {
+     "refId": "B",
+     "expr": "(sum by (job) (rate(http_requests_total{namespace=\"mcp\",status=\"4xx\"}[1m])) or sum by (job) (rate(http_requests_total{namespace=\"mcp\"}[1m])) * 0) / sum by (job) (rate(http_requests_total{namespace=\"mcp\"}[1m]))",
+     "legendFormat": "4xx {{job}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Độ trễ p50 / p95 / p99",
+   "description": "Histogram highr (bucket nhỏ nhất 10 ms, không có nhãn handler). Dưới 10 ms giá trị là nội suy trong bucket đầu.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.5, sum by (le, job) (rate(http_request_duration_highr_seconds_bucket{namespace=\"mcp\"}[1m])))",
+     "legendFormat": "p50 {{job}}"
+    },
+    {
+     "refId": "B",
+     "expr": "histogram_quantile(0.95, sum by (le, job) (rate(http_request_duration_highr_seconds_bucket{namespace=\"mcp\"}[1m])))",
+     "legendFormat": "p95 {{job}}"
+    },
+    {
+     "refId": "C",
+     "expr": "histogram_quantile(0.99, sum by (le, job) (rate(http_request_duration_highr_seconds_bucket{namespace=\"mcp\"}[1m])))",
+     "legendFormat": "p99 {{job}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Lời gọi MCP tool/s theo tool, caller, status",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (tool, caller, status) (rate(edai_mcp_tool_calls_total[1m]))",
+     "legendFormat": "{{tool}} {{caller}} {{status}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Lỗi và fallback của tool",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (tool, error_type) (rate(edai_mcp_tool_errors_total[5m])) or on() vector(0)",
+     "legendFormat": "{{tool}} {{error_type}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    },
+    "overrides": []
+   }
+  }
+ ]
+}

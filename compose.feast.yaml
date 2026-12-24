@@ -1,0 +1,52 @@
+# Overlay: docker compose -f compose.yaml -f compose.feast.yaml up -d feast-pg
+# PostgreSQL + pgvector cho Feast (SQL registry + online store, database feast), EDAI-2 T17/T18.
+# Mật khẩu lấy từ FEAST_PG_PASSWORD trong .env; chỉ áp dụng lúc tạo volume lần đầu (giống warehouse).
+services:
+  feast-pg:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: feast
+      POSTGRES_PASSWORD: ${FEAST_PG_PASSWORD:-local_demo_change_this_2026}
+      POSTGRES_DB: feast
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - feast_pg_data:/var/lib/postgresql/data
+      # Feast không tự tạo extension vector; initdb chạy file này một lần khi volume còn trống.
+      - ./feature_repo/pg_init.sql:/docker-entrypoint-initdb.d/pg_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U feast -d feast"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # T20: feature server nhận push từ job streaming (stream-push trong compose.spark.yaml). Chỉ đọc registry,
+  # không import definitions.py; registry phải được `feast apply` trước (DAG edai_rag_pipeline / edai_feast_materialize).
+  feast-server:
+    image: edai/feature-repo:dev
+    command: ["serve", "--host", "0.0.0.0", "--port", "6566"]
+    environment:
+      FEAST_PG_HOST: feast-pg
+      FEAST_PG_USER: feast
+      FEAST_PG_PASSWORD: ${FEAST_PG_PASSWORD:-local_demo_change_this_2026}
+      FEAST_PG_SSLMODE: disable
+      FEAST_S3_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-labadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-local_demo_change_this_2026}
+      AWS_EC2_METADATA_DISABLED: "true"
+    depends_on:
+      feast-pg:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:6566:6566"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:6566/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  feast_pg_data:

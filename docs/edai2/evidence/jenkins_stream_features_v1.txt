@@ -1,0 +1,52 @@
+T56 (R36) - CI/CD của job streaming push clickstream -> Feast online + offline, Jenkins local, 2026-12-23 (giờ log là UTC),
+job stream-features (jenkins/stream-features.Jenkinsfile, jenkins/stream-push.sh)
+
+== Tóm tắt 5 build
+  build 1  FAILURE  500 s  Started by an SCM change (0bce8ec). Build image 153 s (cache trượt: checkout của Jenkins là LF), Test
+                           9 s (Ran 4 tests OK), Deploy trượt sau 307 s: "không chạy được batch đầu tiên". Container vẫn chạy,
+                           RestartCount 0, query đã khởi động 08:12:56. Nguyên nhân: deploy đợi dòng "batch_id", nhưng Kafka không
+                           có sự kiện mới nên Spark không chạy batch nào. Chưa có image cũ nên post không rollback.
+                           Cũng thấy tên container hiện là "edai-****": access key "stream-push" lấy từ Vault nên bị che.
+                           Sửa ở c6a9f8c: job in {"query_id", "run_id"} ngay sau start(), deploy đợi dòng đó; chỉ secret key đi
+                           qua withVault, access key (tên user MinIO) là env thường.
+  build 2  SUCCESS  118 s  Started by an SCM change (c6a9f8c). Deploy 33 s, smoke: online đúng sau 65 s.
+  build 3  FAILURE   81 s  Replay của build 2, cố ý: bước Deploy dùng AWS_ACCESS_KEY_ID sai (bước rollback giữ key đúng).
+                           Deploy trượt sau 33 s, post deploy lại image cũ. Log không cho biết lý do: container đã bị khởi động
+                           lại, 30 dòng cuối chỉ là lúc khởi động lần sau. Sửa ở 1f461c5: in thêm dòng lỗi của mọi lần chạy.
+  build 4  SUCCESS   59 s  Started by an SCM change (1f461c5). Deploy 33 s, smoke: online đúng sau 10 s.
+  build 5  FAILURE   72 s  Replay của build 4 với access key sai (giống build 3). Rollback, xem bên dưới.
+
+== Build 4
+  Build image            2 s   localhost:5000/edai/spark:1f461c524be1 (cache)
+  Test                   7 s   tests_spark/test_stream_push.py trong image vừa build: Ran 4 tests in 5.369s, OK
+  Deploy                33 s   Image đang chạy: localhost:5000/edai/spark:c6a9f8ca4d54 -> localhost:5000/edai/spark:1f461c524be1
+                               edai-stream-push chạy localhost:5000/edai/spark:1f461c524be1
+  Smoke                 13 s   khách 900013390: đã gửi 5 sự kiện lúc 2026-12-23T08:30:55Z, chờ online =
+                               {"views_1h": 3, "add_to_cart_1h": 1, "checkouts_1h": 0, "distinct_products_1h": 3}
+                               online đúng sau 10 s (5 sự kiện: 3 view trên 3 sản phẩm, một view gửi hai lần cùng event_id,
+                               1 cart)
+
+== Build 5: rollback khi deploy trượt
+  Deploy                33 s   Image đang chạy: localhost:5000/edai/spark:1f461c524be1 -> localhost:5000/edai/spark:1f461c524be1
+                               py4j.protocol.Py4JJavaError: An error occurred while calling o150.start.
+                               java.nio.file.AccessDeniedException: s3a://silver/_streaming/feature_push_v1/_checkpoint:
+                               getFileStatus ... Status Code: 403; Error Code: InvalidAccessKeyId
+                               edai-stream-push không khởi động được query
+  Smoke                  0 s   bỏ qua
+  Post                  27 s   Trả về image cũ: localhost:5000/edai/spark:1f461c524be1
+                               edai-stream-push chạy localhost:5000/edai/spark:1f461c524be1
+  Sau rollback, chạy tay "bash jenkins/stream-push.sh smoke": online đúng sau 15 s.
+  Build 3 và 5 là Replay nên image mới và image cũ cùng tag; phần thay đổi bị trả lại là cấu hình (access key) của container.
+
+== Trạng thái sau build 5
+  edai-stream-push  localhost:5000/edai/spark:1f461c524be1  running, RestartCount 0
+  Checkpoint s3a://silver/_streaming/feature_push_v1/_checkpoint (dùng tiếp checkpoint của T20)
+  User MinIO stream-push chỉ có quyền trên bucket silver (cluster.sh stream)
+
+== Secret
+  Secret key của user stream-push trong log 5 build: 0 lần. grep secret_key=, password=, BEGIN ... PRIVATE,
+  AWS_SECRET_ACCESS_KEY= có giá trị: 0 dòng.
+
+== Máy
+  Áp lực bộ nhớ trong build 1-5 (48 mẫu, mỗi mẫu 10 s): refault median 2 MB/s, max 41 MB/s, MemAvailable thấp nhất 4036 MB.
+  Tắt trong lúc chạy: llm-server, rag-mcp, Langfuse, Airflow, monitoring.

@@ -1,0 +1,16 @@
+# Chép thành common.tfvars (đã nằm trong .gitignore) rồi sửa. Mọi thư mục Terraform dùng chung file này qua tf.sh.
+project_id   = "my-edai-project"
+region       = "asia-southeast1"
+zone         = "asia-southeast1-b"
+state_bucket = "my-edai-project-edai-tfstate" # output của bootstrap
+
+# network/gke: IP được gọi control plane GKE (IP nhà bạn, dạng x.x.x.x/32)
+authorized_cidrs = ["203.0.113.10/32"]
+
+# dns
+dns_domain = "example.com" # zone Cloud DNS; host sẽ là *.edai.example.com
+
+# budget
+billing_account = "000000-000000-000000"
+monthly_budget  = 150
+alert_email     = "you@example.com"

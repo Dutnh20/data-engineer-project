@@ -1,0 +1,41 @@
+# Jaeger 2.23 (T10, R39, R49): lưu trace vào Elasticsearch của stack log, index jaeger-* theo ngày.
+fullnameOverride: jaeger
+jaeger:
+  extraEnv:
+    - name: ES_PASSWORD
+      valueFrom: {secretKeyRef: {name: jaeger-es, key: password}}
+  serviceAccount: {automountServiceAccountToken: false}
+  resources:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {memory: 384Mi}
+userconfig:
+  extensions:
+    healthcheckv2:
+      use_v2: true
+      http: {endpoint: "0.0.0.0:13133"}
+    jaeger_query:
+      storage: {traces: es}
+    jaeger_storage:
+      backends:
+        es:
+          elasticsearch:
+            server_urls: [http://edai-es-http.logging.svc.cluster.local:9200]
+            auth:
+              basic: {username: jaeger, password: "${env:ES_PASSWORD}"}
+            indices:
+              spans: {shards: 1, replicas: 0}
+              services: {shards: 1, replicas: 0}
+              dependencies: {shards: 1, replicas: 0}
+              sampling: {shards: 1, replicas: 0}
+  receivers:
+    otlp:
+      protocols:
+        grpc: {endpoint: "0.0.0.0:4317"}
+  processors:
+    batch: {}
+  exporters:
+    jaeger_storage_exporter: {trace_storage: es}
+  service:
+    extensions: [healthcheckv2, jaeger_storage, jaeger_query]
+    pipelines:
+      traces: {receivers: [otlp], processors: [batch], exporters: [jaeger_storage_exporter]}

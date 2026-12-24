@@ -1,0 +1,39 @@
+# Job cổng Ragas (T63). jenkins/rag-eval.sh thay `image: rag-eval` bằng image của commit rồi apply; thoát mã 1 = trượt cổng.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rag-eval
+  namespace: ci
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: rag-eval
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: eval
+          image: rag-eval
+          args: ["--corpus-version", "v1"] # cùng Variable edai_corpus_version của DAG
+          env:
+            - name: S3_ENDPOINT_URL
+              value: http://minio.data.svc.cluster.local:9000
+            - name: AWS_ACCESS_KEY_ID
+              value: rag-eval
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: rag-eval, key: s3-secret-key}}
+            - name: LLM_API_KEY
+              valueFrom: {secretKeyRef: {name: rag-eval, key: llm-key}}
+            - name: MCP_API_KEY
+              valueFrom: {secretKeyRef: {name: rag-eval, key: mcp-key}}
+          resources:
+            requests: {cpu: 200m, memory: 384Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}

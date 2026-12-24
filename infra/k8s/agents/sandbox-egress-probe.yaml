@@ -1,0 +1,26 @@
+# R20 check (T44): a standalone Substrate sandbox (gVisor, WorkerPool kagent-default) with one granted origin.
+# Used by loadtest/sandbox_egress_check.sh; agents (T45+) get their own EgressPolicy the same way.
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: r20-probe-allow
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://pypi.org
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: SandboxTemplate
+metadata:
+  name: r20-egress-probe
+  namespace: kagent
+spec:
+  egressPolicyRefs:
+    - name: r20-probe-allow
+  substrate:
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+    workerPoolRef:
+      name: kagent-default
+  workload:
+    image: docker.io/curlimages/curl@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40 # 8.17.0

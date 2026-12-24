@@ -1,0 +1,57 @@
+{
+  "task": "T20",
+  "requirement": "R12",
+  "date": "2026-12-16",
+  "environment": "Compose local: kafka (apache/kafka:4.0.1), feast-server (edai/feature-repo:dev, Feast 0.69.0), stream-push (edai-spark-lab:3.5.6, local[2]), feast-pg, minio",
+  "job": {
+    "script": "spark_jobs/stream_features_push.py",
+    "window": "1 hour sliding, 5 minute slide, outputMode update",
+    "watermark": "15 minutes",
+    "trigger": "processingTime 1 minute",
+    "push": "POST http://feast-server:6566/push, push_source clickstream_push, to online_and_offline"
+  },
+  "end_to_end": {
+    "script": "gửi 5 sự kiện vào edai.clickstream cho khách 2, đọc online qua /get-online-features mỗi 2 s, rồi đọc offline Parquet và point-in-time",
+    "run": "20261216T143847",
+    "customer_id": 2,
+    "event_ts_now": "2026-12-16 14:38:47+00:00",
+    "events_sent": 5,
+    "duplicate_event_ids_sent": 1,
+    "late_events_sent": 1,
+    "late_event_ts": "2026-12-16 14:28:47+00:00",
+    "expected_online": {"views_1h": 3, "add_to_cart_1h": 1, "checkouts_1h": 0, "distinct_products_1h": 3},
+    "online": {"views_1h": 3, "add_to_cart_1h": 1, "checkouts_1h": 0, "distinct_products_1h": 3},
+    "online_event_timestamp": "2026-12-16T14:40:00Z",
+    "seconds_to_online": 18.0,
+    "sla_seconds": 120,
+    "offline_rows_for_run": [
+      {"customer_id": 2, "event_timestamp": "2026-12-16 14:30:00+00:00", "created": "2026-12-16 14:39:01.068989+00:00",
+       "views_1h": 1, "add_to_cart_1h": 0, "checkouts_1h": 0, "distinct_products_1h": 1},
+      {"customer_id": 2, "event_timestamp": "2026-12-16 14:35:00+00:00", "created": "2026-12-16 14:39:01.068989+00:00",
+       "views_1h": 1, "add_to_cart_1h": 0, "checkouts_1h": 0, "distinct_products_1h": 1},
+      {"customer_id": 2, "event_timestamp": "2026-12-16 14:40:00+00:00", "created": "2026-12-16 14:39:01.068989+00:00",
+       "views_1h": 3, "add_to_cart_1h": 1, "checkouts_1h": 0, "distinct_products_1h": 3}
+    ],
+    "point_in_time": {
+      "entity_ts": "2026-12-16 14:44:47+00:00",
+      "values": {"views_1h": 3, "add_to_cart_1h": 1, "checkouts_1h": 0, "distinct_products_1h": 3}
+    },
+    "passed": true
+  },
+  "feature_server_down": {
+    "script": "dừng feast-server, gửi 1 sự kiện view cho khách 3, chờ 100 s, bật lại feast-server, đọc online mỗi 3 s",
+    "customer_id": 3,
+    "event_ts": "2026-12-16T14:39:33+00:00",
+    "push_error_seen": "urllib.error.URLError: <urlopen error [Errno 111] Connection refused>",
+    "restart_count_before": 0,
+    "restart_count_while_server_down": 3,
+    "seconds_to_online_after_server_back": 23,
+    "online_views_1h": 1,
+    "passed": true
+  },
+  "job_log": [
+    {"batch_id": 0, "pushed_rows": 0, "pushed_at": "2026-12-16T14:36:41.364859+00:00"},
+    {"batch_id": 1, "pushed_rows": 3, "pushed_at": "2026-12-16T14:39:01.068989+00:00"},
+    {"batch_id": 2, "pushed_rows": 2, "pushed_at": "2026-12-16T14:41:37.451469+00:00", "note": "batch 2 lỗi 3 lần khi feast-server tắt, chạy lại từ checkpoint sau khi server lên"}
+  ]
+}

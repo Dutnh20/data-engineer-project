@@ -1,0 +1,36 @@
+# Ghi đè cho k3d (EDAI_TARGET=local). k3s gộp etcd, scheduler, controller-manager và kube-proxy vào một tiến trình,
+# không mở các endpoint metrics riêng: để bật thì target luôn down và alert báo giả.
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+# RAM local có hạn: số liệu nội bộ của API server chiếm một nửa số chuỗi của Prometheus (k3s xuất lặp lại qua cổng kubelet)
+# mà không dashboard nào của dự án dùng. Tắt cả luật cảnh báo dựa trên chúng.
+kubeApiServer:
+  enabled: false
+kubelet:
+  serviceMonitor:
+    metricRelabelings:
+      - sourceLabels: [__name__]
+        regex: (apiserver|apiextensions|etcd|kine|rest_client|scheduler|workqueue)_.*
+        action: drop
+defaultRules:
+  rules:
+    kubeApiserverAvailability: false
+    kubeApiserverBurnrate: false
+    kubeApiserverHistogram: false
+    kubeApiserverSlos: false
+    kubernetesSystemApiserver: false
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          resources:
+            requests:
+              storage: 5Gi

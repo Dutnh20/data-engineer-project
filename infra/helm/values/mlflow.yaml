@@ -1,0 +1,38 @@
+# MLflow 3.16.0 (chart community-charts/mlflow 1.11.7, image burakince/mlflow có sẵn psycopg2 + boto3), T22 / R14.
+# Backend: PostgreSQL database mlflow. Artifact: bucket mlflow trên MinIO, đi qua proxy của server (--serve-artifacts),
+# nên client (pipeline KFP, notebook) chỉ cần MLFLOW_TRACKING_URI, không giữ khóa S3.
+# User/mật khẩu DB và khóa S3 lấy từ Secret mlflow, do ExternalSecret đồng bộ từ Vault secret/edai/mlflow.
+# Host: Service trong namespace data. Local: cluster.sh link trỏ vào Postgres/MinIO của Compose; cloud: T11/T12.
+backendStore:
+  databaseMigration: true
+  databaseConnectionCheck: true
+  postgres:
+    enabled: true
+    host: postgres.data.svc.cluster.local
+    port: 5432
+    database: mlflow
+  existingDatabaseSecret:
+    name: mlflow
+    usernameKey: db-username
+    passwordKey: db-password
+artifactRoot:
+  proxiedArtifactStorage: true
+  s3:
+    enabled: true
+    bucket: mlflow
+    existingSecret:
+      name: mlflow
+      keyOfAccessKeyId: s3-access-key
+      keyOfSecretAccessKey: s3-secret-key
+extraEnvVars:
+  MLFLOW_S3_ENDPOINT_URL: http://minio.data.svc.cluster.local:9000
+  # Mặc định 3.16 bật job runner + 7 tiến trình huey (~1.6 GB) cho GenAI scorer/periodic job; bài này không dùng.
+  MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+  # Thay danh sách mặc định (localhost + IP private): tên Service cho client trong cluster, localhost cho
+  # port-forward, 10.* cho probe của kubelet (pod IP). Thêm host của Ingress khi có route (T08).
+  MLFLOW_SERVER_ALLOWED_HOSTS: "mlflow,mlflow:*,mlflow.ml,mlflow.ml:*,mlflow.ml.svc.cluster.local,mlflow.ml.svc.cluster.local:*,localhost:*,127.0.0.1:*,10.*"
+extraArgs:
+  workers: "2" # mặc định 4 tiến trình, tốn RAM mà tải bài tập không cần
+resources:
+  requests: {cpu: 100m, memory: 512Mi}
+  limits: {memory: 1536Mi}

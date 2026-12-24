@@ -1,0 +1,59 @@
+T01 + T42 (R43): domain công khai và HTTPS bằng chứng chỉ Let's Encrypt, cluster k3d local, 2026-12-24.
+Lệnh: bash infra/local/cluster.sh domain edaidu.duckdns.org
+  DNS-01 qua DuckDNS, chứng chỉ wildcard *.edaidu.duckdns.org. Bản ghi A trỏ về 127.0.0.1, nên chỉ mở được trên máy chạy cluster.
+  Thử với staging trước, rồi xin bản thật. Chạy lại lần hai: "Skipping. Next renewal time is: 2027-02-21".
+
+== VirtualServer (*.edai.localhost vẫn giữ nguyên)
+NAMESPACE             NAME              STATE   HOST                          IP           PORTS      AGE
+agentgateway-system   llm-public        Valid   llm.edaidu.duckdns.org        172.24.0.5   [80,443]   66s
+agentregistry         registry-public   Valid   registry.edaidu.duckdns.org   172.24.0.5   [80,443]   66s
+kagent                agents-public     Valid   agents.edaidu.duckdns.org     172.24.0.5   [80,443]   66s
+logging               kibana-public     Valid   kibana.edaidu.duckdns.org     172.24.0.5   [80,443]   66s
+mcp                   api-public        Valid   api.edaidu.duckdns.org        172.24.0.5   [80,443]   65s
+monitoring            grafana-public    Valid   grafana.edaidu.duckdns.org    172.24.0.5   [80,443]   66s
+tracing               jaeger-public     Valid   jaeger.edaidu.duckdns.org     172.24.0.5   [80,443]   66s
+
+== loadtest/ingress_check.sh, EDAI_DOMAIN=edaidu.duckdns.org, EDAI_CA=bộ CA công khai của Git (không có CA nội bộ)
+certificate grafana.edaidu.duckdns.org:
+  subject=CN=*.edaidu.duckdns.org
+  issuer=C=US, O=Let's Encrypt, CN=YE1
+  notAfter=Mar 24 13:10:05 2027 GMT
+  X509v3 Subject Alternative Name: 
+      DNS:*.edaidu.duckdns.org
+certificate api.edaidu.duckdns.org:
+  subject=CN=*.edaidu.duckdns.org
+  issuer=C=US, O=Let's Encrypt, CN=YE1
+  notAfter=Mar 24 13:10:05 2027 GMT
+  X509v3 Subject Alternative Name: 
+      DNS:*.edaidu.duckdns.org
+no CA given (system trust only): 
+grafana without credentials: 401
+grafana wrong password: 401
+grafana with credentials, /api/health: 200
+grafana 700 parallel requests:  444 200 256 429 
+api without key: 401
+api wrong key: 403
+api with key, /v1/users/7/features: 200
+api with key, /v1/users/0/features (invalid id): 422
+api with key, /mcp (not exposed): 404
+api with key, /metrics (not exposed): 404
+api with key, /healthz (not exposed): 404
+api with key, /docs (not exposed): 404
+
+== curl của Windows, không đưa CA, không đăng nhập (verify=0: chuỗi chứng chỉ được hệ thống tin)
+api: 401 verify=0
+grafana: 401 verify=0
+agents: 401 verify=0
+registry: 401 verify=0
+jaeger: 401 verify=0
+kibana: 401 verify=0
+llm: 404 verify=0
+(llm: 404 vì gateway không có trang /)
+
+== UI với basic auth
+agents: 200
+registry: 200
+jaeger: 502
+(jaeger: 502 vì Elasticsearch, nơi Jaeger lưu trace, đang tắt để có RAM; route và chứng chỉ vẫn đúng)
+
+Route cũ https://api.edai.localhost/v1/users/7/features với key: 200

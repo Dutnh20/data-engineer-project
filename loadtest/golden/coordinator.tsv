@@ -1,0 +1,4 @@
+# tool phải gọi (đúng tập này)	các regex câu trả lời phải khớp, nối bằng " & "	câu hỏi
+a2a_delegate:data-agent a2a_delegate:ml-rag-agent	23 & 47[.,]8|48 ?%	Khách hàng 7 có bao nhiêu đơn hàng trong 90 ngày qua, và khả năng khách này mua hàng trong 7 ngày tới là bao nhiêu?
+a2a_delegate:data-agent	7 ngày	Hàng điện tử được đổi trả trong bao nhiêu ngày?
+a2a_delegate:ml-rag-agent	32[.,][56]|33 ?%	Khả năng khách hàng 12 mua hàng trong 7 ngày tới là bao nhiêu?

@@ -1,0 +1,2 @@
+locust==2.48.0
+playwright==1.58.0 # agents_ui_check.py (T51), uses the installed Edge

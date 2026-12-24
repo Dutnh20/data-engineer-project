@@ -1,0 +1,31 @@
+# T50 (R08): Postgres và NetworkPolicy của agentregistry. Chart cài bằng infra/helm/install.sh registry.
+#   vault kv put secret/edai/agentregistry-db -     (infra/local/cluster.sh registry tạo; url = chuỗi kết nối libpq)
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agentregistry-db
+  namespace: agentregistry
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: vault}
+  target: {name: agentregistry-db}
+  data:
+    - secretKey: AGENT_REGISTRY_DATABASE_URL
+      remoteRef: {key: edai/agentregistry-db, property: url}
+---
+# Bản OSS cho mọi người đọc và ghi catalog, nên chỉ NGINX (basic auth, route registry.<domain>) tới được. CI đăng bằng arctl
+# qua kubectl port-forward, tức là phải có quyền trong cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agentregistry
+  namespace: agentregistry
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress}
+      ports:
+        - {port: 8080, protocol: TCP}
