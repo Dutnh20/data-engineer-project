@@ -1,4 +1,5 @@
-"""Command-line interface: offline, validate, plan-stream, produce, consume, upload, rag-corpus, rag-upload."""
+"""Command-line interface: offline, validate, plan-stream, produce, consume, upload, labels,
+labels-upload, rag-corpus, rag-upload."""
 
 import argparse
 from dataclasses import replace
@@ -60,6 +61,19 @@ def build_parser():
     upload.add_argument("--bucket", default="source-department")
     upload.add_argument("--prefix")
 
+    labels = subs.add_parser("labels", help="Write the (customer_id, label) tables: bought within the horizon or not")
+    labels.add_argument("--out", type=Path, required=True)
+    labels.add_argument("--label-version", required=True, help="Use the DP3 feat-version the labels belong to")
+    labels.add_argument("--snapshots", type=int, required=True, help="Same value as DP3 feat_snapshots")
+    labels.add_argument("--step-days", type=int, default=7, help="Same value as DP3 feat_snapshot_step_days")
+    labels.add_argument("--horizon-days", type=int, default=7)
+
+    labels_upload = subs.add_parser("labels-upload", help="Publish a label version to MinIO, _SUCCESS.json last")
+    labels_upload.add_argument("--out", type=Path, required=True)
+    labels_upload.add_argument("--label-version", required=True)
+    labels_upload.add_argument("--endpoint", default=os.getenv("S3_ENDPOINT_URL", "http://localhost:9010"))
+    labels_upload.add_argument("--bucket", default="gold")
+
     corpus = subs.add_parser("rag-corpus", help="Generate the synthetic Vietnamese RAG corpus and golden Q&A set")
     corpus.add_argument("--config", type=Path, default=Path("configs/smoke.json"))
     corpus.add_argument("--out", type=Path, required=True)
@@ -109,6 +123,12 @@ def main():
         elif args.command == "upload":
             from .storage import upload_run
             result = upload_run(args.out, args.endpoint, args.bucket, args.prefix)
+        elif args.command == "labels":
+            from .labels import write_labels
+            result = write_labels(args.out, args.label_version, args.snapshots, args.step_days, args.horizon_days)
+        elif args.command == "labels-upload":
+            from .labels import upload_labels
+            result = upload_labels(args.out, args.label_version, args.endpoint, args.bucket)
         elif args.command == "rag-corpus":
             from .config import load_config
             from .rag_corpus import write_corpus

@@ -109,29 +109,34 @@ def product(product_id, cfg):
 def make_order(order_id, cfg):
     """Return one order, 1-4 items and payment attempts sharing the same truth.
 
-    Loyal customers receive 60% of order draws. Dates are distributed over a
+    Loyal customers receive 60% of order draws; cfg.drift can change that share, the
+    completed share and the prices from a given day on. Dates are distributed over a
     configured cyclic history horizon; IDs remain globally unique across cycles.
     Prices are integer VND. This demo does not include tax or shipping fees.
     """
     rng = rng_for(cfg.seed, order_id, 100)
     loyal_end = max(1, cfg.customers // 5)
-    customer_id = rng.randint(1, loyal_end) if rng.random() < 0.6 else rng.randint(loyal_end + 1, cfg.customers)
+    offset = ((order_id - 1) * cfg.order_interval_seconds) % (cfg.history_days * 86400)
+    behaviour = cfg.behaviour(offset)
+    loyal = rng.random() < behaviour["loyal_order_share"]
+    customer_id = rng.randint(1, loyal_end) if loyal else rng.randint(loyal_end + 1, cfg.customers)
     buyer = customer(customer_id, cfg)
     start = start_utc(cfg.start_ts)
-    offset = ((order_id - 1) * cfg.order_interval_seconds) % (cfg.history_days * 86400)
     order_ts = start + timedelta(seconds=offset)
     coupon = "DEMO10" if rng.random() < 0.2 else None
-    status = rng.choices(["completed", "pending", "cancelled"], [85, 5, 10])[0]
+    completed = 100 * behaviour["completed_fraction"]
+    status = rng.choices(["completed", "pending", "cancelled"], [completed, 5, 95 - completed])[0]
     items = []
     for position, product_id in enumerate(rng.sample(range(1, cfg.products + 1), rng.randint(1, 4)), 1):
         item_product = product(product_id, cfg)
         quantity = rng.randint(1, 3)
-        gross = quantity * item_product["base_price"]
+        unit_price = round(item_product["base_price"] * behaviour["price_multiplier"])
+        gross = quantity * unit_price
         discount = gross // 10 if coupon else 0
         items.append({
             "order_item_id": order_id * 10 + position,
             "order_id": order_id, "product_id": product_id,
-            "quantity": quantity, "unit_price": item_product["base_price"],
+            "quantity": quantity, "unit_price": unit_price,
             "discount_amount": discount, "line_amount": gross - discount,
             "created_ts": order_ts,
         })
