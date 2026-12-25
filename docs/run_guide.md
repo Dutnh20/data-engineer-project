@@ -333,6 +333,8 @@ kubectl --context k3d-edai get pods -A | grep -v -E 'Running|Completed'   # pod 
 - Không bật cùng lúc log (Elasticsearch, Kibana), monitoring, ba agent và LLM. Trước khi chạy agent, tắt log và monitoring
   (lệnh ở [edai2/observability.md](edai2/observability.md) mục 5); trước khi train hoặc chạy CI ML, tắt vLLM
   (`kubectl --context k3d-edai -n llm scale deploy/llm-server --replicas=0`).
+- Phần final: không bật Kubeflow cùng lúc với Knative, KEDA và Prometheus. Train xong thì tắt namespace `kubeflow` và `kubeflow-system`, rồi mới
+  bật `knative-eventing` và `keda`. Bật chúng đúng lúc đang A/B thì request quá giờ và cổng A/B sẽ từ chối model mới.
 - Không để `kserve-controller-manager` về 0: thiếu nó thì pod predictor không tạo lại được.
 - Dấu hiệu máy thiếu RAM: MCP tool timeout, `kubectl` báo "TLS handshake timeout", test trượt lung tung. Khi đó kết quả không
   phản ánh code; đóng bớt ứng dụng rồi chạy lại.

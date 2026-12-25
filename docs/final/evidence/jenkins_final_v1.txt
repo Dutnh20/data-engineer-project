@@ -16,6 +16,7 @@ Jenkinsfile: jenkins/data-pipeline.Jenkinsfile (dp1, dp2, dp3), jenkins/drift-ap
   ml-model #11  SUCCESS  train -> v17 -> A/B 80/20 đạt -> thay v13 -> gọi drift-api
   drift-api #5  FAILURE  do ml-model #11 gọi; smoke hỏi trúng pod cũ còn phục vụ (v13). Lỗi thật của script, sửa ở 3c74a24
   drift-api #6  SUCCESS  Started by an SCM change (3c74a24); profile của v17
+  unit-tests #2 SUCCESS  tests/ 147, feature_repo/tests 27, tests_spark/ 39 (3 + 9 + 16 + 7 + 4)
 
 == dp1 #1: nguồn -> Bronze
   76 passed, 5 subtests passed in 4.44s      (trong image vừa build); test DAG 13/13 PASS
