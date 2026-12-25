@@ -1,7 +1,9 @@
-"""ml/training.py without Feast or MinIO: labels, time split, train/evaluate, digest."""
+"""ml/training.py without Feast or MinIO: label table, time split, train/evaluate, digest."""
 
+import json
 from datetime import timedelta
 
+import fsspec
 import numpy as np
 import pandas as pd
 import pytest
@@ -19,36 +21,50 @@ def frame_of(rows, columns):
     return df
 
 
-def labels(orders, entities=None, horizon=H):
-    entities = entities if entities is not None else frame_of([(1, T0)], training.KEYS)
-    end = (2, T0 + timedelta(days=30), False)  # another customer's order keeps the data observed past the window
-    out = training.label_rows(entities, frame_of([*orders, end], ["customer_id", "order_ts", "is_completed"]), horizon)
-    return dict(zip(out["event_timestamp"], out[training.LABEL]))
+def label_store(tmp_path, marker=None, tables=None):
+    """A published label version as `python -m edai_generator labels-upload` writes it, on the local disk."""
+    tables = tables or {"2025-06-01": [(1, 0), (2, 1)], "2025-06-08": [(1, 1), (2, 0)]}
+    root = tmp_path / "gold/_labels/v1"
+    files = []
+    for day, rows in tables.items():
+        path = root / f"as_of={day}" / "labels.parquet"
+        path.parent.mkdir(parents=True)
+        pd.DataFrame(rows, columns=["customer_id", "label"]).to_parquet(path, index=False)
+        files.append({"path": f"as_of={day}/labels.parquet"})
+    (root / "_SUCCESS.json").write_text(json.dumps({
+        "horizon_days": 7, "snapshots_requested": 3, "files": files,
+        "as_of": [f"{day}T00:00:00+00:00" for day in tables], "observed_until": "2025-06-15T00:00:00+00:00",
+        **(marker or {})}))
+    return fsspec.filesystem("dir", path=str(tmp_path), fs=fsspec.filesystem("file"))
 
 
-@pytest.mark.parametrize("offset, completed, expected", [
-    (timedelta(0), True, 0),                      # at t: already known at prediction time, not the future
-    (timedelta(microseconds=1), True, 1),         # just after t
-    (H, True, 1),                                 # last instant of (t, t + 7d]
-    (H + timedelta(microseconds=1), True, 0),     # just outside
-    (timedelta(days=3), False, 0),                # not completed: not a purchase
-    (-timedelta(days=1), True, 0),                # before t
-])
-def test_label_window_edges(offset, completed, expected):
-    assert labels([(1, T0 + offset, completed)])[T0] == expected
+def test_label_table_gets_its_time_from_the_marker(tmp_path):
+    rows, marker = training.read_labels(label_store(tmp_path), "v1", H)
+    assert list(rows.columns) == [*training.KEYS, training.LABEL]
+    assert rows["event_timestamp"].dtype == "datetime64[ns, UTC]"
+    assert rows.set_index(training.KEYS)[training.LABEL].to_dict() == {
+        (1, T0): 0, (2, T0): 1, (1, T0 + H): 1, (2, T0 + H): 0}
+    assert marker["snapshots_requested"] == 3
 
 
-def test_customer_without_orders_is_zero():
-    assert labels([])[T0] == 0
+def test_label_table_with_another_horizon_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="horizon"):
+        training.read_labels(label_store(tmp_path, {"horizon_days": 14}), "v1", H)
 
 
-def test_unobservable_rows_are_dropped_not_zero():
-    orders = frame_of([(1, T0 + timedelta(days=2), True), (2, T0 + H, False)], ["customer_id", "order_ts", "is_completed"])
-    late = T0 + timedelta(microseconds=1)
-    entities = frame_of([(1, T0), (1, late)], training.KEYS)
-    out = training.label_rows(entities, orders, H)
-    assert out["event_timestamp"].tolist() == [T0]  # T0 + 7d == last order: kept; one microsecond later: dropped
-    assert out[training.LABEL].tolist() == [1]
+@pytest.mark.parametrize("rows", [[(1, 0), (1, 1)], [(1, 2)]], ids=["duplicate-customer", "label-not-binary"])
+def test_malformed_label_table_is_refused(tmp_path, rows):
+    with pytest.raises(ValueError, match="label"):
+        training.read_labels(label_store(tmp_path, tables={"2025-06-01": rows}), "v1", H)
+
+
+def test_labels_without_features_are_refused():
+    """A customer in the label table but not in the feature table would train on an all-missing row."""
+    frame = weekly(2)
+    training.require_features(frame, ["f_x"])
+    frame.loc[3, "f_x"] = np.nan
+    with pytest.raises(ValueError, match="1 label row"):
+        training.require_features(frame, ["f_x"])
 
 
 def weekly(n_snapshots, customers=3, seed=0):
@@ -86,7 +102,7 @@ def test_train_and_evaluate_learn_signal_and_keep_feature_names():
     frame = pd.DataFrame({"customer_id": np.arange(n), "event_timestamp": T0, "f_x": x,
                           "f_missing": np.where(rng.random(n) < 0.3, np.nan, rng.random(n)),
                           training.LABEL: (rng.random(n) < x).astype("int8")})
-    model = training.train_model(frame, {"max_iter": 50})
+    model = training.train_model(frame[:1500], frame[1500:], {"n_estimators": 50})
     assert list(model.feature_names_in_) == ["f_x", "f_missing"]
     scores = training.evaluate(model, frame, prior=frame[training.LABEL].mean())
     assert scores["roc_auc"] > 0.7

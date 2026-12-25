@@ -61,6 +61,10 @@ và thêm dung lượng kiểm tra/xử lý; kiểm tra cả ổ chứa output v
 Từ 09/12/2026, MinIO lưu dữ liệu ở `output\minio` (bind mount trong `compose.yaml`) thay vì volume trong ổ ảo của Docker Desktop
 (mặc định nằm ở ổ C:), nên bản upload nằm cùng ổ với repo. Volume cũ `edai-synthetic_minio_data` được giữ lại làm bản sao lưu.
 
+Ngày 25/12/2026 các file Parquet của bộ 100 GB đã được **xóa khỏi máy** vì ổ D: đầy. Bằng chứng vẫn còn: kết quả kiểm tra 41/41 ở
+[full_100gb_validation.json](../evidence/full_100gb_validation.json). Trên máy giữ lại `output/full_100gb_meta/` gồm config, manifest và
+SHA256 của từng file; sinh lại bằng cùng config thì đối chiếu được với danh sách đó.
+
 Bộ 100 GB sinh ngày 14/12/2026 **không upload lên MinIO**: sau khi sinh, ổ D: chỉ còn khoảng 101 GB trống, không đủ cho
 thêm một bản 100 GB cùng file tạm của validator. Yêu cầu "lưu dữ liệu sau khi sinh để ingest vào Bronze" được chứng minh
 bằng bộ `smoke` và `ml_history` (upload vào bucket `source-department`, xem [pipeline_01_bronze.md](pipeline_01_bronze.md));

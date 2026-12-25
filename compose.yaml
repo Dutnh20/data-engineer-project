@@ -26,7 +26,7 @@ services:
       - "127.0.0.1:9011:9001"
     volumes:
       # Bind mount ra thư mục repo (ổ D:) thay vì volume trong ổ ảo Docker Desktop (ổ C:), để đủ chỗ cho bộ 100 GB.
-      - ./output/minio:/data
+      - ${MINIO_DATA_DIR:-./output/minio}:/data   # ổ này hết chỗ thì trỏ sang ổ khác; MinIO ngừng ghi khi ổ còn trống dưới khoảng 1%
     restart: unless-stopped
 
   kafka-init:

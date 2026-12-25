@@ -1,0 +1,27 @@
+# DAG edai_drift (F49, F50), 25/12/2026, k3d local + Airflow của Compose
+
+## 1. Dữ liệu bình thường: không drift, bỏ qua bước train lại
+$ airflow dags trigger edai_drift -r no_drift_v2 -c '{"ml_feat_version":"ml_feat_v1"}'
+task_id state start_date end_date
+check_drift success 2026-12-25T12:27:47 2026-12-25T12:29:07
+drifted success 2026-12-25T12:29:20 2026-12-25T12:29:20
+retrain skipped 2026-12-25T12:29:20 2026-12-25T12:29:20
+{"rows": 20000, "psi": {"f_customer_total_orders_90d": 0.0002784398707420075, "f_customer_completed_orders_90d": 0.0001887489326514956, "f_customer_total_spend_vnd_90d": 0.00021958714315449594, "f_customer_avg_order_value_vnd_90d": 0.0002815313045836573, "f_customer_days_since_last_order": 0.0074576438383374905, "prediction": 0.0007322226998692744}, "drifted": false, "threshold": 0.2, "model_version": "13", "feat_version": "ml_feat_v1", "snapshot": "2025-12-15T00:00:00+00:00"}
+false
+
+## 2. Dữ liệu đã đổi hành vi (configs/ml_drift.json): có drift, gọi Kubeflow Pipelines
+$ airflow dags trigger edai_drift -r drift_v3 -c '{"ml_feat_version":"ml_drift_feat_v1"}'
+task_id state start_date end_date
+check_drift success 2026-12-25T13:58:05 2026-12-25T13:58:55
+drifted success 2026-12-25T13:59:02 2026-12-25T13:59:02
+retrain success 2026-12-25T13:59:06 2026-12-25T14:08:37
+{"rows": 20000, "psi": {"f_customer_total_orders_90d": 0.5644625012936327, "f_customer_completed_orders_90d": 0.3845880447593598, "f_customer_total_spend_vnd_90d": 0.22427052004786585, "f_customer_avg_order_value_vnd_90d": 1.0064513259973207, "f_customer_days_since_last_order": 0.17573087208368238, "prediction": 0.38784916636775735}, "drifted": true, "threshold": 0.2, "model_version": "13", "feat_version": "ml_drift_feat_v1", "snapshot": "2025-12-15T00:00:00+00:00"}
+true
+{"run_id": "57455fc7-b47e-403e-bb62-e14a5d83e485", "state": "SUCCEEDED", "steps": {"evaluate-model": "SUCCEEDED", "register-model": "SUCCEEDED", "promote-model": "SUCCEEDED", "train-model": "SUCCEEDED", "split-data": "SUCCEEDED", "load-data": "SUCCEEDED"}}
+
+## 3. Cổng promotion của lần train lại: giữ model cũ
+{"version": "14", "test_roc_auc": 0.5364313443853866, "test_log_loss": 0.3695208430290222, "min_auc": 0.65, "previous_production": "13", "previous_production_log_loss": 0.37065449357032776, "gate": "failed", "production": "13", "detail": "test_log_loss 0.3695 vs baseline 0.3710 and production v13 0.3707 (baseline 0.4157); test_roc_auc 0.5364 vs min_auc 0.65"}
+
+## 4. Version dữ liệu (F26): bộ drift lần đầu chỉ tải lên phần đã đổi, chạy lại cùng dữ liệu thì không tải gì
+{"data_version": "3f37b06bd361b71f34c7fb010f1499cf.dir", "files": 34, "uploaded": 14}
+{"data_version": "3f37b06bd361b71f34c7fb010f1499cf.dir", "files": 34, "uploaded": 0}

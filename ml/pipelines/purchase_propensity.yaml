@@ -4,11 +4,12 @@
 # Inputs:
 #    feat_version: str [Default: 'ml_feat_v1']
 #    horizon_days: int [Default: 7.0]
-#    learning_rate: float [Default: 0.1]
-#    max_iter: int [Default: 200.0]
-#    max_leaf_nodes: int [Default: 31.0]
+#    learning_rate: float [Default: 0.05]
+#    max_leaves: int [Default: 15.0]
 #    min_auc: float [Default: 0.65]
 #    model_name: str [Default: 'purchase-propensity']
+#    n_estimators: int [Default: 400.0]
+#    nodes: int [Default: 2.0]
 components:
   comp-evaluate-model:
     executorLabel: exec-evaluate-model
@@ -78,6 +79,10 @@ components:
           artifactType:
             schemaTitle: system.Model
             schemaVersion: 0.0.1
+        test:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
       parameters:
         dataset_info:
           parameterType: STRING
@@ -129,11 +134,17 @@ components:
             schemaTitle: system.Dataset
             schemaVersion: 0.0.1
       parameters:
+        image:
+          parameterType: STRING
+        kfp_run_id:
+          parameterType: STRING
         learning_rate:
           parameterType: NUMBER_DOUBLE
-        max_iter:
+        max_leaves:
           parameterType: NUMBER_INTEGER
-        max_leaf_nodes:
+        n_estimators:
+          parameterType: NUMBER_INTEGER
+        nodes:
           parameterType: NUMBER_INTEGER
     outputDefinitions:
       artifacts:
@@ -200,12 +211,17 @@ deploymentSpec:
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
           \ *\n\ndef load_data(feat_version: str, horizon_days: int, frame: Output[Dataset])\
-          \ -> str:\n    \"\"\"Point-in-time features (Feast offline store, feature\
-          \ service purchase_model_v1) and 7-day labels.\"\"\"\n    import json\n\
-          \    from datetime import timedelta\n\n    from ml import training\n\n \
-          \   df, info = training.load_frame(feat_version, timedelta(days=horizon_days))\n\
-          \    df.to_parquet(frame.path, index=False)\n    frame.metadata.update(info)\n\
-          \    return json.dumps(info)\n\n"
+          \ -> str:\n    \"\"\"Label table joined with point-in-time features (Feast\
+          \ offline store, feature service purchase_model_v1), stored\n    as a DVC\
+          \ version: only the snapshots that changed since earlier versions are uploaded.\"\
+          \"\"\n    import json\n    import os\n    from datetime import timedelta\n\
+          \n    from ml import data_version, training\n\n    df, info = training.load_frame(feat_version,\
+          \ timedelta(days=horizon_days))\n    df.to_parquet(frame.path, index=False)\n\
+          \    version = data_version.push(df, \"s3://ml-data/dvc\", os.environ[\"\
+          FEAST_S3_ENDPOINT\"])\n    print(json.dumps({\"data_version\": version[\"\
+          version\"], \"files\": version[\"files\"], \"uploaded\": version[\"pushed\"\
+          ]}))\n    info[\"dvc\"] = version\n    frame.metadata.update({**info, \"\
+          dvc\": version[\"version\"]})\n    return json.dumps(info)\n\n"
         env:
         - name: FEAST_S3_ENDPOINT
           value: http://minio.data.svc.cluster.local:9000
@@ -270,38 +286,46 @@ deploymentSpec:
 
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
-          \ *\n\ndef register_model(model: Input[Model], frame: Input[Dataset], dataset_info:\
-          \ str, test_metrics: str,\n                   model_name: str, kfp_run_id:\
-          \ str) -> str:\n    \"\"\"MLflow run (params, test metrics, training dataset\
-          \ with digest, frame snapshot) and a new version of the\n    registered\
-          \ model. Returns the version.\"\"\"\n    import json\n    import shutil\n\
-          \    import tempfile\n\n    import joblib\n    import mlflow\n    import\
+          \ *\n\ndef register_model(model: Input[Model], frame: Input[Dataset], test:\
+          \ Input[Dataset], dataset_info: str,\n                   test_metrics: str,\
+          \ model_name: str, kfp_run_id: str) -> str:\n    \"\"\"MLflow run (params,\
+          \ test metrics, training dataset with digest and DVC pointer, drift profile)\
+          \ and a new version\n    of the registered model. Returns the version.\"\
+          \"\"\n    import json\n\n    import joblib\n    import mlflow\n    import\
           \ pandas as pd\n    from mlflow.models import infer_signature\n\n    from\
-          \ ml import training\n\n    info, scores = json.loads(dataset_info), json.loads(test_metrics)\n\
-          \    clf, df = joblib.load(model.path), pd.read_parquet(frame.path)\n  \
-          \  X = df[list(clf.feature_names_in_)]\n    mlflow.set_experiment(model_name)\n\
-          \    with mlflow.start_run(run_name=f\"kfp-{kfp_run_id[:8]}\"):\n      \
-          \  mlflow.set_tags({\"kfp_run_id\": kfp_run_id, \"feat_version\": info[\"\
-          feat_version\"],\n                         \"gold_version\": info[\"gold_version\"\
-          ], \"feature_service\": info[\"feature_service\"]})\n        mlflow.log_params({**clf.get_params(),\
-          \ \"horizon_days\": info[\"horizon_days\"],\n                          \
-          \ \"snapshots\": f\"{info['first_snapshot']}..{info['last_snapshot']}\"\
+          \ ml import drift, training\n\n    info, scores = json.loads(dataset_info),\
+          \ json.loads(test_metrics)\n    clf, df = joblib.load(model.path), pd.read_parquet(frame.path)\n\
+          \    seen = pd.read_parquet(test.path)[list(clf.feature_names_in_)]\n  \
+          \  mlflow.set_experiment(model_name)\n    with mlflow.start_run(run_name=f\"\
+          kfp-{kfp_run_id[:8]}\"):\n        mlflow.set_tags({\"kfp_run_id\": kfp_run_id,\
+          \ \"feat_version\": info[\"feat_version\"],\n                         \"\
+          gold_version\": info[\"gold_version\"], \"feature_service\": info[\"feature_service\"\
+          ],\n                         \"data_version\": info[\"dvc\"][\"version\"\
+          ]})\n        mlflow.log_params({**{k: v for k, v in clf.get_params().items()\
+          \ if v is not None},\n                           \"trees\": clf.best_iteration\
+          \ + 1, \"train_nodes\": model.metadata[\"nodes\"],\n                   \
+          \        \"horizon_days\": info[\"horizon_days\"],\n                   \
+          \        \"snapshots\": f\"{info['first_snapshot']}..{info['last_snapshot']}\"\
           })\n        mlflow.log_metrics({f\"test_{k}\": v for k, v in scores.items()})\n\
           \        mlflow.log_input(mlflow.data.from_pandas(df, source=info[\"features_path\"\
           ], targets=training.LABEL,\n                                           \
           \      name=f\"{info['feature_service']}@{info['feat_version']}\",\n   \
           \                                              digest=info[\"digest\"]),\
-          \ context=\"training\")\n        snapshot = f\"{tempfile.mkdtemp()}/training_frame.parquet\"\
-          \n        shutil.copy(frame.path, snapshot)\n        mlflow.log_artifact(snapshot,\
-          \ artifact_path=\"dataset\")  # the exact rows behind the digest\n     \
-          \   # skops refuses TreePredictor by default (its node indices are not bounds-checked).\
-          \ This file is written\n        # by this step into our own MLflow, so that\
-          \ one type is trusted; MLmodel records it for the loader (T26).\n      \
-          \  logged = mlflow.sklearn.log_model(\n            clf, name=\"model\",\
-          \ registered_model_name=model_name, input_example=X.head(3),\n         \
-          \   signature=infer_signature(X.head(200), clf.predict_proba(X.head(200))[:,\
-          \ 1]),\n            skops_trusted_types=[\"sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor\"\
-          ])\n    return str(logged.registered_model_version)\n\n"
+          \ context=\"training\")\n        # The exact rows behind the digest: ml.data_version.pull(<this\
+          \ file>) restores them.\n        mlflow.log_text(info[\"dvc\"][\"pointer\"\
+          ], \"dataset/training_frame.dvc\")\n        # Drift (drift-api, DAG edai_drift)\
+          \ is measured against the test period: the days on which the quality above\n\
+          \        # was measured. The training period is not a fair reference: days_since_last_order\
+          \ grows with the length of\n        # the history, and its PSI against the\
+          \ training period is above the threshold without any real drift.\n     \
+          \   mlflow.log_dict(drift.profile({**seen, \"prediction\": clf.predict_proba(seen)[:,\
+          \ 1]}), \"drift/profile.json\")\n        # MLflow loads only trusted types\
+          \ from a model file. This one is written by this step into our own MLflow;\n\
+          \        # MLmodel records the types for the loader (T26).\n        logged\
+          \ = mlflow.sklearn.log_model(\n            clf, name=\"model\", registered_model_name=model_name,\
+          \ input_example=seen.head(3),\n            signature=infer_signature(seen.head(200),\
+          \ clf.predict_proba(seen.head(200))[:, 1]),\n            skops_trusted_types=training.SKOPS_TYPES)\n\
+          \    return str(logged.registered_model_version)\n\n"
         env:
         - name: MLFLOW_TRACKING_URI
           value: http://mlflow.ml.svc.cluster.local
@@ -364,18 +388,24 @@ deploymentSpec:
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
           \ *\n\ndef train_model(train: Input[Dataset], validation: Input[Dataset],\
-          \ max_iter: int, learning_rate: float,\n                max_leaf_nodes:\
-          \ int, model: Output[Model], metrics: Output[Metrics]):\n    \"\"\"HistGradientBoostingClassifier\
-          \ on the training set; validation metrics for the KFP UI.\"\"\"\n    import\
-          \ joblib\n    import pandas as pd\n\n    from ml import training\n\n   \
-          \ fit = pd.read_parquet(train.path)\n    clf = training.train_model(fit,\
-          \ {\"max_iter\": max_iter, \"learning_rate\": learning_rate,\n         \
-          \                            \"max_leaf_nodes\": max_leaf_nodes})\n    scores\
-          \ = training.evaluate(clf, pd.read_parquet(validation.path), prior=fit[training.LABEL].mean())\n\
+          \ n_estimators: int, learning_rate: float,\n                max_leaves:\
+          \ int, nodes: int, image: str, kfp_run_id: str, model: Output[Model],\n\
+          \                metrics: Output[Metrics]):\n    \"\"\"Distributed XGBoost:\
+          \ a TrainJob with `nodes` pods, each on its own shard; validation metrics\
+          \ for the KFP UI.\"\"\"\n    import joblib\n    import pandas as pd\n\n\
+          \    from ml import distributed, training\n\n    fit, val = pd.read_parquet(train.path),\
+          \ pd.read_parquet(validation.path)\n    clf = distributed.fit(fit, val,\
+          \ {\"n_estimators\": n_estimators, \"learning_rate\": learning_rate,\n \
+          \                                    \"max_leaves\": max_leaves}, f\"train-{kfp_run_id[:13]}\"\
+          , image, nodes)\n    scores = training.evaluate(clf, val, prior=fit[training.LABEL].mean())\n\
           \    joblib.dump(clf, model.path)\n    model.metadata.update({\"framework\"\
-          : \"scikit-learn\", \"features\": list(clf.feature_names_in_)})\n    for\
-          \ name in (\"roc_auc\", \"pr_auc\", \"log_loss\"):\n        metrics.log_metric(f\"\
+          : \"xgboost\", \"nodes\": nodes, \"trees\": clf.best_iteration + 1,\n  \
+          \                         \"features\": list(clf.feature_names_in_)})\n\
+          \    for name in (\"roc_auc\", \"pr_auc\", \"log_loss\"):\n        metrics.log_metric(f\"\
           validation_{name}\", scores[name])\n\n"
+        env:
+        - name: FEAST_S3_ENDPOINT
+          value: http://minio.data.svc.cluster.local:9000
         image: edai/ml:dev
         resources:
           memoryLimit: 2.147483648
@@ -453,6 +483,7 @@ root:
         dependentTasks:
         - evaluate-model
         - load-data
+        - split-data
         - train-model
         inputs:
           artifacts:
@@ -464,6 +495,10 @@ root:
               taskOutputArtifact:
                 outputArtifactKey: model
                 producerTask: train-model
+            test:
+              taskOutputArtifact:
+                outputArtifactKey: test
+                producerTask: split-data
           parameters:
             dataset_info:
               taskOutputParameter:
@@ -516,12 +551,20 @@ root:
                 outputArtifactKey: validation
                 producerTask: split-data
           parameters:
+            image:
+              runtimeValue:
+                constant: edai/ml:dev
+            kfp_run_id:
+              runtimeValue:
+                constant: '{{$.pipeline_job_uuid}}'
             learning_rate:
               componentInputParameter: learning_rate
-            max_iter:
-              componentInputParameter: max_iter
-            max_leaf_nodes:
-              componentInputParameter: max_leaf_nodes
+            max_leaves:
+              componentInputParameter: max_leaves
+            n_estimators:
+              componentInputParameter: n_estimators
+            nodes:
+              componentInputParameter: nodes
         taskInfo:
           name: train-model
   inputDefinitions:
@@ -535,15 +578,11 @@ root:
         isOptional: true
         parameterType: NUMBER_INTEGER
       learning_rate:
-        defaultValue: 0.1
+        defaultValue: 0.05
         isOptional: true
         parameterType: NUMBER_DOUBLE
-      max_iter:
-        defaultValue: 200.0
-        isOptional: true
-        parameterType: NUMBER_INTEGER
-      max_leaf_nodes:
-        defaultValue: 31.0
+      max_leaves:
+        defaultValue: 15.0
         isOptional: true
         parameterType: NUMBER_INTEGER
       min_auc:
@@ -554,6 +593,14 @@ root:
         defaultValue: purchase-propensity
         isOptional: true
         parameterType: STRING
+      n_estimators:
+        defaultValue: 400.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      nodes:
+        defaultValue: 2.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
 schemaVersion: 2.1.0
 sdkVersion: kfp-2.18.3
 ---
@@ -562,6 +609,18 @@ platforms:
     deploymentSpec:
       executors:
         exec-load-data:
+          secretAsEnv:
+          - keyToEnv:
+            - envVar: AWS_ACCESS_KEY_ID
+              secretKey: s3-access-key
+            - envVar: AWS_SECRET_ACCESS_KEY
+              secretKey: s3-secret-key
+            optional: false
+            secretName: ml-training
+            secretNameParameter:
+              runtimeValue:
+                constant: ml-training
+        exec-train-model:
           secretAsEnv:
           - keyToEnv:
             - envVar: AWS_ACCESS_KEY_ID

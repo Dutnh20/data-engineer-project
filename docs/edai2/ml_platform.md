@@ -131,6 +131,11 @@ bash infra/local/cluster.sh train   # build image edai/ml, nạp vào k3d, compi
 kubectl --context k3d-edai -n kubeflow port-forward svc/ml-pipeline-ui 8080:80   # xem run graph
 ```
 
+> **Đã đổi ở sheet final (25/12/2026):** bước train dùng XGBoost trên nhiều node (Kubeflow Trainer), nhãn lấy từ bảng label của generator,
+> dữ liệu có version tăng dần bằng DVC thay cho bản chép đầy đủ `training_frame.parquet`, tham số số cây là `--n-estimators`. Xem
+> [final/ml_training.md](../final/ml_training.md). Phần dưới mô tả bản đã chạy ở edai-2; ghép point-in-time, chia theo thời gian, secret và
+> registry tạm vẫn như vậy.
+
 **Bài toán** (đã chốt ở [docs/plan/06](../plan/06-ml-platform-plan.md)): xác suất một khách có ít nhất một đơn
 `completed` trong `(t, t + 7 ngày]`, tính từ feature 90 ngày của feature service `purchase_model_v1`. `ml-mcp` (T38)
 đọc online đúng feature service này, nên feature lúc dự đoán trùng với lúc huấn luyện.
@@ -209,7 +214,7 @@ hoạt động đúng, không phải giá trị kinh doanh.
 
 ```bash
 bash infra/local/cluster.sh train                  # pipeline 6 bước, min_auc mặc định 0,65
-bash infra/local/cluster.sh train --max-iter 3     # model 3 cây: AUC nhỉnh hơn, xác suất kém hơn -> chỉ nhận latest
+bash infra/local/cluster.sh train --n-estimators 3     # model 3 cây: AUC nhỉnh hơn, xác suất kém hơn -> chỉ nhận latest
 ```
 
 Pipeline có thêm bước thứ 6 `promote-model`, chạy ngay sau `register-model`. Logic nằm ở
