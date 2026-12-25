@@ -5,7 +5,9 @@
 set -euo pipefail
 version=$1
 py() { kubectl -n mcp exec -i "$1" -- python - "${@:2}"; }
-first=$(kubectl -n mcp get pods -l app=drift-api --field-selector=status.phase=Running -o name | head -1)
+# Ngay sau rollout, pod cũ đang tắt vẫn có phase Running: bỏ những pod đã có deletionTimestamp.
+pods() { kubectl -n mcp get pods -l app=drift-api -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}pod/{{.metadata.name}}{{"\n"}}{{end}}{{end}}'; }
+first=$(pods | head -1)
 py "$first" "$version" <<'PY'
 import json, sys, urllib.request
 report = json.load(urllib.request.urlopen("http://127.0.0.1:8080/v1/drift", timeout=10))
@@ -13,7 +15,7 @@ print(json.dumps(report))
 assert report["model_version"] == sys.argv[1], f"profile của version {report['model_version']}, cần {sys.argv[1]}"
 PY
 events() { # tổng số sự kiện request + response của mọi pod: mỗi pod chỉ thấy phần của nó
-  for pod in $(kubectl -n mcp get pods -l app=drift-api --field-selector=status.phase=Running -o name); do
+  for pod in $(pods); do
     py "$pod" <<'PY'
 import re, urllib.request
 text = urllib.request.urlopen("http://127.0.0.1:8080/metrics", timeout=10).read().decode()

@@ -3,6 +3,10 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: {{ .Release.Name }}
+  annotations:
+    # Rollback về bản chart chưa có ServiceAccount: Kubernetes vẫn giữ tên này ở trường cũ spec.serviceAccount của pod, nên Helm xóa
+    # ServiceAccount là không tạo được pod nào nữa.
+    helm.sh/resource-policy: keep
 automountServiceAccountToken: false
 ---
 # MCP server không tự xác thực: chỉ gateway, NGINX và Prometheus tới được cổng 8080 (agent đi qua gateway, T43).
