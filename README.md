@@ -10,7 +10,7 @@
   mục [EDAI-2](#edai-2-llm-agent-và-mlops).
 
 - **Bắt đầu tại [Plan_project.md](Plan_project.md)**, rồi làm theo mục [Chạy lần đầu](#chạy-lần-đầu-trên-windows-bằng-docker).
-- **Trạng thái từng hạng mục rubric và việc còn lại:** EDAI-1 ở [docs/PLAN.md](docs/PLAN.md); EDAI-2 ở
+- **Trạng thái từng hạng mục rubric và việc còn lại:** EDAI-1 và sheet final ở [docs/PLAN.md](docs/PLAN.md); EDAI-2 ở
   [docs/AUTONOMOUS_EXECUTION_STATUS.md](docs/AUTONOMOUS_EXECUTION_STATUS.md) và
   [ma trận truy vết](docs/plan/16-requirement-traceability-matrix.md).
 

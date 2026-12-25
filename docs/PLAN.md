@@ -1,15 +1,16 @@
 # Plan / Roadmap dự án EDAI (cả 3 sheet rubric)
 
-Cập nhật: 09/12/2026. Rubric gốc: [rubric_raw.txt](rubric_raw.txt).
+Cập nhật: 25/12/2026. Rubric gốc: [rubric_raw.txt](rubric_raw.txt).
 
 ## Bối cảnh
 
 Repo `data-engineer-project` là đồ án EDAI K11 – DE, domain thương mại điện tử (điện tử/thời trang/gia dụng, dữ liệu tự sinh bằng Python).
-Đến 09/12/2026, sheet **edai-1 (mini-coursework)** đã có code và đã chạy thật trên Docker Desktop (Windows) cho mọi hạng mục, kèm ảnh
-minh chứng trong từng doc ([validation_status.md](validation_status.md)). Còn:
-- Bộ **100GB** đã sinh và validate xong ngày 14/12 (41/41 kiểm tra đạt), `data_characteristics.md` dùng số của bộ này.
-- Một số ảnh phụ không bắt buộc (xem cột "Việc còn lại").
-- Sheet **final coursework** và **edai-2** chưa bắt đầu.
+
+| Sheet rubric | Trạng thái | Xem ở |
+|---|---|---|
+| **edai-1** (mini-coursework, 100đ) | Xong 14/12/2026, đã chạy thật trên Docker Desktop, kể cả bộ 100 GB (validator 41/41) | [Giai đoạn 1](#giai-đoạn-1-hoàn-tất-edai-1-100đ), [validation_status.md](validation_status.md) |
+| **edai-2** (100đ) | Xong 24/12/2026: 66/66 task đã kiểm chứng | [Giai đoạn 3](#giai-đoạn-3-edai-2-100đ), [AUTONOMOUS_EXECUTION_STATUS.md](AUTONOMOUS_EXECUTION_STATUS.md) |
+| **final coursework** (100đ) | Đang làm: 53đ đã đạt nhờ phần chung với edai-2, 8đ đạt một phần, 39đ chưa có | [Giai đoạn 2](#giai-đoạn-2-final-coursework-100đ) |
 
 Mục tiêu của file này: một roadmap duy nhất cho cả dự án; biết rõ cái gì đã xong, cái gì còn thiếu, làm theo thứ tự nào, và bằng chứng nào cần nộp.
 
@@ -67,55 +68,50 @@ Ký hiệu trạng thái: ✅ có code + test · 🟡 có code, thiếu chạy t
 
 ## Giai đoạn 2: Final coursework (100đ)
 
-Hạ tầng chung: Kubernetes (GKE qua Terraform; dev local bằng kind/minikube), Helm, Jenkins, NGINX Ingress.
-Bài toán ML đề xuất: **dự đoán khách mua lại trong 30 ngày** (`customer_id`, `label`), dùng `feat_customer_orders_90d` + feature streaming từ clickstream.
+Rà từng mục ngày 25/12/2026 với code và bằng chứng đang có. `F` là số thứ tự của mục trong sheet (58 mục, F01 không có điểm).
+Bài toán ML: **khách có mua lại trong 7 ngày tới không** (`customer_id`, `label`), feature từ `feat_customer_orders_90d`.
 
-| Workstream | Hạng mục rubric (điểm) | Thư mục đề xuất |
+### 2.1 Đã đạt nhờ phần chung với edai-2 (53đ)
+
+| Mục | Điểm | Bằng chứng |
 |---|---|---|
-| Generator mở rộng | Data drift qua config (4), bảng label `customer_id,label` (2) | `edai_generator/drift.py`, `configs/drift_*.json` |
-| Feature store | Feast offline (MinIO/Parquet) + online (Redis); Airflow materialize incremental (2); job stream → offline (1) & online (1); TTL từng feature view (2) | `feature_repo/`, `airflow/dags/edai_materialize.py`, `stream_jobs/` |
-| ML | Notebook load qua Feast + join label, split, train, eval, save `.joblib` (2) | `ml/notebooks/` |
-| ML pipeline | Kubeflow Pipelines cùng số bước notebook (2), distributed training XGBoost/Ray (2) | `ml/pipelines/` |
-| Versioning | MLflow model registry (2), data versioning incremental bằng DVC/lakeFS (2) | `ml/`, `infra/mlflow/` |
-| Web API kéo dữ liệu | FastAPI + pydantic + healthcheck (2), async (2), Helm + rolling update + `--atomic` (2) | `services/feature_api/`, `helm/feature-api/` |
-| Drift detection API | Tương tự (6) | `services/drift_api/`, `helm/drift-api/` |
-| Autoscale | KEDA cho 2 API (4) | `helm/*/keda.yaml` |
-| Testing | Coverage > 90% (2), EP/BVA parametrize (2), mutmut > 80% chỉ trên code thay đổi (2), hypothesis + crosshair (2), Locust HTML (2) | `services/*/tests/`, `loadtest/` |
-| CI/CD (Jenkins) | Materialize, training, DP1–3 (10); API kéo model tag production (2); KServe (1); drift API + Knative Eventing (1); 2 stream job (2) | `jenkins/*.Jenkinsfile` |
-| Gateway | NGINX Ingress cho Grafana, Kibana, Jaeger, Feature API (8); basic auth + rate limit (2); domain + HTTPS cert-manager (1) | `helm/ingress/` |
-| IaC | Terraform GKE theo thư mục từng service (2); Ansible roles (2) | `infra/terraform/`, `infra/ansible/roles/` |
-| Observability | API metrics (2); Prometheus+Grafana (2); logs ELK (2); traces Jaeger/OTel (2); Airflow drift pipeline → PushGateway (1); trigger retrain gọi Kubeflow API (1) | `infra/observability/`, `airflow/dags/edai_drift.py` |
-| A/B testing | KServe traffic split 2 version (1) + dashboard (1) | `helm/kserve/` |
-| Security | Vault (1), service mesh Istio/Linkerd mTLS + AuthorizationPolicy (1) | `infra/vault/`, `infra/mesh/` |
-| Repo design | Design pattern (2), 5 key class low-level ML design (1) | `docs/ml_low_level_design.md` |
-| Novel ×2 | 4 | |
+| F03, F04 Web API async, Helm rolling update và tự rollback | 4 | [mcp_services.md](edai2/mcp_services.md) mục 6 |
+| F10–F14 Coverage, EP/BVA, mutmut, hypothesis + crosshair, Locust | 10 | [mcp_services.md](edai2/mcp_services.md) mục 5, 7, 9; [locust_sla.html](edai2/evidence/locust_sla.html) |
+| F18–F20 Materialize tăng dần, streaming push vào offline và online store | 4 | [feature_store.md](edai2/feature_store.md) |
+| F23, F25 Pipeline huấn luyện trên KFP, model registry MLflow | 4 | [ml_platform.md](edai2/ml_platform.md) mục 3, 4 |
+| F27, F28, F32, F33, F35, F36 CI/CD materialize, training, Web API, KServe, hai job streaming | 9 | [cicd.md](edai2/cicd.md) mục 4–7 |
+| F37–F40, F42 Grafana, Kibana, Jaeger, Web API sau NGINX; domain và HTTPS | 9 | [infrastructure.md](edai2/infrastructure.md) mục 6, [public_domain_v1.txt](edai2/evidence/public_domain_v1.txt) |
+| F43, F44 Terraform, Ansible | 4 | [aws_terraform_v1.txt](edai2/evidence/aws_terraform_v1.txt), [aws_ops_vm_v1.txt](edai2/evidence/aws_ops_vm_v1.txt) |
+| F45–F48 Metric của API, tài nguyên, log, trace | 8 | [observability.md](edai2/observability.md) |
+| F53 Vault | 1 | [security.md](edai2/security.md) mục 1 |
 
-Thứ tự: IaC + k8s cơ bản → Feast + label + drift generator → notebook → KFP + MLflow → Feature API + test → KServe → CI/CD → gateway/observability → autoscale, A/B, security.
+### 2.2 Còn thiếu (47đ), theo thứ tự làm
+
+🟡 = đã có một phần · ❌ = chưa có.
+
+| Task | Mục rubric | Điểm | Trạng thái | Cách làm |
+|---|---|---|---|---|
+| C01 | F15, F16 Drift sinh bằng cấu hình; F17 bảng label 2 cột | 6 | ❌ | Khối `drift` trong config của generator; lệnh `labels` ghi bảng `customer_id, label` cho từng mốc thời gian |
+| C02 | F22 Notebook | 2 | ❌ | Feast offline store → ghép bảng label → chia → train → đánh giá → lưu `.joblib` |
+| C03 | F05–F07 Web API phát hiện drift theo thời gian thực | 6 | ❌ | `services/drift-api` trên khung `edai_service` và chart có sẵn; PSI so với phân bố lúc train |
+| C04 | F02 REST lấy feature theo ID rồi gọi model; F41 basic auth + rate limit | 4 | 🟡 | Hiện có qua MCP tool và API key; thêm REST vào `ml-mcp` và policy ở NGINX |
+| C05 | F08, F09 Autoscale hai Web API theo request | 4 | ❌ | KEDA ScaledObject trong chart chung |
+| C06 | F24 Distributed training; F26 version data tăng dần | 4 | ❌ | XGBoost + Kubeflow Trainer; DVC trên MinIO (KFP hiện lưu nguyên bản mỗi lần train) |
+| C07 | F49 DAG drift → PushGateway → Grafana; F50 gọi Kubeflow API train lại | 2 | ❌ | DAG `edai_drift` |
+| C08 | F29–F31 CI/CD DP1, DP2, DP3; F34 CI/CD drift API với Knative Eventing | 7 | ❌ | Một Jenkinsfile chung cho ba DP; KServe logger → Knative broker → `drift-api` |
+| C09 | F51, F52 A/B hai InferenceService và dashboard; F54 service mesh | 3 | ❌ | Mesh chia trọng số và phân quyền giữa các service |
+| C10 | F21 Lý do chọn TTL; F55 design pattern; F56 low-level ML design | 5 | 🟡 | TTL đã đặt cho cả ba feature view nhưng lý do mới nằm trong comment; chưa có tài liệu cho F55, F56 |
+| C11 | F57, F58 Hai ý tưởng mới | 4 | ❌ | Chọn khi làm tới; không nộp lại ý tưởng của edai-1 và edai-2 |
+| C12 | F01 README, sơ đồ, docstring cho phần mới | — | ❌ | Làm sau cùng |
+
+Phụ thuộc: C01 → C02 → C06; C01 → C03 → C05, C07, C08; C04 → C09. C10 không cần chạy cluster.
 
 ---
 
 ## Giai đoạn 3: edai-2 (100đ)
 
-Dùng lại k8s, Feast, KFP, MLflow, KServe, Jenkins, NGINX từ giai đoạn 2.
-
-| Workstream | Hạng mục rubric |
-|---|---|
-| LLM platform | Deploy inference platform theo hướng dẫn khóa học (vLLM/KServe), custom model, agentgateway + policy, benchmark và tối ưu |
-| Global model config + agent registry | Config dùng chung cho agent qua agentgateway; deploy registry + ảnh UI |
-| RAG pipeline | Airflow: text (mô tả sản phẩm/chính sách đổi trả tự sinh) → chunk → embedding → Feast; lineage DataHub + governance như edai-1 |
-| Feature store | Materialize offline → online, stream job vào offline & online (dùng lại giai đoạn 2) |
-| Training + KServe | KFP ≥ 4 bước, MLflow tag `latest`/`production`, KServe model-inside-image |
-| MCP tool + Agent | FastAPI/pydantic/async MCP tool kéo user feature + chunk, Helm rolling + auto fallback; Agent multi-replica + autoscale, sandbox, publish registry |
-| Agent thứ 2 | Online feature + tool gọi KServe + tool RAG (8đ) |
-| MCP Gateway / A2A Gateway | agentgateway làm entrypoint + security/policy |
-| Coordinator Agent | Multi-replica, autoscale, publish registry, ảnh KAgent UI |
-| Warm-up / Agent fleet | Setup Substrate, chứng minh nhiều agent với ít worker |
-| Testing | Coverage, EP/BVA, mutmut, hypothesis, Locust (dùng lại khung giai đoạn 2) |
-| CI/CD | RAG pipeline, MCP server + agent (system prompt từ Langfuse), coordinator, stream jobs |
-| Gateway | NGINX cho Grafana/Kibana/Jaeger/agent test UI/registry UI, basic auth, HTTPS |
-| IaC + Observability | Terraform + Ansible, API telemetry |
-
-Thư mục đề xuất: `llm/`, `rag/`, `agents/`, `mcp_servers/`, `helm/agents/`.
+Xong 24/12/2026. Trạng thái từng task ở [AUTONOMOUS_EXECUTION_STATUS.md](AUTONOMOUS_EXECUTION_STATUS.md); mỗi dòng rubric nối với code,
+test và bằng chứng ở [ma trận truy vết](plan/16-requirement-traceability-matrix.md).
 
 ---
 
