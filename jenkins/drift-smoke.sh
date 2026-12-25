@@ -5,9 +5,15 @@
 set -euo pipefail
 version=$1
 py() { kubectl -n mcp exec -i "$1" -- python - "${@:2}"; }
-# Ngay sau rollout, pod cũ đang tắt vẫn có phase Running: bỏ những pod đã có deletionTimestamp.
-pods() { kubectl -n mcp get pods -l app=drift-api -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}pod/{{.metadata.name}}{{"\n"}}{{end}}{{end}}'; }
-first=$(pods | head -1)
+# helm --wait chỉ chờ pod mới Ready. Pod cũ còn phục vụ thêm vài giây, và broker còn gửi sự kiện vào đó qua kết nối đang mở:
+# chờ rollout xong và pod cũ tắt hẳn, nếu không sẽ hỏi nhầm version hoặc đếm thiếu sự kiện.
+kubectl -n mcp rollout status deploy/drift-api --timeout=2m
+pods() { kubectl -n mcp get pods -l app=drift-api "$@"; }
+for _ in $(seq 60); do
+  [[ -n $(pods -o go-template='{{range .items}}{{if .metadata.deletionTimestamp}}x{{end}}{{end}}') ]] || break
+  sleep 1
+done
+first=$(pods -o name | head -1)
 py "$first" "$version" <<'PY'
 import json, sys, urllib.request
 report = json.load(urllib.request.urlopen("http://127.0.0.1:8080/v1/drift", timeout=10))
@@ -15,7 +21,7 @@ print(json.dumps(report))
 assert report["model_version"] == sys.argv[1], f"profile của version {report['model_version']}, cần {sys.argv[1]}"
 PY
 events() { # tổng số sự kiện request + response của mọi pod: mỗi pod chỉ thấy phần của nó
-  for pod in $(pods); do
+  for pod in $(pods -o name); do
     py "$pod" <<'PY'
 import re, urllib.request
 text = urllib.request.urlopen("http://127.0.0.1:8080/metrics", timeout=10).read().decode()
