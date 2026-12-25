@@ -140,4 +140,4 @@ Compose và nối vào cluster (đã kiểm qua T17–T26). Phần cloud gộp v
 
 ## Sheet final
 
-Theo dõi ở [PLAN.md](PLAN.md#giai-đoạn-2-final-coursework-100đ) (task C01–C12).
+Theo dõi ở [PLAN.md](PLAN.md#giai-đoạn-2-final-coursework-100đ) (task C01–C12): xong 25/12/2026.

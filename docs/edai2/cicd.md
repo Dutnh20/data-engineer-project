@@ -49,6 +49,7 @@ flowchart LR
 | `coordinator` | R35 | Chạy xanh, prompt mới từ Langfuse đã thử: [jenkins_coordinator_v1.txt](evidence/jenkins_coordinator_v1.txt) |
 | `stream-features` | R36 | Chạy xanh, rollback đã thử: [jenkins_stream_features_v1.txt](evidence/jenkins_stream_features_v1.txt) |
 | `ml-model` | Tùy chọn (T57) | Chạy xanh, rollback đã thử: [jenkins_ml_model_v1.txt](evidence/jenkins_ml_model_v1.txt) |
+| `dp1`, `dp2`, `dp3`, `drift-api` | Sheet final (F29–F31, F34) | [final/cicd.md](../final/cicd.md) |
 
 Chạy lại trên commit nộp (3ecfbf9): `rag-pipeline` xanh toàn bộ kể cả cổng Ragas; golden check của `coordinator` trượt
 vì MCP tool timeout do máy dev thiếu RAM, rollback chạy đúng. Chi tiết và số đo: [jenkins_rerun_t65.txt](evidence/jenkins_rerun_t65.txt).
@@ -171,6 +172,7 @@ khi cổng promotion chọn version mới. Cần KFP, MLflow và predictor đang
 | Test | `ml/tests` trong image vừa build | Dừng |
 | Train (KFP) | Ghi lại version đang phục vụ, chạy pipeline KFP bằng image của commit, rồi tải model mang alias `production` ([ml-fetch.sh](../../jenkins/ml-fetch.sh)) | Trả alias |
 | Build predictor | Chỉ khi `production` đã đổi: đóng model vào image `purchase-model:<commit>-v<version>`, chạy test predictor trong đó | Trả alias |
+| A/B test | Version mới chạy cạnh version cũ, nhận 20% request ([mesh_ab.md](../final/mesh_ab.md)) | Bỏ version mới, trả alias |
 | Deploy | Đổi image của InferenceService, đợi rollout xong đúng image đó | Rollback |
 | Smoke | Gửi input mẫu của model tới predictor ([ml_smoke.py](../../jenkins/ml_smoke.py)): xác suất trong [0, 1] và đúng version vừa promote | Rollback |
 
@@ -199,3 +201,4 @@ thấy alias khác version đang phục vụ thì sẽ deploy. Muốn dừng h�
 | Hủy build giữa chừng thì không rollback | `post { failure }` không chạy khi build là `ABORTED` | Mọi job có rollback dùng `post { unsuccessful }` |
 | Hủy build thì rollback chạy được nửa chừng rồi bị cắt (`Forcibly terminating running steps`) | Sau khi bấm Stop, Jenkins tự dừng cưỡng bức sau 15 giây, còn rollback chạy lại DAG mất vài phút | `termGracePeriod=30m` trong [Dockerfile](../../infra/ansible/roles/jenkins/files/Dockerfile) của Jenkins |
 | Build quá giờ thì rollback bị cắt sau 60 giây | `timeout` ở `options` cấp pipeline bao cả khối `post`; 60 giây này không chỉnh được | Đặt `timeout` ở stage `CI` bọc các stage; khối `post` có `timeout` riêng 30 phút |
+| Job `ml-model` trượt ở Deploy: `no endpoints available for service "kserve-webhook-server-service"` | Chart KServe giới hạn controller ở 0,1 CPU. Máy bận thì nó trượt liveness probe và khởi động lại (31 lần), webhook mất theo | Nâng giới hạn lên 1 CPU ([kserve.yaml](../../infra/helm/values/kserve.yaml)) |

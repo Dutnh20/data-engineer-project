@@ -3,7 +3,7 @@
 | Mục | Kết quả |
 |---|---|
 | F54 Quyền gọi giữa các service bằng service mesh | Istio ambient. Chỉ `ml-mcp` gọi được model, chỉ hai lệnh; 6/6 ca kiểm đúng ([mesh_authorization_v1.txt](evidence/mesh_authorization_v1.txt)) |
-| F51 Chia request cho hai InferenceService, deploy bằng CI/CD | v12 nhận 78%, v13 nhận 22% khi đặt 80/20 ([model_ab_v1.txt](evidence/model_ab_v1.txt)) |
+| F51 Chia request cho hai InferenceService, deploy bằng CI/CD | v12 nhận 78%, v13 nhận 22% khi đặt 80/20 ([model_ab_v1.txt](evidence/model_ab_v1.txt)). Trong Jenkins: v13 80,2%, v17 19,8%, rồi v17 thay v13 ([jenkins_final_v1.txt](evidence/jenkins_final_v1.txt)) |
 | F52 Dashboard so hai version | [edai-model-ab-dashboard.json](../../infra/k8s/monitoring/edai-model-ab-dashboard.json), ảnh ở mục 2 |
 
 ```mermaid

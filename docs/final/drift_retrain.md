@@ -46,6 +46,15 @@ PSI trên 0,2 là đã đổi rõ. Bộ thứ hai do generator tạo ra với h�
 | Dự đoán của model | 0,001 | **0,388** |
 | **Kết luận** | Không train lại | Train lại |
 
+![Dashboard drift trong Grafana](evidence/drift_dashboard_v1.png)
+
+Ảnh chứng minh: số đo của DAG tới Grafana qua PushGateway (hàng trên), nằm cùng dashboard với drift trực tiếp của `drift-api`, số request và số pod. Lần
+kiểm này so model v13 với `ml_drift_feat_v1`.
+
+**Drift trực tiếp cũng báo đỏ, và đúng.** Online store đang giữ bộ nhỏ `feat_v5` (2 000 khách), nơi hầu hết khách vừa đặt hàng hôm trước; model lại học từ
+`ml_feat_v1` (20 000 khách, một năm), nên PSI của "số ngày từ đơn cuối" lên 7,4. Khi vận hành thật, cả hai phải cùng đọc một nguồn. Ở đây online store
+được giữ nguyên vì bộ câu hỏi mẫu của các agent dựa vào nó.
+
 ![Pipeline train lại do DAG tạo ra](evidence/kfp_retrain_v1.png)
 
 Ảnh chứng minh: run `train-ml_drift_feat_v1` do DAG tạo, đủ sáu bước.

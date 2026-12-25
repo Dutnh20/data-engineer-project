@@ -10,7 +10,7 @@ Repo `data-engineer-project` là đồ án EDAI K11 – DE, domain thương mạ
 |---|---|---|
 | **edai-1** (mini-coursework, 100đ) | Xong 14/12/2026, đã chạy thật trên Docker Desktop, kể cả bộ 100 GB (validator 41/41) | [Giai đoạn 1](#giai-đoạn-1-hoàn-tất-edai-1-100đ), [validation_status.md](validation_status.md) |
 | **edai-2** (100đ) | Xong 24/12/2026: 66/66 task đã kiểm chứng | [Giai đoạn 3](#giai-đoạn-3-edai-2-100đ), [AUTONOMOUS_EXECUTION_STATUS.md](AUTONOMOUS_EXECUTION_STATUS.md) |
-| **final coursework** (100đ) | Đang làm: 53đ đã đạt nhờ phần chung với edai-2, 8đ đạt một phần, 39đ chưa có | [Giai đoạn 2](#giai-đoạn-2-final-coursework-100đ) |
+| **final coursework** (100đ) | Xong 25/12/2026: 53đ nhờ phần chung với edai-2, 47đ làm riêng, đều đã chạy thật | [Giai đoạn 2](#giai-đoạn-2-final-coursework-100đ) |
 
 Mục tiêu của file này: một roadmap duy nhất cho cả dự án; biết rõ cái gì đã xong, cái gì còn thiếu, làm theo thứ tự nào, và bằng chứng nào cần nộp.
 
@@ -85,12 +85,26 @@ Bài toán ML: **khách có mua lại trong 7 ngày tới không** (`customer_id
 | F45–F48 Metric của API, tài nguyên, log, trace | 8 | [observability.md](edai2/observability.md) |
 | F53 Vault | 1 | [security.md](edai2/security.md) mục 1 |
 
-### 2.2 Còn thiếu (47đ), theo thứ tự làm
+### 2.2 Phần làm riêng cho sheet này (47đ)
 
-🟡 = đã có một phần · ❌ = chưa có.
+✅ = có code, test và đã chạy thật. Bằng chứng nằm trong [final/evidence/](final/evidence/).
 
-| Task | Mục rubric | Điểm | Trạng thái | Cách làm |
+| Task | Mục rubric | Điểm | Trạng thái | Kết quả |
 |---|---|---|---|---|
+| C01 | F15, F16 Drift sinh bằng cấu hình; F17 bảng label 2 cột | 6 | ✅ | Khối `drift` trong config của generator; lệnh `labels` ghi `customer_id, label` cho 34 mốc thời gian: [data_drift.md](final/data_drift.md) |
+| C02 | F22 Notebook | 2 | ✅ | Feast offline store → label → chia → train → đánh giá → `.joblib`: [ml_training.md](final/ml_training.md) mục 1 |
+| C03 | F05–F07 Web API phát hiện drift theo thời gian thực | 6 | ✅ | `services/drift-api`, PSI so với phân phối lúc train: [web_api.md](final/web_api.md) |
+| C04 | F02 REST lấy feature theo ID rồi gọi model; F41 basic auth + rate limit | 4 | ✅ | `GET /v1/customers/{id}/purchase-propensity` ở `ml-mcp`, sau NGINX: [web_api.md](final/web_api.md) |
+| C05 | F08, F09 Autoscale hai Web API theo request | 4 | ✅ | KEDA: 2 → 3 và 2 → 5 pod rồi về 2: [web_api.md](final/web_api.md) mục 4 |
+| C06 | F24 Distributed training; F26 version data tăng dần | 4 | ✅ | TrainJob 2 node; DVC tải lên 14/35 object, chạy lại là 0: [ml_training.md](final/ml_training.md) |
+| C07 | F49 DAG drift → PushGateway → Grafana; F50 gọi Kubeflow API train lại | 2 | ✅ | DAG `edai_drift`: [drift_retrain.md](final/drift_retrain.md) |
+| C08 | F29–F31 CI/CD DP1, DP2, DP3; F34 CI/CD drift API với Knative Eventing | 7 | ✅ | Bốn job Jenkins xanh, rollback đã thử: [cicd.md](final/cicd.md) |
+| C09 | F51, F52 A/B hai InferenceService và dashboard; F54 service mesh | 3 | ✅ | Istio ambient, 6/6 ca phân quyền đúng; A/B 80/20 trong Jenkins: [mesh_ab.md](final/mesh_ab.md) |
+| C10 | F21 Lý do chọn TTL; F55 design pattern; F56 low-level ML design | 5 | ✅ | [feature_store.md](edai2/feature_store.md) mục 6, [design.md](final/design.md) |
+| C11 | F57, F58 Hai ý tưởng mới | 4 | ✅ | TreeSHAP cho từng khách; Schemathesis: [novel_ideas.md](final/novel_ideas.md) |
+| C12 | F01 README, sơ đồ, docstring cho phần mới | — | ✅ | [README](../README.md#final-vòng-đời-của-model); `scripts/check_docs.py` đạt |
+
+---|---|---|---|---|
 | C01 | F15, F16 Drift sinh bằng cấu hình; F17 bảng label 2 cột | 6 | ❌ | Khối `drift` trong config của generator; lệnh `labels` ghi bảng `customer_id, label` cho từng mốc thời gian |
 | C02 | F22 Notebook | 2 | ❌ | Feast offline store → ghép bảng label → chia → train → đánh giá → lưu `.joblib` |
 | C03 | F05–F07 Web API phát hiện drift theo thời gian thực | 6 | ❌ | `services/drift-api` trên khung `edai_service` và chart có sẵn; PSI so với phân bố lúc train |

@@ -1,0 +1,112 @@
+CI/CD của sheet final (F29-F31, F34, F51), Jenkins local, 25/12/2026 (giờ log là UTC)
+Jenkinsfile: jenkins/data-pipeline.Jenkinsfile (dp1, dp2, dp3), jenkins/drift-api.Jenkinsfile, jenkins/ml-model.Jenkinsfile
+
+== Tóm tắt (một executor nên các job chờ nhau; giây ở đây là thời gian của từng stage)
+  dp1 #1        SUCCESS  Build 67   Test 14 + DAG 5   Deploy + chạy DAG 43
+  dp2 #1        SUCCESS  Build 5    Test 68 + DAG 11  Deploy + chạy DAG 138    Started by an SCM change
+  dp3 #1        SUCCESS  Build 209  Test 19 + DAG 8   Deploy + chạy DAG 42     Started by an SCM change
+  dp3 #2        FAILURE  cố ý: DAG đọc bản Gold không tồn tại -> trả image cũ
+  drift-api #1  FAILURE  smoke chọn pod đang tắt; rollback kẹt 310 s. Hai lỗi thật, sửa ở 4044981
+  drift-api #2  SUCCESS  128 s, Started by an SCM change (4044981)
+  drift-api #3  SUCCESS  ca hỏng cố ý không hợp lệ: Knative được bật lại trước khi smoke hết giờ chờ, nên sự kiện vẫn tới đủ
+  drift-api #4  FAILURE  cố ý: tắt mt-broker-filter của Knative -> smoke trượt -> rollback 7 s
+  ml-model #8   FAILURE  Kubeflow Trainer đang tắt (tôi tắt để lấy RAM) -> train-model FAILED -> alias production giữ v13
+  ml-model #9   FAILURE  A/B đạt (v15 16%); Deploy trượt vì webhook KServe mất -> trả v13. Lỗi thật, sửa ở 1a0f8a3
+  ml-model #10  FAILURE  A/B không đạt: 43/400 request quá giờ -> không deploy, trả v13
+  ml-model #11  SUCCESS  train -> v17 -> A/B 80/20 đạt -> thay v13 -> gọi drift-api
+  drift-api #5  FAILURE  do ml-model #11 gọi; smoke hỏi trúng pod cũ còn phục vụ (v13). Lỗi thật của script, sửa ở 3c74a24
+  drift-api #6  SUCCESS  Started by an SCM change (3c74a24); profile của v17
+
+== dp1 #1: nguồn -> Bronze
+  76 passed, 5 subtests passed in 4.44s      (trong image vừa build); test DAG 13/13 PASS
+  edai_dp1_image: edai/generator:dev -> localhost:5000/edai/generator:14d6f0feed98
+  ingest_to_bronze    success   14:22:25 -> 14:22:33
+  validate_bronze     success   14:22:36 -> 14:22:38
+  trigger_dp2         skipped   (run_next=false: job này chỉ kiểm phần của nó)
+  xóa bronze/ci_14d6f0feed98_1/ (47 object)
+
+== dp2 #1: Bronze -> Silver -> Gold
+  tests_spark/test_silver.py  Ran 7 tests, OK;  tests_spark/test_gold.py  Ran 16 tests, OK
+  edai_dp2_image: (mặc định của DAG) -> localhost:5000/edai/spark:14d6f0feed98
+  ingest_silver       success   14:24:44 -> 14:25:27
+  validate_silver     success   14:25:30 -> 14:25:32
+  ingest_gold         success   14:25:35 -> 14:26:22
+  validate_gold       success   14:26:28 -> 14:26:30
+  trigger_dp3         skipped
+  xóa silver/ci_14d6f0feed98_1/ và gold/ci_14d6f0feed98_1/
+
+== dp3 #1: Gold -> bảng feature
+  tests_spark/test_features.py  Ran 9 tests, OK
+  build_features      success   14:19:56 -> 14:20:12
+  validate_features   success   14:20:15 -> 14:20:16
+
+== dp3 #2: rollback khi DAG trượt. Variable edai_gold_version đặt thành gold_khong_ton_tai
+  edai_dp3_image: edai-spark-lab:3.5.6 -> localhost:5000/edai/spark:14d6f0feed98
+  build_features      failed;  validate_features  upstream_failed
+  edai_dp3_image: trả về edai-spark-lab:3.5.6
+  ERROR: DAG edai_dp3_feature_table run ci_14d6f0feed98_2 failed
+  Đọc lại Variable sau build: edai-spark-lab:3.5.6. Không để lại object nào (0 object bị xóa).
+
+== drift-api #1: hai lỗi thật
+  Smoke:    error: failed to create exec "0ef4...": cannot exec in a stopped state
+            Ngay sau rollout, pod cũ đang tắt vẫn có status.phase=Running nên script chọn trúng nó.
+  Rollback: Release "drift-api" failed: context deadline exceeded (sau 5 phút)
+            pods "drift-api-7fdcd4d4ff-" is forbidden: serviceaccount "drift-api" not found
+            Chart mới thêm ServiceAccount. Rollback về bản cũ thì Helm xóa nó, nhưng Kubernetes giữ tên cũ ở spec.serviceAccount.
+  Sau khi sửa, thử lại cùng đường đi (nâng cấp -> smoke ngay -> rollback về revision 2, bản chưa có ServiceAccount):
+            20 dự đoán -> 40 sự kiện tới drift-api
+            Rollback was a success!   real 0m16.345s
+            20 dự đoán -> 40 sự kiện tới drift-api
+
+== drift-api #2: xanh trọn đường
+  Profile của model production  version 13 (MLflow)
+  Build                         localhost:5000/edai/drift-api:4044981b22ba-v13
+  Test                          45 passed, coverage 100%
+  Deploy                        helm revision 7
+  Smoke                         {"rows": 0, "drifted": false, "threshold": 0.2, "psi": {}, "model_version": "13"}
+                                20 dự đoán -> 40 sự kiện tới drift-api   (KServe logger -> Knative broker -> Trigger -> /events)
+
+== drift-api #4: rollback khi đường sự kiện hỏng
+  Deploy    helm revision 9
+  Smoke     20 dự đoán nhưng chỉ 0/40 sự kiện tới drift-api
+  Post      Rollback was a success!   revision 10 = Rollback to 8
+  Bản mới và bản cũ cùng commit nên cùng image; thứ được trả lại là revision của Helm.
+
+== ml-model #9: A/B trong CI đạt, Deploy trượt
+  Train (KFP) 439 s -> version 15 mang alias production;  image localhost:5000/edai/purchase-model:cbeabf9c4a2c-v15
+  A/B       {"passed": true, "problems": [], "failed": 1, "versions": {
+              "13": {"requests": 334, "share": 0.8371, "mean_probability": 0.2003, "p95_ms": 16.5},
+              "15": {"requests": 65,  "share": 0.1629, "mean_probability": 0.188,  "p95_ms": 29.0}}}
+  Deploy    failed calling webhook "inferenceservice.kserve-webhook-server.defaulter":
+            no endpoints available for service "kserve-webhook-server-service"
+            kserve-controller-manager: giới hạn 100m CPU (mặc định của chart), 31 lần khởi động lại do trượt liveness probe
+  Post      trả 100% request về A, xóa InferenceService B, InferenceService về v13, alias production về v13
+  Sửa       infra/helm/values/kserve.yaml: giới hạn 1 CPU
+
+== ml-model #10: cổng A/B chặn khi máy nghẽn
+  A/B       {"passed": false, "problems": ["43 of 400 requests failed"], "failed": 43, "versions": {
+              "13": {"requests": 294, "share": 0.8235, "mean_probability": 0.2228, "p95_ms": 1005.9},
+              "16": {"requests": 63,  "share": 0.1765, "mean_probability": 0.2002, "p95_ms": 469.5}}}
+            v13 cũng chậm như v16: máy nghẽn vì Knative và Prometheus khởi động cùng lúc, không phải do model mới.
+  Post      xóa B, alias production về v13; Deploy và Smoke bị bỏ qua
+
+== ml-model #11: xanh trọn đường (commit 1a0f8a3)
+  Test 123 s: 63 passed, 1 skipped;  Train (KFP) 485 s -> version 17
+  A/B       {"passed": true, "problems": [], "failed": 1, "versions": {
+              "13": {"requests": 320, "share": 0.802, "mean_probability": 0.216,  "p95_ms": 37.7},
+              "17": {"requests": 79,  "share": 0.198, "mean_probability": 0.1783, "p95_ms": 53.1}}}
+  Deploy    edai/purchase-model:v13-6efdc2e462b0 -> localhost:5000/edai/purchase-model:1a0f8a3b0e9e-v17   (20 s)
+  Smoke     {"ok": true, "model_version": "17", "predictions": [0.3975, 0.3675, 0.3971]}
+  Post      trả 100% request về A, xóa InferenceService B;  Scheduling project: drift-api
+
+== drift-api #5 và #6: profile đi theo model mới
+  #5 Smoke  AssertionError: profile của version 13, cần 17
+            Ngay sau helm --wait còn một pod v13 đang phục vụ (minReadySeconds 5 giây). Broker cũng còn gửi sự kiện vào pod cũ qua kết nối
+            đang mở, nên có lần chỉ đếm được 22/40. Sửa: chờ rollout xong và pod cũ tắt hẳn. Đổi bản 6 lần liên tiếp: 6/6 đạt, đều 40/40.
+  #6        localhost:5000/edai/drift-api:3c74a24c04c7-v17, helm revision 22
+            {"rows": 0, "drifted": false, "threshold": 0.2, "psi": {}, "model_version": "17"}
+            20 dự đoán -> 40 sự kiện tới drift-api
+
+== Chart dùng chung: ba MCP server còn lại (chạy tay, cùng lệnh helm như CI)
+  Lần đầu tôi truyền sai registry: image không kéo được, hết giờ chờ. feature-mcp, a2a-delegate và rag-mcp đều tự rollback về bản chart
+  chưa có ServiceAccount và chạy lại bình thường (đường đi từng làm drift-api #1 kẹt). Truyền đúng thì cả ba nâng cấp xong.
