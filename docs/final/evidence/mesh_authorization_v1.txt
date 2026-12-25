@@ -1,0 +1,8 @@
+# Quyền gọi giữa các service (F54), 25/12/2026, Istio ambient 1.32.2 trên k3d. Lệnh: bash loadtest/mesh_check.sh
+# Cấu hình: infra/k8s/ml/model-mesh.yaml
+OK   mcp/ml-mcp             POST  purchase-propensity-predictor.kserve-models.svc.cluster.local/v1/models/purchase-propensity:predict nhận 200, mong đợi 200  (đúng danh tính, đúng lệnh)
+OK   mcp/ml-mcp             GET   purchase-propensity-predictor.kserve-models.svc.cluster.local/v1/models/purchase-propensity nhận 403, mong đợi 403  (đúng danh tính, lệnh không cho phép)
+OK   mcp/ml-mcp             GET   purchase-propensity-predictor.kserve-models.svc.cluster.local/metrics nhận 403, mong đợi 403  (đúng danh tính, đường dẫn khác)
+OK   mcp/ml-mcp             POST  10.42.0.127:8080/v1/models/purchase-propensity:predict         nhận 000, mong đợi 000  (gọi thẳng IP pod, né waypoint)
+OK   mcp/drift-api          POST  purchase-propensity-predictor.kserve-models.svc.cluster.local/v1/models/purchase-propensity:predict nhận 000, mong đợi 000  (service khác cùng namespace, ngoài mesh)
+OK   mcp/drift-api          POST  10.42.0.127:8080/v1/models/purchase-propensity:predict         nhận 000, mong đợi 000  (service khác, gọi thẳng IP pod)

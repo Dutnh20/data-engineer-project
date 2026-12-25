@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local EDAI-2 cluster on Docker Desktop (WSL2): k3d + k3s 1.37, gVisor, RTX GPU through CDI.
-# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|mcp|routes|domain|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|rag-eval|down   (kubectl context: k3d-edai; default context unchanged)
+# Usage: infra/local/cluster.sh up|base|link|observability|ml|train|serve|drift|mesh|mcp|routes|domain|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|rag-eval|down   (kubectl context: k3d-edai; default context unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edai/k3s-node:v1.37.3-k3s1
@@ -22,6 +22,8 @@ json_field() { # first item if the field is a list (unseal_keys_b64); Windows py
 }
 # Vault command with the root token on stdin (never on a command line or in output); the rest of stdin follows it.
 vault_root() { { json_field root_token; cat; } | vault_exec sh -c "read -r VAULT_TOKEN && export VAULT_TOKEN && $1"; }
+
+# Images go into k3d with `-m direct`: the default mode first writes the whole image as a tar file on the Docker disk.
 
 # Pods reach the Compose MinIO and feast-pg (the T17-T21 data) as minio.data.svc:9000 and postgres.data.svc:5432:
 # the containers join the k3d network and a selector-less Service + EndpointSlice points at their IP there.
@@ -49,7 +51,9 @@ link_data() { # [service:port:container ...], default MinIO and feast-pg
   (( ${#specs[@]} )) || specs=(minio:9000:edai-synthetic-minio-1 postgres:5432:edai-synthetic-feast-pg-1)
   for spec in "${specs[@]}"; do
     IFS=: read -r svc port container <<<"$spec"
-    docker network connect k3d-edai "$container" 2>/dev/null || true # already connected
+    # The aliases are for the Airflow tasks that run on this network (DAG edai_drift). The second one is the name inside
+    # the cluster: MLflow answers a download with a presigned MinIO URL, and its signature covers the host name.
+    docker network connect --alias "$svc" --alias "$svc.data.svc.cluster.local" k3d-edai "$container" 2>/dev/null || true # already connected
     ip=$(docker inspect -f '{{with index .NetworkSettings.Networks "k3d-edai"}}{{.IPAddress}}{{end}}' "$container")
     [[ -n $ip ]] || { echo "$container is not on the k3d-edai network" >&2; exit 1; }
     kubectl --context k3d-edai apply -f - <<EOF
@@ -153,22 +157,26 @@ EOF
     fi
     printf '%s\n' "$train_pw" |
       minio_user gold ml-training ml-training-ro '"s3:GetObject","s3:ListBucket","s3:GetBucketLocation"'
+    # The same key writes ml-data: the DVC versions of the training frame and the shards of a distributed training.
+    printf '%s\n' "$train_pw" | minio_user ml-data ml-training ml-data-rw \
+      '"s3:GetObject","s3:PutObject","s3:DeleteObject","s3:ListBucket","s3:GetBucketLocation"'
     tools bash infra/helm/install.sh ml
+    kubectl --context k3d-edai apply -f k8s/airflow-access.yaml
     ;;
   train)
     # T24: image edai/ml (on edai/feature-repo, so it carries the same Feast definitions) into k3d, then compile and run
     # the KFP pipeline purchase-propensity-training from a pod; extra args go to `submit` (e.g. --feat-version).
     docker build -q -t edai/feature-repo:dev ../../feature_repo >/dev/null
     docker build -q -t edai/ml:dev ../../ml >/dev/null
-    k3d image import edai/ml:dev -c edai
+    k3d image import -m direct edai/ml:dev -c edai
     MSYS_NO_PATHCONV=1 kubectl --context k3d-edai -n kubeflow run "train-submit-$(date +%s)" --rm -i --restart=Never \
       --quiet --image=edai/ml:dev --image-pull-policy=Never --command -- \
       python -m ml.pipelines.purchase_propensity submit "${@:2}"
     ;;
   serve)
     # T26: model-inside-image. A pod with edai/ml (loaded by `train`) downloads the MLflow model version that holds the
-    # alias (default production) and streams it out as tar. The predictor image is tagged with that registry version,
-    # loaded into k3d, and the InferenceService is applied with that tag.
+    # alias (default production; a version number works too) and streams it out as tar. The predictor image is tagged with
+    # that registry version, loaded into k3d, and the InferenceService is applied with that tag.
     alias=${2:-production} pod="model-fetch-$(date +%s)" model=../../ml/serving/model
     k() { MSYS_NO_PATHCONV=1 kubectl --context k3d-edai -n kubeflow "$@"; }
     k run "$pod" --restart=Never --image=edai/ml:dev --image-pull-policy=Never \
@@ -176,22 +184,46 @@ EOF
     trap 'k delete pod "$pod" --wait=false >/dev/null' EXIT
     k wait --for=condition=Ready "pod/$pod" --timeout=2m >/dev/null
     fetch='import sys, mlflow; name, alias = sys.argv[1:]; '
-    fetch+='v = mlflow.MlflowClient().get_model_version_by_alias(name, alias).version; '
+    fetch+='v = alias if alias.isdigit() else mlflow.MlflowClient().get_model_version_by_alias(name, alias).version; '
     fetch+='mlflow.artifacts.download_artifacts(f"models:/{name}/{v}", dst_path="/tmp/model"); print(v)'
     version=$(k exec "$pod" -- python -c "$fetch" purchase-propensity "$alias" | tr -d '\r')
     [[ $version =~ ^[0-9]+$ ]] || { echo "no model version for alias $alias" >&2; exit 1; }
     rm -rf "$model" && mkdir -p "$model"
     k exec "$pod" -- tar -C /tmp/model -cf - . | tar -C "$model" -xf -
-    docker build -q -t "edai/purchase-model:$version" --build-arg MODEL_VERSION="$version" ../../ml/serving >/dev/null
-    k3d image import "edai/purchase-model:$version" -c edai
-    sed "s#edai/purchase-model:MODEL_VERSION#edai/purchase-model:$version#" ../k8s/ml/purchase-propensity-isvc.yaml |
+    # Tag = version plus content: a rebuilt predictor with the same model must roll out too.
+    docker build -q -t edai/purchase-model:dev --build-arg MODEL_VERSION="$version" ../../ml/serving >/dev/null
+    image="edai/purchase-model:v$version-$(docker image inspect -f '{{.Id}}' edai/purchase-model:dev | cut -c8-19)"
+    docker tag edai/purchase-model:dev "$image"
+    k3d image import -m direct "$image" -c edai
+    if [[ ${3:-} == --image-only ]]; then echo "$image"; exit 0; fi # for an A/B test: jenkins/model-ab.sh start <image> <percent>
+    sed "s#edai/purchase-model:MODEL_VERSION#$image#" ../k8s/ml/purchase-propensity-isvc.yaml |
       kubectl --context k3d-edai apply -f -
     kubectl --context k3d-edai -n kserve-models wait --for=condition=Ready isvc/purchase-propensity --timeout=5m
     # On update the isvc stays Ready on the old pods: wait for the controller to set the new image, then the rollout.
     kubectl --context k3d-edai -n kserve-models wait deploy/purchase-propensity-predictor --timeout=2m \
-      --for=jsonpath='{.spec.template.spec.containers[0].image}'="edai/purchase-model:$version"
+      --for=jsonpath='{.spec.template.spec.containers[0].image}'="$image"
     kubectl --context k3d-edai -n kserve-models rollout status deploy/purchase-propensity-predictor --timeout=5m
     echo "purchase-propensity: model version $version (alias $alias) served"
+    ;;
+  drift)
+    # drift-api with the drift profile of the production model, then Knative Eventing: KServe logger -> broker -> drift-api.
+    # Needs `ml`, `serve`, the KEDA of `agents` and the image edai/ml:dev that `train` loads.
+    docker build -q -t edai/local-tools:dev tools >/dev/null
+    version=$(tools bash jenkins/drift-fetch.sh edai/ml:dev | tr -d '\r')
+    docker build -q -t edai/drift-api:dev -f ../../services/drift-api/Dockerfile --build-arg MODEL_VERSION="$version" ../../services >/dev/null
+    tag="v$version-$(docker image inspect -f '{{.Id}}' edai/drift-api:dev | cut -c8-19)"
+    docker tag edai/drift-api:dev "edai/drift-api:$tag"
+    k3d image import -m direct "edai/drift-api:$tag" -c edai >/dev/null
+    tools helm upgrade --install drift-api helm/mcp-server -n mcp -f helm/mcp-server/values/drift-api.yaml \
+      --set image.tag="$tag" --atomic --wait --timeout 5m "${@:2}"
+    tools bash infra/helm/install.sh eventing
+    tools bash jenkins/drift-smoke.sh "$version"
+    ;;
+  mesh)
+    # Istio ambient between ml-mcp and the model: only ml-mcp may call it, and a second version can take a share of the
+    # requests (jenkins/model-ab.sh). Needs `ml`, `serve`; run `mcp` afterwards so that ml-mcp joins the mesh.
+    docker build -q -t edai/local-tools:dev tools >/dev/null
+    tools bash infra/helm/install.sh mesh
     ;;
   mcp)
     # T39 + T47: the 4 MCP servers as releases of helm/mcp-server in namespace mcp, extra args go to every `helm upgrade`
@@ -221,7 +253,7 @@ EOF
       docker build -q -t "edai/$svc:dev" -f "../../services/$svc/Dockerfile" ../../services >/dev/null
       tag=sha-$(docker image inspect -f '{{.Id}}' "edai/$svc:dev" | cut -c8-19) # changes only when the image does
       docker tag "edai/$svc:dev" "edai/$svc:$tag"
-      k3d image import "edai/$svc:$tag" -c edai >/dev/null
+      k3d image import -m direct "edai/$svc:$tag" -c edai >/dev/null
       tools helm upgrade --install "$svc" helm/mcp-server -n mcp -f "helm/mcp-server/values/$svc.yaml" \
         --set image.tag="$tag" --atomic --wait --timeout 5m "${@:2}"
     done
@@ -594,7 +626,7 @@ EOF
     k3d cluster delete edai
     ;;
   *)
-    echo "usage: $0 up|base|link|observability|ml|train|serve|mcp|routes|domain|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|rag-eval|down" >&2
+    echo "usage: $0 up|base|link|observability|ml|train|serve|drift|mesh|mcp|routes|domain|llm|lora|llm-ab|llm-bench|kagent|agents|registry|obs-check|trace-check|sandbox-check|scale-check|golden|ab|a2a-check|fleet-check|chaos|jenkins|langfuse|stream|rag-eval|down" >&2
     exit 2
     ;;
 esac

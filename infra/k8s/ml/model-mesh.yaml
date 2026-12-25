@@ -1,0 +1,61 @@
+# Service mesh trước model (sheet final): A/B theo trọng số (F51) và quyền gọi giữa các service (F54).
+#   ml-mcp --mTLS--> waypoint --mTLS--> purchase-propensity-predictor (A)
+#                       \----mTLS--> purchase-propensity-b-predictor (B, chỉ có trong lúc thử)
+# ml-mcp vẫn gọi URL cũ của Service A; nhãn istio.io/use-waypoint của namespace (infra/k8s/base/namespaces.yaml) đưa mọi lời gọi tới
+# Service trong namespace qua waypoint. jenkins/model-ab.sh đổi trọng số trong HTTPRoute.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: waypoint
+  namespace: kserve-models
+  labels: {istio.io/waypoint-for: service}
+spec:
+  gatewayClassName: istio-waypoint
+  listeners:
+    - {name: mesh, port: 15008, protocol: HBONE}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: purchase-propensity, namespace: kserve-models}
+spec:
+  parentRefs:
+    - {group: "", kind: Service, name: purchase-propensity-predictor, port: 80}
+  rules:
+    - backendRefs:
+        - {name: purchase-propensity-predictor, port: 80, weight: 100}
+---
+# Lớp 7, ở waypoint: chỉ ServiceAccount của ml-mcp được gọi model, và chỉ hai lệnh này. Còn lại nhận 403.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: model-callers, namespace: kserve-models}
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: waypoint}
+  action: ALLOW
+  rules:
+    - from:
+        - source: {principals: [cluster.local/ns/mcp/sa/ml-mcp]}
+      to:
+        - operation:
+            methods: [POST]
+            paths: ["/v1/models/purchase-propensity:predict", "/v1/models/purchase-propensity:explain"]
+---
+# Lớp 4, ở pod predictor (ztunnel): chỉ waypoint vào được, nên gọi thẳng IP của pod để né lớp trên cũng bị từ chối.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: only-through-waypoint, namespace: kserve-models}
+spec:
+  action: ALLOW
+  rules:
+    - from:
+        - source: {principals: [cluster.local/ns/kserve-models/sa/waypoint]}
+---
+# istio_requests_total của waypoint: số request, mã lỗi và độ trễ theo từng InferenceService, cho dashboard A/B.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata: {name: waypoint, namespace: kserve-models}
+spec:
+  selector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: waypoint}
+  podMetricsEndpoints:
+    - {portNumber: 15020, path: /stats/prometheus, interval: 15s}

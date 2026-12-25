@@ -1,9 +1,11 @@
 // CI/CD của model ML (T57, tùy chọn): build image edai/ml -> test -> pipeline KFP (train, MLflow, cổng promotion T25)
-// -> có version production mới thì build image predictor chứa model (T26) -> cập nhật InferenceService -> smoke.
+// -> có version production mới thì build image predictor chứa model (T26) -> A/B: version mới chạy cạnh version cũ và nhận
+// AB_PERCENT% request (jenkins/model-ab.sh) -> đạt thì cập nhật InferenceService chính -> smoke -> xóa bản B.
 // Cổng promotion giữ nguyên production thì không deploy gì. Lỗi sau khi đã train: trả InferenceService về image cũ và
 // alias production về version đang phục vụ trước đó.
 def ci, mlRef, predRef, served, production, previousImage
-def trained = false, deployed = false
+def trained = false, deployed = false, testing = false
+AB_PERCENT = 20
 ISVC = 'infra/k8s/ml/purchase-propensity-isvc.yaml' // không có def: hàm bên dưới chỉ thấy biến của binding
 SMOKE = 'kubectl -n kserve-models exec -i deploy/purchase-propensity-predictor -- python - < jenkins/ml_smoke.py'
 
@@ -69,6 +71,16 @@ pipeline {
                 }
             }
         }
+        stage('A/B test') {
+            when { expression { production != served } }
+            steps {
+                script {
+                    testing = true
+                    ci.tools """bash jenkins/model-ab.sh start '${predRef}' ${AB_PERCENT}
+                        bash jenkins/model-ab.sh check ${production} ${AB_PERCENT}"""
+                }
+            }
+        }
         stage('Deploy') {
             when { expression { production != served } }
             steps {
@@ -94,6 +106,12 @@ pipeline {
     }
     } }
     post {
+        always { // đạt thì A đã là version mới; không đạt thì A chưa bị đụng tới: cả hai đều chỉ cần trả hết request về A
+            script { if (testing) { ci.tools 'bash jenkins/model-ab.sh stop' } }
+        }
+        success { // profile drift phải đi cùng model đang phục vụ; job kia dùng executor này nên không chờ nó
+            script { if (deployed) { build job: 'drift-api', wait: false } }
+        }
         unsuccessful { // cả khi bị hủy hoặc quá giờ (ABORTED), không chỉ FAILURE
             timeout(time: 30, unit: 'MINUTES') { script {
                 if (deployed && previousImage) {
