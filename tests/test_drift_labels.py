@@ -18,7 +18,7 @@ from edai_generator.validate import validate_run
 from test_generator import FakeS3
 
 CONFIGS = Path(__file__).parents[1] / "configs"
-DRIFT = {"start_day": 40, "loyal_order_share": 0.3, "completed_fraction": 0.65, "price_multiplier": 1.4}
+DRIFT = {"start_day": 40, "loyal_order_share": 0.3, "completed_fraction": 0.65, "quantity_multiplier": 2}
 # One order every 30 minutes for about 83 days: 1,920 orders before day 40 and 2,080 from day 40 on.
 CFG = Config(customers=200, products=100, orders=4000, batch_orders=1000, dimension_batch=100, history_days=100,
              order_interval_seconds=1800, schema_change_after_order=2000, min_free_gb=0)
@@ -53,14 +53,15 @@ def test_orders_after_the_start_day_follow_the_configured_behaviour():
     assert loyal == pytest.approx(0.3, abs=0.04)
     assert status["completed"] / len(orders) == pytest.approx(0.65, abs=0.04)
     assert status["pending"] / len(orders) == pytest.approx(0.05, abs=0.02)
-    for _, items, _ in orders[:50]:
-        for item in items:
-            assert item["unit_price"] == round(1.4 * product(item["product_id"], CFG)["base_price"])
+    items = [item for _, items, _ in orders for item in items]
+    assert {item["quantity"] for item in items} == {2, 4, 6}  # 1-3 without drift
+    # The source contract that DP2 checks: an item is sold at the list price of its product, drift or not.
+    assert all(item["unit_price"] == product(item["product_id"], CFG)["base_price"] for item in items)
 
 
 def test_a_partial_drift_leaves_the_other_behaviour_unchanged():
-    prices_only = replace(CFG, drift={"start_day": 40, "price_multiplier": 2})
-    before, after = make_order(3000, CFG), make_order(3000, prices_only)
+    quantity_only = replace(CFG, drift={"start_day": 40, "quantity_multiplier": 2})
+    before, after = make_order(3000, CFG), make_order(3000, quantity_only)
     assert after[0]["total_amount"] == 2 * before[0]["total_amount"]
     assert (after[0]["customer_id"], after[0]["status"]) == (before[0]["customer_id"], before[0]["status"])
 
@@ -70,8 +71,8 @@ def test_a_partial_drift_leaves_the_other_behaviour_unchanged():
     {"start_day": 99, "loyal_order_share": 1},                     # last day of history, upper bound
     {"start_day": 1, "completed_fraction": 0},
     {"start_day": 1, "completed_fraction": 0.95},
-    {"start_day": 1, "price_multiplier": 0.1},
-    {"start_day": 1, "price_multiplier": 10},
+    {"start_day": 1, "quantity_multiplier": 1},
+    {"start_day": 1, "quantity_multiplier": 10},
 ])
 def test_drift_bounds_accepted(drift):
     replace(CFG, drift=drift).validate()
@@ -89,11 +90,11 @@ def test_drift_bounds_accepted(drift):
     {"start_day": 1, "loyal_order_share": -0.01},
     {"start_day": 1, "loyal_order_share": 1.01},
     {"start_day": 1, "completed_fraction": 0.96},                  # 5 % stay pending
-    {"start_day": 1, "price_multiplier": 0.09},
-    {"start_day": 1, "price_multiplier": 10.1},
-    {"start_day": 1, "price_multiplier": float("nan")},
-    {"start_day": 1, "price_multiplier": "2"},
-    {"start_day": 1, "price_multiplier": True},
+    {"start_day": 1, "quantity_multiplier": 0.99},
+    {"start_day": 1, "quantity_multiplier": 10.1},
+    {"start_day": 1, "quantity_multiplier": float("nan")},
+    {"start_day": 1, "quantity_multiplier": "2"},
+    {"start_day": 1, "quantity_multiplier": True},
 ])
 def test_invalid_drift_rejected(drift):
     with pytest.raises(ValueError, match="drift"):

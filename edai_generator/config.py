@@ -10,9 +10,9 @@ from pathlib import Path
 from . import __version__
 
 # How buyers behave without drift. Config.drift overrides any of these from its start_day on.
-BEHAVIOUR = {"loyal_order_share": 0.6, "completed_fraction": 0.85, "price_multiplier": 1}
+BEHAVIOUR = {"loyal_order_share": 0.6, "completed_fraction": 0.85, "quantity_multiplier": 1}
 # completed_fraction stops at 0.95 because 5 % of the orders stay pending.
-DRIFT_BOUNDS = {"loyal_order_share": (0, 1), "completed_fraction": (0, 0.95), "price_multiplier": (0.1, 10)}
+DRIFT_BOUNDS = {"loyal_order_share": (0, 1), "completed_fraction": (0, 0.95), "quantity_multiplier": (1, 10)}
 
 
 @dataclass(frozen=True)

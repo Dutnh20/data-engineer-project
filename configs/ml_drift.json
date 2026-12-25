@@ -22,6 +22,6 @@
     "start_day": 250,
     "loyal_order_share": 0.3,
     "completed_fraction": 0.65,
-    "price_multiplier": 1.4
+    "quantity_multiplier": 2
   }
 }

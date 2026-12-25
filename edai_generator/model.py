@@ -110,7 +110,7 @@ def make_order(order_id, cfg):
     """Return one order, 1-4 items and payment attempts sharing the same truth.
 
     Loyal customers receive 60% of order draws; cfg.drift can change that share, the
-    completed share and the prices from a given day on. Dates are distributed over a
+    completed share and the quantities from a given day on. Dates are distributed over a
     configured cyclic history horizon; IDs remain globally unique across cycles.
     Prices are integer VND. This demo does not include tax or shipping fees.
     """
@@ -129,8 +129,8 @@ def make_order(order_id, cfg):
     items = []
     for position, product_id in enumerate(rng.sample(range(1, cfg.products + 1), rng.randint(1, 4)), 1):
         item_product = product(product_id, cfg)
-        quantity = rng.randint(1, 3)
-        unit_price = round(item_product["base_price"] * behaviour["price_multiplier"])
+        quantity = round(rng.randint(1, 3) * behaviour["quantity_multiplier"])
+        unit_price = item_product["base_price"]
         gross = quantity * unit_price
         discount = gross // 10 if coupon else 0
         items.append({

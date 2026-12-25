@@ -11,18 +11,20 @@ Model học hành vi của quá khứ. Khi hành vi đổi, model vẫn trả l�
 tình huống đó: 250 ngày đầu giống hệt bộ `ml_history`, từ ngày 250 (08/09/2025) ba hành vi đổi cùng lúc.
 
 ```json
-"drift": {"start_day": 250, "loyal_order_share": 0.3, "completed_fraction": 0.65, "price_multiplier": 1.4}
+"drift": {"start_day": 250, "loyal_order_share": 0.3, "completed_fraction": 0.65, "quantity_multiplier": 2}
 ```
 
 | Khóa | Bình thường | Sau drift | Feature bị ảnh hưởng |
 |---|---|---|---|
 | `loyal_order_share`: phần đơn đến từ 20% khách thân thiết | 0,6 | 0,3 | Số đơn 90 ngày, số ngày từ đơn cuối |
 | `completed_fraction`: phần đơn hoàn tất | 0,85 | 0,65 | Số đơn hoàn tất, tổng chi, và cả nhãn |
-| `price_multiplier`: hệ số giá | 1 | 1,4 | Giá trị đơn trung bình, tổng chi |
+| `quantity_multiplier`: hệ số số lượng mỗi dòng hàng | 1 | 2 | Giá trị đơn trung bình, tổng chi |
 
 - Chỉ cần khai báo khóa muốn đổi; khóa không khai báo giữ mức bình thường. Giá trị ngoài giới hạn hoặc khóa lạ bị từ chối trước khi
   ghi file nào.
 - Ngày bắt đầu là 250 để sau đó còn hơn 90 ngày: các mốc cuối có cửa sổ feature 90 ngày chỉ gồm đơn đã drift.
+- Drift đổi hành vi nhưng không phá hợp đồng dữ liệu. Bản đầu tiên tăng giá bán 1,4 lần, và DP2 chặn lại đúng luật: 140 192 dòng
+  hàng có `unit_price` khác `base_price` của sản phẩm. Vì vậy drift đổi số lượng, còn giá vẫn là giá niêm yết.
 - Đơn trước ngày bắt đầu giống hệt bộ không drift, vì hai bộ dùng cùng seed và cùng thứ tự số ngẫu nhiên.
 - Config không có `drift` giữ nguyên fingerprint cũ, nên các bộ đã công bố vẫn dùng được. Đã kiểm: sinh lại `ml_history` bằng code mới,
   63/63 file trùng SHA256 với bản cũ.
