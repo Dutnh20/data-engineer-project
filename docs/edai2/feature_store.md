@@ -131,3 +131,21 @@ $C logs -f stream-push | grep batch_id        # mỗi trigger: {"batch_id", "pus
 
 Chạy bằng `spark-submit --master local[2] tests_spark/test_stream_push.py` trong image Spark. Kiểm tích hợp push có cột
 `created` nằm trong `bash feature_repo/check_local.sh`.
+
+## 6. TTL của từng feature view và lý do
+
+TTL trả lời câu hỏi: giá trị cũ đến mức nào thì không nên dùng nữa? Trong Feast 0.69, TTL có tác dụng ở ba chỗ (đã đọc mã nguồn):
+
+| Chỗ dùng | TTL làm gì |
+|---|---|
+| Ghép dữ liệu để train (offline) | Feature cũ hơn `t − TTL` bị coi là thiếu, không được ghép vào mốc `t` |
+| `materialize_incremental` lần đầu | Chỉ nạp dữ liệu trong khoảng TTL gần nhất tính từ giờ thật (vì vậy lần đầu ta dùng `materialize()`, xem mục 2) |
+| Đọc online | Giá trị quá hạn **vẫn được trả về**, chỉ đổi trạng thái thành `OUTSIDE_MAX_AGE` |
+
+| Feature view | TTL | Vì sao không ngắn hơn | Vì sao không dài hơn |
+|---|---|---|---|
+| `customer_orders_90d` | 2 ngày | Bảng này có một bản mỗi ngày. TTL 1 ngày thì chỉ cần DP3 trễ vài giờ là mọi khách mất feature | Mỗi bản là tổng của 90 ngày nên đổi chậm, nhưng trễ quá một chu kỳ nghĩa là pipeline đã hỏng. Dùng tiếp dữ liệu cũ sẽ che lỗi đó đi |
+| `customer_clickstream_live` | 1 ngày | Khách không có sự kiện thì không có bản ghi mới. TTL đúng bằng cửa sổ 1 giờ thì khách vừa nghỉ một lúc đã bị coi là thiếu feature, và một lần job streaming dừng để cập nhật làm cả tập khách bị như vậy | Hành vi trong một giờ của hôm qua không còn nói gì về ý định mua lúc này |
+| `document_chunks` | 0 (không hết hạn) | Nội dung chính sách đúng cho đến khi có phiên bản mới, không phụ thuộc thời gian. Đặt hạn thì tìm kiếm mất tài liệu dù tài liệu không sai | Bản cũ không bị giữ mãi: pipeline RAG thay cả tập chunk khi có phiên bản tài liệu mới |
+
+Vì đọc online không chặn giá trị quá hạn, bên đọc phải tự nhìn thời điểm: `ml-mcp` trả kèm `features_as_of`, là mốc cũ nhất trong các feature đã dùng.
