@@ -34,6 +34,6 @@ Trạng thái mới nhất và thứ tự làm tiếp: xem [PLAN.md](PLAN.md).
 Các tiêu chí ngoài generator (Spark/Flink optimization, Bronze/Silver/Gold, warehouse, Airflow, DataHub, SCD2,
 feature table, novel ideas) đã có code riêng và đã chạy thật; danh sách và tài liệu ở
 [validation_status.md](validation_status.md). Validator dùng SQL để kiểm tra source không thay thế cho các pipeline
-Spark/Flink mà rubric yêu cầu. Feast và các nền tảng ML/LLM thuộc final coursework và edai-2, chưa làm.
+Spark/Flink mà rubric yêu cầu. Feast và các nền tảng ML/LLM thuộc final coursework và edai-2; trạng thái của hai sheet đó ở [PLAN.md](PLAN.md).
 
 Kích thước image trước/sau được đo từ image thực tế ngày 08/12/2026: [docker_optimization.md](docker_optimization.md).

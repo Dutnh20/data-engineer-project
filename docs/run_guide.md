@@ -224,8 +224,8 @@ bash infra/local/cluster.sh stream     # Kafka + feast-server cho job streaming
 ```
 
 Jenkins tự quét commit mỗi 2 phút và chỉ chạy job có đường dẫn bị commit đụng tới; cũng có thể bấm **Build Now**. Các job:
-`rag-pipeline`, `data-agent`, `coordinator`, `stream-features`, `ml-model`, `base-check`. Chi tiết:
-[edai2/cicd.md](edai2/cicd.md).
+`rag-pipeline`, `data-agent`, `ml-rag-agent`, `coordinator`, `stream-features`, `ml-model`, `drift-api`, `dp1`, `dp2`, `dp3`, `unit-tests`,
+`base-check`. Chi tiết: [edai2/cicd.md](edai2/cicd.md), [final/cicd.md](final/cicd.md).
 
 ### 2.9 Hai ý tưởng mới
 
@@ -235,6 +235,19 @@ bash infra/local/cluster.sh chaos      # Chaos Mesh: kill pod và trễ mạng, 
 ```
 
 Chi tiết: [edai2/novel-ideas.md](edai2/novel-ideas.md).
+
+### 2.10 Sheet final: drift, train lại, A/B
+
+Cần xong mục 2.3, 2.4 và KEDA ở mục 2.6. Dữ liệu có drift: `configs/ml_drift.json`, sinh và chạy DP1 → DP3 như mục 1.6 ([data_drift.md](final/data_drift.md)).
+
+```bash
+bash infra/local/cluster.sh mesh    # Istio ambient: chỉ ml-mcp gọi được model; chia request cho hai version
+bash infra/local/cluster.sh mcp     # cài lại ml-mcp để nó vào mesh
+bash infra/local/cluster.sh drift   # Knative Eventing + Web API drift-api, kèm phân phối tham chiếu của model production
+docker exec edai-synthetic-airflow-1 airflow dags trigger edai_drift   # đo drift của bản feature mới nhất, có drift thì train lại
+```
+
+Chi tiết: [web_api.md](final/web_api.md), [drift_retrain.md](final/drift_retrain.md), [mesh_ab.md](final/mesh_ab.md), [cicd.md](final/cicd.md).
 
 ## 3. Mở giao diện
 
@@ -280,6 +293,8 @@ bash infra/local/cluster.sh domain edaidu.duckdns.org   # thêm https://<tên>.e
 | HTTPS, auth | `bash loadtest/ingress_check.sh` | 401 khi thiếu key, 200 khi có |
 | LLM | `bash loadtest/llm_router_check.sh` | `/v1/models` và 3 lần chat đều HTTP 200 |
 | Agent | `bash infra/local/cluster.sh golden <agent>` | `N/N conversations passed` |
+| Hai Web API | `VAULT_INIT=~/.edai/vault-local-init.json bash loadtest/web_api_check.sh` | Mọi dòng `ok` |
+| Quyền gọi model | `bash loadtest/mesh_check.sh` | 6/6 |
 | Quyền A2A | `bash infra/local/cluster.sh a2a-check` | 9/9 |
 | Log, trace | `bash infra/local/cluster.sh obs-check` / `trace-check` | exit 0 |
 | Tài liệu | `python scripts/check_docs.py` | `OK: docstring, link và ảnh đều đạt` |
