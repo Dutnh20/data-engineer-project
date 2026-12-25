@@ -33,6 +33,7 @@ DEFAULTS = {
     "silver_version": "smoke_v3",
     "gold_version": "gold_v5",
     "feat_version": "feat_v5",
+    "ml_feat_version": "ml_feat_v1",  # bản feature nhiều mốc dùng để train và kiểm drift (feat_version là bản đang phục vụ online)
     "feat_window_days": "90",
     "feat_snapshots": "1",
     "feat_snapshot_step_days": "1",
@@ -48,6 +49,7 @@ PATTERNS = {
     "silver_version": VERSION,
     "gold_version": VERSION,
     "feat_version": VERSION,
+    "ml_feat_version": VERSION,
     "feat_window_days": r"^[1-9][0-9]{0,3}$",
     "feat_snapshots": r"^[1-9][0-9]{0,2}$",
     "feat_snapshot_step_days": r"^[1-9][0-9]?$",
@@ -68,6 +70,11 @@ def params(*names):
 def var(name):
     """Giá trị tham số lúc chạy: params (config Trigger) > Airflow Variable `edai_<name>` > mặc định."""
     return "{{ params.%s or var.value.get('edai_%s', '%s') }}" % (name, name, DEFAULTS[name])
+
+
+def image(name, default):
+    """Image của một pipeline: Variable `edai_<name>_image` do Jenkins đặt khi deploy, chưa có thì dùng `default`."""
+    return "{{ var.value.get('edai_%s_image', '%s') }}" % (name, default)
 
 
 # Credentials lấy từ Airflow Connection `edai_minio`, truyền vào container task.
@@ -92,11 +99,11 @@ DEFAULT_ARGS = {"owner": "edai", "retries": 0}
 BASE_DAG = dict(schedule=None, catchup=False, max_active_runs=1, default_args=DEFAULT_ARGS)
 
 
-def spark_task(DockerOperator, task_id, script_args, timeout_hours=4, extra_env=None, spark_opts=""):
+def spark_task(DockerOperator, task_id, script_args, timeout_hours=4, extra_env=None, spark_opts="", image=SPARK_IMAGE):
     """Task chạy spark-submit (local mode) trong image Spark."""
     opts = f"{SPARK_OPTS} {spark_opts}".strip()
     return DockerOperator(
-        task_id=task_id, image=SPARK_IMAGE, entrypoint=["/opt/spark/bin/spark-submit"],
+        task_id=task_id, image=image, entrypoint=["/opt/spark/bin/spark-submit"],
         command=f"{opts} /opt/app/spark_jobs/{script_args}",
         environment={**S3_ENV, **(extra_env or {})}, execution_timeout=timedelta(hours=timeout_hours), **COMMON)
 
@@ -123,10 +130,10 @@ FEAST_ENV = {
 }
 
 
-def validate_task(DockerOperator, task_id, zone, version_template, extra=""):
+def validate_task(DockerOperator, task_id, zone, version_template, extra="", image=SPARK_IMAGE):
     """Task validate: kiểm tra marker/report/file đã công bố của zone, rồi đẩy metadata + assertions lên DataHub."""
     return DockerOperator(
-        task_id=task_id, image=SPARK_IMAGE, entrypoint=["python3", "-m", "spark_jobs.validate_zone"],
+        task_id=task_id, image=image, entrypoint=["python3", "-m", "spark_jobs.validate_zone"],
         command=f"--zone {zone} --version {version_template} --out /data/validation {extra}".strip(),
         environment={**S3_ENV, **DATAHUB_ENV}, execution_timeout=timedelta(minutes=10), **COMMON)
 

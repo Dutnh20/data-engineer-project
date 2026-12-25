@@ -9,8 +9,8 @@ from datetime import datetime
 from airflow import DAG
 from airflow.providers.docker.operators.docker import DockerOperator
 
-from edai_common import (BASE_DAG, COMMON, GENERATOR_IMAGE, RUN_NEXT, S3_ENV, params, trigger_next,
-                         validate_task, var)
+from edai_common import (BASE_DAG, COMMON, GENERATOR_IMAGE, RUN_NEXT, S3_ENV, image, params,
+                         trigger_next, validate_task, var)
 
 CHAIN = ("bronze_version", "silver_version", "gold_version", "feat_version", "feat_window_days", "feat_snapshots",
          "feat_snapshot_step_days")
@@ -20,7 +20,7 @@ with DAG(dag_id="edai_dp1_ingest_bronze", description="DP1 nguồn -> Bronze", s
          doc_md=__doc__, **BASE_DAG) as dag:
     bronze = var("bronze_version")
     ingest = DockerOperator(
-        task_id="ingest_to_bronze", image=GENERATOR_IMAGE, entrypoint=["python"],
+        task_id="ingest_to_bronze", image=image("dp1", GENERATOR_IMAGE), entrypoint=["python"],
         command=(f"-m pipelines.dp1_source_to_bronze --source-prefix {var('source_prefix')}"
                  f" --dataset-version {bronze} --out /data/bronze/{bronze}"),
         environment=S3_ENV, **COMMON)

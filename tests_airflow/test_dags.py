@@ -55,7 +55,7 @@ def validate(dag, values):
 def test_no_import_errors():
     assert not bag().import_errors, bag().import_errors
     assert {"edai_dp1_ingest_bronze", "edai_dp2_bronze_to_gold", "edai_dp3_feature_table",
-            "edai_dp4_stream_kafka", "edai_rag_pipeline", "edai_feast_materialize"} <= set(bag().dag_ids)
+            "edai_dp4_stream_kafka", "edai_rag_pipeline", "edai_feast_materialize", "edai_drift"} <= set(bag().dag_ids)
 
 
 def _chain(dag):
@@ -78,10 +78,37 @@ def test_task_order():
     assert _chain(bag().get_dag("edai_rag_pipeline")) == [
         "feast_apply", "chunk", "embed", "write_online", "validate", "emit_datahub"]
     assert _chain(bag().get_dag("edai_feast_materialize")) == ["feast_apply", "materialize"]
-    scheduled = {"edai_feast_materialize": "@hourly"}  # các DAG khác chỉ chạy khi Trigger
+    assert _chain(bag().get_dag("edai_drift")) == ["check_drift", "drifted", "retrain"]
+
+    scheduled = {"edai_feast_materialize": "@hourly", "edai_drift": "@daily"}  # các DAG khác chỉ chạy khi Trigger
     for dag_id in bag().dag_ids:
         dag = bag().get_dag(dag_id)
         assert dag.schedule_interval == scheduled.get(dag_id) and not dag.catchup and dag.max_active_runs == 1
+
+
+def test_drift_checks_and_retrains_on_the_same_feature_version():
+    dag = bag().get_dag("edai_drift")
+    for task_id in ("check_drift", "retrain"):
+        command = dag.get_task(task_id).command
+        template = command[command.index("--feat-version") + 1]
+        assert render(template) == "ml_feat_v1"
+        assert render(template, {"ml_feat_version": "ml_drift_feat_v1"}) == "ml_drift_feat_v1"
+    gate = dag.get_task("drifted").python_callable
+    assert gate("true") and gate("true\n") and not gate("false") and not gate("None")
+    # DockerOperator trả về khối log cuối, có thể gồm nhiều dòng
+    assert gate('{"drifted": true}\ntrue') and not gate('{"drifted": true}\nfalse')
+
+
+def test_each_data_pipeline_has_its_own_image_variable():
+    """Jenkins (jobs dp1, dp2, dp3) deploys one pipeline by changing its Variable; the other two keep their image."""
+    tasks = {"edai_dp1_ingest_bronze": ("edai_dp1_image", ["ingest_to_bronze"]),
+             "edai_dp2_bronze_to_gold": ("edai_dp2_image", ["ingest_silver", "validate_silver", "ingest_gold", "validate_gold"]),
+             "edai_dp3_feature_table": ("edai_dp3_image", ["build_features", "validate_features"])}
+    for dag_id, (variable, task_ids) in tasks.items():
+        for task_id in task_ids:
+            template = bag().get_dag(dag_id).get_task(task_id).image
+            assert render(template, variables={variable: "registry/x:1"}) == "registry/x:1", task_id
+            assert render(template).startswith("edai-"), task_id  # no Variable: the image of compose.airflow.yaml
 
 
 def test_triggers_point_to_next_dag():
