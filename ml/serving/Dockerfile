@@ -3,8 +3,8 @@
 # `infra/local/cluster.sh serve` tải về trước khi build (không commit). Tag image = version trong registry MLflow.
 #   docker build --build-arg MODEL_VERSION=<version> -t edai/purchase-model:<version> ml/serving
 FROM python:3.12-slim
-# scikit-learn và skops trùng bản lúc huấn luyện (ml/Dockerfile): skops kiểm tra kiểu khi load.
-RUN pip install --no-cache-dir kserve==0.21.0 scikit-learn==1.10.0 skops==0.16.0 mlflow-skinny==3.16.0 \
+# scikit-learn, xgboost và skops trùng bản lúc huấn luyện (ml/Dockerfile): skops kiểm tra kiểu khi load.
+RUN pip install --no-cache-dir kserve==0.21.0 scikit-learn==1.10.0 xgboost-cpu==3.5.0 skops==0.16.0 mlflow-skinny==3.16.0 \
     && useradd --uid 1000 --no-create-home predictor
 COPY predictor.py /app/
 COPY model /mnt/models

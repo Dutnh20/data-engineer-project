@@ -1,0 +1,23 @@
+# Drift theo thời gian thực (sheet final, F34): KServe ghi mỗi lượt dự đoán thành hai CloudEvent (request, response) vào broker;
+# Trigger chuyển chúng tới drift-api. Ghi log là bất đồng bộ: broker hay drift-api hỏng thì dự đoán vẫn chạy.
+# Broker dùng InMemoryChannel: sự kiện chưa giao mất khi dispatcher khởi động lại, chấp nhận được vì drift tính trên cửa sổ
+# 2000 dòng gần nhất.
+apiVersion: eventing.knative.dev/v1
+kind: Broker
+metadata:
+  name: inference
+  namespace: kserve-models
+spec:
+  delivery: {retry: 3, backoffPolicy: exponential, backoffDelay: PT1S}
+---
+apiVersion: eventing.knative.dev/v1
+kind: Trigger
+metadata:
+  name: drift-api
+  namespace: kserve-models
+spec:
+  broker: inference
+  filter:
+    attributes: {inferenceservicename: purchase-propensity}
+  subscriber:
+    uri: http://drift-api.mcp.svc.cluster.local/events

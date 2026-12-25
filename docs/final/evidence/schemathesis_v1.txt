@@ -1,0 +1,21 @@
+# Schemathesis (F58), 25/12/2026: sinh request từ /openapi.json rồi đối chiếu câu trả lời với chính tài liệu đó
+
+## Lần chạy đầu: 5 lỗi hợp đồng ở 4 trên 5 route, mà 44 + 74 test viết tay không thấy
+
+drift-api  POST /v1/drift   ST108 Response violates schema
+             "unknown features ['']; the model uses ['orders', 'days']" is not of type "array"   (422, schema khai báo một mảng)
+           POST /v1/drift   ST202 Schema-valid request rejected
+             curl -X POST -d '{"instances": [{"": null}, ...]}'  -> 422, trong khi schema cho phép mọi tên feature
+           POST /events     ST202 Schema-valid request rejected
+             curl -X POST -H 'ce-type: org.kubeflow.serving.inference.request' /events  -> 422, body bắt buộc nhưng không khai báo
+ml-mcp     GET /v1/customers/{customer_id}/purchase-propensity              ST103 Undocumented status code
+           GET /v1/customers/{customer_id}/purchase-propensity/explanation  ST103 Undocumented status code
+             Received: 404   Documented: 200, 422
+
+## Sau khi sửa
+
+$ pytest tests/test_contract.py   # drift-api: tối đa 40 request mỗi route và mỗi giai đoạn sinh
+1 passed in 8.34s
+
+$ pytest tests/test_contract.py   # ml-mcp: tối đa 40 request mỗi route và mỗi giai đoạn sinh
+1 passed in 9.99s

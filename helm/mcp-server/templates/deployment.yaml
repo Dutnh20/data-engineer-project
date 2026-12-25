@@ -6,7 +6,9 @@ metadata:
   labels:
     app: {{ .Release.Name }}
 spec:
+  {{- if not .Values.autoscale }} # với autoscale, ghi số pod ở đây sẽ kéo nó về mức tối thiểu mỗi lần helm upgrade
   replicas: {{ .Values.replicas }}
+  {{- end }}
   # Không mất request khi cập nhật: pod mới phải Ready thì pod cũ mới bị gỡ. Pod mới không Ready (image hỏng,
   # thiếu feature view) thì rollout dừng, pod cũ vẫn phục vụ, và helm --atomic quay về bản trước.
   strategy:
@@ -20,7 +22,12 @@ spec:
     metadata:
       labels:
         app: {{ .Release.Name }}
+        {{- if .Values.mesh }}
+        istio.io/dataplane-mode: ambient
+        {{- end }}
     spec:
+      serviceAccountName: {{ .Release.Name }}
+      automountServiceAccountToken: false # service không gọi Kubernetes API
       nodeSelector:
         {{- toYaml .Values.nodeSelector | nindent 8 }}
       tolerations:

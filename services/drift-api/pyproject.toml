@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "drift-api"
+version = "0.1.0"
+description = "Web API: real-time data drift of the purchase model, from KServe inference events and from batches"
+requires-python = ">=3.12,<3.14"
+dependencies = ["edai-service"]  # numpy and ml.drift come with the edai/ml base image
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0", "pytest-cov==7.1.0", "pytest-asyncio==1.5.0", "hypothesis==6.173.3", "schemathesis==4.36.5",
+        "hypothesis-crosshair==0.0.33", "crosshair-tool==0.0.118", "mutmut==3.10.0"]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "--cov=app --cov-report=term-missing --cov-fail-under=90"
+
+# Mutation test (T40, R30): scripts/mutation_changed.sh chọn module đã đổi. Đột biến cả package để bản trong mutants/
+# có __init__.py, nếu không package đã cài trong image sẽ được import thay. addopts bỏ coverage: mutmut chỉ chạy các test
+# phủ từng mutant, ngưỡng coverage của cả bộ test sẽ làm hỏng lượt chạy đó.
+[tool.mutmut]
+source_paths = ["app/"]
+pytest_add_cli_args_test_selection = ["tests/"]
+# The contract test draws random requests: it would make the score change from run to run.
+pytest_add_cli_args = ["-o", "addopts=", "-p", "no:cacheprovider", "--ignore=tests/test_contract.py"]

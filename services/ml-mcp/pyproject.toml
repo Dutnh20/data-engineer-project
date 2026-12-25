@@ -10,7 +10,7 @@ requires-python = ">=3.12,<3.14"
 dependencies = ["edai-service", "feast[postgres]==0.69.0"]
 
 [project.optional-dependencies]
-test = ["pytest==9.2.0", "pytest-cov==7.1.0", "pytest-asyncio==1.5.0", "respx==0.23.1", "hypothesis==6.173.3",
+test = ["pytest==9.2.0", "pytest-cov==7.1.0", "pytest-asyncio==1.5.0", "respx==0.23.1", "hypothesis==6.173.3", "schemathesis==4.36.5",
         "hypothesis-crosshair==0.0.33", "crosshair-tool==0.0.118", "mutmut==3.10.0"]
 
 [tool.setuptools.packages.find]
@@ -28,4 +28,5 @@ addopts = "--cov=app --cov-report=term-missing --cov-fail-under=90"
 [tool.mutmut]
 source_paths = ["app/"]
 pytest_add_cli_args_test_selection = ["tests/"]
-pytest_add_cli_args = ["-o", "addopts=", "-p", "no:cacheprovider"]
+# The contract test draws random requests: it would make the score change from run to run.
+pytest_add_cli_args = ["-o", "addopts=", "-p", "no:cacheprovider", "--ignore=tests/test_contract.py"]

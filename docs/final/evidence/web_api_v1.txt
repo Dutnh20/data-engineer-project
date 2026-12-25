@@ -1,0 +1,12 @@
+$ bash loadtest/web_api_check.sh        # 25/12/2026, k3d local
+đạt  401  không đăng nhập
+đạt  401  sai mật khẩu
+đạt  200  đúng mật khẩu, khách 7
+đạt  404  khách không tồn tại
+đạt  422  mã khách không phải số
+đạt  200  drift trực tiếp, đúng mật khẩu
+đạt  401  drift, không đăng nhập
+đạt  404  đường sự kiện /events không mở ra ngoài
+đạt  404  /metrics không mở ra ngoài
+{"customer_id":7,"probability":0.4312593638896942,"model_version":"13","features_as_of":"2025-01-02T00:00:00Z"}
+60 request cùng lúc: 23 200 37 429

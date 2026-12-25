@@ -60,10 +60,11 @@ def store():
 
 @pytest.fixture
 def kserve():
-    """The KServe predictor; tests reach the route as kserve["predict"]."""
+    """The KServe predictor; tests reach the routes as kserve["predict"] and kserve["explain"]."""
     with respx.mock(assert_all_called=False) as router:
         router.post(PREDICT, name="predict").mock(
             return_value=httpx.Response(200, json={"predictions": [0.42], "model_version": "3"}))
+        router.post(PREDICT.replace(":predict", ":explain"), name="explain")
         yield router
 
 

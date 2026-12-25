@@ -1,0 +1,29 @@
+# Autoscale theo request của hai Web API (F08, F09), 25/12/2026, k3d một máy. Lệnh: bash loadtest/autoscale_check.sh 25 100
+tải: 25 request/giây vào ml-mcp trong 100 giây
+giây  ml-mcp req/s mỗi pod, số pod   drift-api req/s mỗi pod, số pod   (ngưỡng: 10 request/giây mỗi pod; m = phần nghìn)
+  11              0     2                         
+  21              0     2                78m     2
+  31          2812m     2              5967m     2
+  41          6779m     2             16835m     2
+  52          6779m     2             16835m     2
+  63         10962m     2             13024m     4
+  73         12457m     2             11584m     5
+  84          8372m     3              8766m     5
+  94          8372m     3              8766m     5
+ 104          7931m     3              9549m     5
+ 115          8386m     3              8021m     5
+ 125          8386m     3              8021m     5
+ 136          5607m     3              5989m     5
+ 146          2963m     3              2739m     5
+ 157          2963m     3              2739m     5
+ 167           267m     3                32m     5
+ 177              0     3                  0     5
+ 188              0     3                  0     5
+ 198              0     2                  0     3
+ 208              0     2                  0     2
+2500 request, 25.0 request/giây, lỗi 8, p50 9 ms, p95 54 ms <Response [503 Service Unavailable]>
+cao nhất: ml-mcp 3 pod, drift-api 5 pod; cuối cùng: ml-mcp 2, drift-api 2
+
+8 lỗi (0,3%) đều là 503 model_unavailable trong cùng 50 ms (10:47:08.20-.25) ở cả hai pod ml-mcp, đúng giây thứ 63 khi ba pod
+drift-api mới khởi động: máy khựng khoảng 1 giây nên lời gọi model chạm timeout 1 s. Cả cluster nằm trên một máy; nhiều node thì
+pod mới không giành CPU với pod đang phục vụ. Lần đo trước ở 40 request/giây máy quá tải (5% lỗi) nên không dùng.
