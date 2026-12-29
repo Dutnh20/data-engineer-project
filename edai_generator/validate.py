@@ -3,7 +3,7 @@
 from fractions import Fraction
 import json
 from pathlib import Path
-import shutil
+import tempfile
 
 import duckdb
 import pyarrow.parquet as pq
@@ -83,8 +83,7 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
         dump_json(root / "evidence" / "validation.json", report)
         return report
 
-    temporary = root / "_validation_tmp"
-    temporary.mkdir(exist_ok=True)
+    spill = tempfile.TemporaryDirectory(prefix="_validation_tmp_", dir=root, ignore_cleanup_errors=True)
     db = duckdb.connect()
     checks = {}
     counts = {}
@@ -94,7 +93,7 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
         db.execute(f"SET memory_limit={sql_string(memory_limit)}")
         db.execute(f"SET threads={threads}")
         db.execute("SET preserve_insertion_order=false")
-        db.execute(f"SET temp_directory={sql_string(temporary.as_posix())}")
+        db.execute(f"SET temp_directory={sql_string(Path(spill.name).as_posix())}")
         for table in ("customers", "customer_changes", "products", "orders", "order_items", "payments"):
             glob = (root / "source" / "offline" / table / "*.parquet").as_posix()
             db.execute(f"CREATE VIEW {table} AS SELECT * FROM read_parquet({sql_string(glob)}, union_by_name=true)")
@@ -176,13 +175,19 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
         """, 1, total_orders)
         checks["payment_status_consistency"] = chunked_zero("""
             SELECT count(*) FROM (SELECT * FROM orders WHERE order_id BETWEEN {lo} AND {hi}) o LEFT JOIN (
-                SELECT order_id,count(*) FILTER(WHERE status='succeeded') successes,
-                       count(*) FILTER(WHERE status='pending') pending
+                SELECT order_id, count(*) attempts,
+                       count(*) FILTER(WHERE attempt_no=1 AND status='failed') first_failed,
+                       count(*) FILTER(WHERE attempt_no=1 AND status='pending') first_pending,
+                       count(*) FILTER(WHERE attempt_no=1 AND status='succeeded') first_success,
+                       count(*) FILTER(WHERE attempt_no=2 AND status='succeeded') retry_success
                 FROM payments WHERE order_id BETWEEN {lo} AND {hi} GROUP BY order_id
             ) p USING(order_id)
-            WHERE p.order_id IS NULL OR (o.status='completed' AND p.successes<>1)
-              OR (o.status<>'completed' AND p.successes<>0)
-              OR (o.status='pending' AND p.pending<>1)
+            WHERE p.order_id IS NULL OR NOT (
+                (o.status='completed' AND ((attempts=1 AND first_success=1)
+                    OR (attempts=2 AND first_failed=1 AND retry_success=1)))
+                OR (o.status='pending' AND attempts=1 AND first_pending=1)
+                OR (o.status='cancelled' AND attempts=1 AND first_failed=1)
+            )
         """, 1, total_orders)
         for table, column in (("orders", "customer_id"), ("order_items", "product_id"), ("payments", "order_id")):
             unique = db.execute(f"SELECT count(DISTINCT {column}) FROM {table}").fetchone()[0]
@@ -222,4 +227,4 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
     finally:
         db.close()
         # Chỉ xóa thư mục spill do validator tạo, không đụng tới dữ liệu nguồn.
-        shutil.rmtree(temporary, ignore_errors=True)
+        spill.cleanup()

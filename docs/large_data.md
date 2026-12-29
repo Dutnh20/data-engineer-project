@@ -72,7 +72,8 @@ DP1 đọc MinIO theo cùng một cách với mọi kích thước dữ liệu.
 
 `min_free_gb` là ngưỡng dừng trước khi bắt đầu lô, không phải cơ chế bảo đảm lô
 tiếp theo luôn vừa phần trống. Nếu ổ đầy giữa lô, giải phóng chỗ rồi resume.
-Validator DuckDB full scan có thể dùng disk tạm trong `_validation_tmp/` (tự xóa sau khi chạy); các phép
+Validator DuckDB full scan có thể dùng disk tạm trong `_validation_tmp_*/` (tự xóa sau khi chạy; nếu tiến trình bị kill
+thì xóa tay, vì mỗi lần chạy dùng một thư mục riêng); các phép
 DISTINCT, join, window trên quy mô lớn vẫn cần tài nguyên đáng kể. Với bộ 100GB nên tăng tài nguyên:
 `validate --out /data/full --memory-limit 4GB --threads 4` (hoặc cao hơn nếu máy cho phép).
 
@@ -82,7 +83,7 @@ trên toàn bảng sẽ chạy theo từng khoảng khóa, nên file tạm khôn
 duckdb/pyarrow với image:
 `python -m edai_generator validate --out output/full --memory-limit 4GB --threads 4 --chunks 16`.
 DuckDB cần khoảng 1 GB cho mỗi thread; 4 GB với 2 thread vẫn hết bộ nhớ ở bước đếm DISTINCT payments.
-Khi chạy, file tạm trong `_validation_tmp/` có lúc lên khoảng 30–40 GB (tự xoá sau mỗi truy vấn), nên giữ ổ còn trống ít nhất 50 GB.
+Khi chạy, file tạm trong `_validation_tmp_*/` có lúc lên khoảng 30–40 GB (tự xoá sau mỗi truy vấn), nên giữ ổ còn trống ít nhất 50 GB.
 
 Sinh bộ 100GB chạy một luồng; ước tính khoảng 15–18 giờ (đo khoảng 140 byte Parquet mỗi đơn,
 cần khoảng 716 triệu đơn). Có thể chia làm nhiều đợt bằng `--resume`.

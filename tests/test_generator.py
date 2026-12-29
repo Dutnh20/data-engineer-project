@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 
 from edai_generator.common import sha256_file
 from edai_generator.config import Config, load_config
-from edai_generator.model import make_order
+from edai_generator.model import customer, duplicate_copy_due, make_order, product
 from edai_generator.offline import generate
 from edai_generator.storage import upload_run
 from edai_generator.streaming import plan_stream, produce_stream, rebase_event
@@ -142,6 +142,53 @@ class GeneratorTests(unittest.TestCase):
         self.assertNotIn("failure_reason", first.schema_arrow.names)
         self.assertIn("failure_reason", second.schema_arrow.names)
 
+    def test_order_dimensions_and_copy_counts(self):
+        for order_id in range(1, 101):
+            order, items, _ = make_order(order_id, self.cfg)
+            self.assertEqual(order["shipping_city"], customer(order["customer_id"], self.cfg)["city"])
+            for item in items:
+                self.assertEqual(item["unit_price"], product(item["product_id"], self.cfg)["base_price"])
+        for rate, expected in ((0.02, 20), (0.3, 420), (0.02, 20)):
+            self.assertEqual(sum(duplicate_copy_due(i, rate) for i in range(1, 981)), expected)
+
+    def test_validation_preserves_unrelated_files(self):
+        folder = self.root / "_validation_tmp"
+        folder.mkdir()
+        marker = folder / "other-run"
+        marker.touch()
+        self.assertTrue(validate_run(self.root)["passed"])
+        self.assertTrue(marker.exists())
+        self.assertFalse(list(self.root.glob("_validation_tmp_*")))
+
+    def test_locked_spill_file_keeps_the_report(self):
+        """Windows cannot delete an open file; hours of validation must not be lost for that."""
+        connect, held = duckdb.connect, []
+
+        def connect_and_hold():
+            held.append(next(self.root.glob("_validation_tmp_*")).joinpath("held").open("w"))
+            return connect()
+
+        try:
+            with patch("edai_generator.validate.duckdb.connect", side_effect=connect_and_hold):
+                self.assertTrue(validate_run(self.root)["passed"])
+        finally:
+            for handle in held:
+                handle.close()
+            for folder in self.root.glob("_validation_tmp_*"):
+                shutil.rmtree(folder)
+
+    def test_cancelled_order_cannot_have_pending_payment(self):
+        root = self.base / "bad_payment"
+        def bad_payment(order_id, cfg):
+            order, items, payments = make_order(order_id, cfg)
+            if order["status"] == "cancelled" and order_id <= cfg.schema_change_after_order:
+                payments[0]["status"] = "pending"
+            return order, items, payments
+
+        with patch("edai_generator.offline.make_order", side_effect=bad_payment):
+            generate(self.cfg, root)
+        self.assertEqual(validate_run(root, chunks=3)["failures"], ["payment_status_consistency"])
+
     def test_key_range_chunks_give_same_checks(self):
         """Running the large GROUP BY checks per key range must not change any result."""
         for low, high, parts in ((1, 10, 3), (5, 5, 4), (1, 800, 16), (11, 8009, 7)):
@@ -222,7 +269,7 @@ class GeneratorTests(unittest.TestCase):
         generate(self.cfg, root, resume=True)
         self.assertEqual(json.loads((root / "config.json").read_text(encoding="utf-8")), self.cfg.to_dict())
         self.assertTrue(validate_run(root)["passed"])
-        self.assertFalse((root / "_validation_tmp").exists())
+        self.assertEqual(list(root.glob("_validation_tmp*")), [])
 
     def test_interrupted_report_failure_keeps_original_error(self):
         """If the interrupted manifest cannot be written, the original error still surfaces."""
@@ -351,6 +398,13 @@ class GeneratorTests(unittest.TestCase):
                                if topic.endswith("payment_callbacks"))
         self.assertEqual(sum(n - 1 for n in callback_ids.values()), self.plan["extra_callback_copies"])
 
+    def test_invalid_rate_before_topic_deletion(self):
+        with patch("edai_generator.streaming.delete_topics") as delete:
+            for speed, rate in ((float("nan"), 1), (1, float("inf"))):
+                with self.assertRaises(ValueError):
+                    produce_stream(self.root, speed=speed, max_rate=rate, fresh_topics=True)
+            delete.assert_not_called()
+
     def test_kafka_delivery_error_not_silent(self):
         """An asynchronous broker failure must fail the command and evidence report."""
         with patch("edai_generator.streaming.ensure_topics"),                 patch("confluent_kafka.Producer", return_value=FakeProducer(fail=True)),                 patch("edai_generator.streaming.topic_message_counts", return_value={}):
@@ -385,7 +439,9 @@ class GeneratorTests(unittest.TestCase):
         with patch.dict(os.environ, credentials), patch("boto3.client", return_value=fake):
             first = upload_run(self.root, "http://mock", prefix="test/run")
             self.assertEqual(fake.writes[-1], "test/run/_READY.json")
-            second = upload_run(self.root, "http://mock", prefix="test/run")
+            with patch.object(fake, "head_object", wraps=fake.head_object) as head:
+                second = upload_run(self.root, "http://mock", prefix="test/run")
+                self.assertEqual(head.call_count, first["uploaded_files"])
         self.assertTrue(first["passed"])
         self.assertGreater(first["uploaded_files"], 0)
         self.assertEqual(second["uploaded_files"], 0)

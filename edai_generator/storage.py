@@ -45,16 +45,17 @@ def upload_run(root, endpoint, bucket="source-department", prefix=None):
     from botocore.exceptions import ClientError
 
     root, cfg, manifest = load_completed_run(root)
-    prefix =(prefix or f"synthetic/{root.name}").strip("/")
+    prefix = (prefix or f"synthetic/{root.name}").strip("/")
     if not prefix or ".." in prefix.split("/"):
         raise ValueError("Choose a nonempty source prefix without '..'")
     s3 = s3_client(endpoint, bucket)
     transfer = TransferConfig(multipart_threshold=64 * 1024 * 1024,
                               multipart_chunksize=64 * 1024 * 1024, max_concurrency=4)
     inventory_hash = sha256_file(root / "file_index.jsonl")
+    fingerprint = cfg.fingerprint()
     try:
         previous = json.loads(s3.get_object(Bucket=bucket, Key=f"{prefix}/_READY.json")["Body"].read())
-        if previous.get("source_fingerprint") != cfg.fingerprint() or previous.get("file_index_sha256") != inventory_hash:
+        if previous.get("source_fingerprint") != fingerprint or previous.get("file_index_sha256") != inventory_hash:
             raise ValueError("This MinIO prefix already contains a different completed dataset; choose --prefix with a new run name")
     except ClientError as exc:
         if str(exc.response["Error"]["Code"]) not in ("404", "NoSuchKey", "NotFound"):
@@ -75,18 +76,20 @@ def upload_run(root, endpoint, bucket="source-department", prefix=None):
             except ClientError as exc:
                 if str(exc.response["Error"]["Code"]) not in ("404", "NoSuchKey", "NotFound"):
                     raise
-            if remote and remote.get("Metadata", {}).get("source-fingerprint") != cfg.fingerprint():
+            if remote and remote.get("Metadata", {}).get("source-fingerprint") != fingerprint:
                 raise ValueError(f"Existing object belongs to another source; choose a new prefix: {key}")
             if remote and remote["ContentLength"] == entry["bytes"] and remote.get("Metadata", {}).get("sha256") == entry["sha256"]:
                 skipped += 1
             else:
                 s3.upload_file(str(path), bucket, key,
-                               ExtraArgs={"Metadata": {"sha256": entry["sha256"], "source-fingerprint": cfg.fingerprint()}},
+                               ExtraArgs={"Metadata": {"sha256": entry["sha256"], "source-fingerprint": fingerprint}},
                                Config=transfer)
                 uploaded += 1
-            checked = s3.head_object(Bucket=bucket, Key=key)
-            if checked["ContentLength"] != entry["bytes"] or checked.get("Metadata", {}).get("sha256") != entry["sha256"]:
-                raise RuntimeError(f"Remote metadata verification failed: {key}")
+                checked = s3.head_object(Bucket=bucket, Key=key)
+                metadata = checked.get("Metadata", {})
+                if (checked["ContentLength"] != entry["bytes"] or metadata.get("sha256") != entry["sha256"]
+                        or metadata.get("source-fingerprint") != fingerprint):
+                    raise RuntimeError(f"Remote metadata verification failed: {key}")
             verified_bytes += entry["bytes"]
             if (uploaded + skipped) % 100 == 0:
                 print(json.dumps({"uploaded": uploaded, "skipped": skipped,
@@ -95,7 +98,7 @@ def upload_run(root, endpoint, bucket="source-department", prefix=None):
         raise RuntimeError("Uploaded byte total does not match the completed source")
     for name in ("manifest.json", "config.json", "file_index.jsonl"):
         s3.upload_file(str(root / name), bucket, f"{prefix}/metadata/{name}")
-    ready = {"source_fingerprint": cfg.fingerprint(), "file_index_sha256": inventory_hash,
+    ready = {"source_fingerprint": fingerprint, "file_index_sha256": inventory_hash,
              "physical_source_bytes": verified_bytes,
              "files": uploaded + skipped, "source_prefix": f"{prefix}/source/offline/",
              "manifest_key": f"{prefix}/metadata/manifest.json"}

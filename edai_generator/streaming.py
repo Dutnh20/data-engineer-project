@@ -3,6 +3,7 @@
 from collections import Counter
 from datetime import datetime, timedelta
 import json
+import math
 from pathlib import Path
 import sqlite3
 import time
@@ -272,8 +273,8 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
     """
     from confluent_kafka import Producer
     root, cfg, _ = load_completed_run(root)
-    if speed < 0 or max_rate <= 0:
-        raise ValueError("speed must be nonnegative and max_rate positive")
+    if not math.isfinite(speed) or not math.isfinite(max_rate) or speed < 0 or max_rate <= 0:
+        raise ValueError("speed must be finite and nonnegative and max_rate finite and positive")
     if clock not in ("historical", "wall") or (clock == "wall" and speed != 1):
         raise ValueError("clock must be historical or wall; wall clock requires --speed 1")
     if fresh_topics and append:
@@ -281,8 +282,10 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
     folder = root / "stream"
     plan = folder / "events.jsonl"
     info = json.loads((folder / "plan_report.json").read_text(encoding="utf-8"))
-    if info["config_fingerprint"] != cfg.fingerprint() or sha256_file(plan) != info["plan_sha256"]:
+    fingerprint = cfg.fingerprint()
+    if info["config_fingerprint"] != fingerprint or sha256_file(plan) != info["plan_sha256"]:
         raise ValueError("Stream plan changed or belongs to another configuration")
+    source_header = fingerprint.encode()
     topics = list(info["original_events_by_topic"])
     deleted = delete_topics(bootstrap, topics) if fresh_topics else []
     before = topic_message_counts(bootstrap, topics)
@@ -328,10 +331,10 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
                 while True:
                     try:
                         producer.produce(record["topic"], key=record["key"].encode(), value=value,
-                                         on_delivery=ack, headers={"source_fingerprint": cfg.fingerprint().encode()})
+                                         on_delivery=ack, headers={"source_fingerprint": source_header})
                         break
                     except BufferError:
-                        producer.poll(0.2)
+                        producer.poll(0.2)  # a dead broker ends this loop: delivery.timeout.ms fills `errors`
                         if errors:
                             raise RuntimeError(errors[0])
                 sent += 1
