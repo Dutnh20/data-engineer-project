@@ -197,8 +197,8 @@ spec:
               - name: Authorization
                 value: ""
 ---
-# Web API (R43): chỉ mở REST /v1/ của feature-mcp. /mcp đi qua MCP gateway trong cluster (T43); /metrics, /healthz,
-# /readyz không ra ngoài. Không giới hạn theo IP ở đây vì Locust (T41) chạy từ một máy; mỗi request phải có API key.
+# Web API (R43): chỉ mở REST /v1/. /mcp đi qua MCP gateway trong cluster (T43); /events của drift-api, /metrics, /healthz,
+# /readyz không ra ngoài. Route của feature-mcp cần API key và không giới hạn theo IP vì Locust (T41) chạy từ một máy.
 apiVersion: k8s.nginx.org/v1
 kind: VirtualServer
 metadata:
@@ -213,13 +213,36 @@ spec:
       cluster-issuer: ${CLUSTER_ISSUER}
     redirect:
       enable: true
-  policies:
-    - name: api-key
   upstreams:
     - name: feature-mcp
       service: feature-mcp
       port: 80
+    - name: ml-mcp
+      service: ml-mcp
+      port: 80
+    - name: drift-api
+      service: drift-api
+      port: 80
   routes:
     - path: /v1/
+      policies:
+        - name: api-key
       action:
         pass: feature-mcp
+    # Lấy feature theo ID rồi gọi model (ml-mcp), và drift: username/password, 10 request/giây mỗi IP.
+    - path: /v1/customers/
+      policies:
+        - name: basic-auth
+          namespace: ingress
+        - name: rate-limit
+          namespace: ingress
+      action:
+        pass: ml-mcp
+    - path: /v1/drift
+      policies:
+        - name: basic-auth
+          namespace: ingress
+        - name: rate-limit
+          namespace: ingress
+      action:
+        pass: drift-api

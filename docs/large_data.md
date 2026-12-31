@@ -61,6 +61,10 @@ và thêm dung lượng kiểm tra/xử lý; kiểm tra cả ổ chứa output v
 Từ 09/12/2026, MinIO lưu dữ liệu ở `output\minio` (bind mount trong `compose.yaml`) thay vì volume trong ổ ảo của Docker Desktop
 (mặc định nằm ở ổ C:), nên bản upload nằm cùng ổ với repo. Volume cũ `edai-synthetic_minio_data` được giữ lại làm bản sao lưu.
 
+Ngày 25/12/2026 các file Parquet của bộ 100 GB đã được **xóa khỏi máy** vì ổ D: đầy. Bằng chứng vẫn còn: kết quả kiểm tra 41/41 ở
+[full_100gb_validation.json](../evidence/full_100gb_validation.json). Trên máy giữ lại `output/full_100gb_meta/` gồm config, manifest và
+SHA256 của từng file; sinh lại bằng cùng config thì đối chiếu được với danh sách đó.
+
 Bộ 100 GB sinh ngày 14/12/2026 **không upload lên MinIO**: sau khi sinh, ổ D: chỉ còn khoảng 101 GB trống, không đủ cho
 thêm một bản 100 GB cùng file tạm của validator. Yêu cầu "lưu dữ liệu sau khi sinh để ingest vào Bronze" được chứng minh
 bằng bộ `smoke` và `ml_history` (upload vào bucket `source-department`, xem [pipeline_01_bronze.md](pipeline_01_bronze.md));
@@ -68,7 +72,8 @@ DP1 đọc MinIO theo cùng một cách với mọi kích thước dữ liệu.
 
 `min_free_gb` là ngưỡng dừng trước khi bắt đầu lô, không phải cơ chế bảo đảm lô
 tiếp theo luôn vừa phần trống. Nếu ổ đầy giữa lô, giải phóng chỗ rồi resume.
-Validator DuckDB full scan có thể dùng disk tạm trong `_validation_tmp/` (tự xóa sau khi chạy); các phép
+Validator DuckDB full scan có thể dùng disk tạm trong `_validation_tmp_*/` (tự xóa sau khi chạy; nếu tiến trình bị kill
+thì xóa tay, vì mỗi lần chạy dùng một thư mục riêng); các phép
 DISTINCT, join, window trên quy mô lớn vẫn cần tài nguyên đáng kể. Với bộ 100GB nên tăng tài nguyên:
 `validate --out /data/full --memory-limit 4GB --threads 4` (hoặc cao hơn nếu máy cho phép).
 
@@ -78,7 +83,7 @@ trên toàn bảng sẽ chạy theo từng khoảng khóa, nên file tạm khôn
 duckdb/pyarrow với image:
 `python -m edai_generator validate --out output/full --memory-limit 4GB --threads 4 --chunks 16`.
 DuckDB cần khoảng 1 GB cho mỗi thread; 4 GB với 2 thread vẫn hết bộ nhớ ở bước đếm DISTINCT payments.
-Khi chạy, file tạm trong `_validation_tmp/` có lúc lên khoảng 30–40 GB (tự xoá sau mỗi truy vấn), nên giữ ổ còn trống ít nhất 50 GB.
+Khi chạy, file tạm trong `_validation_tmp_*/` có lúc lên khoảng 30–40 GB (tự xoá sau mỗi truy vấn), nên giữ ổ còn trống ít nhất 50 GB.
 
 Sinh bộ 100GB chạy một luồng; ước tính khoảng 15–18 giờ (đo khoảng 140 byte Parquet mỗi đơn,
 cần khoảng 716 triệu đơn). Có thể chia làm nhiều đợt bằng `--resume`.

@@ -54,8 +54,10 @@ def main():
             df = spark.read.parquet(tables[name]["path"])
             tmp = out / f"_tmp_{name}"
             shutil.rmtree(tmp, ignore_errors=True)
-            df.coalesce(1).write.option("header", "true").option("timestampFormat", "yyyy-MM-dd HH:mm:ss") \
-                .option("nullValue", "").csv(str(tmp))
+            # Gold rotates Parquet every 500k records. COPY consumes one CSV per table.
+            (df.coalesce(1).write.option("maxRecordsPerFile", 0)
+                .option("header", "true").option("timestampFormat", "yyyy-MM-dd HH:mm:ss")
+                .option("escape", '"').option("nullValue", "").csv(str(tmp)))
             parts = sorted(tmp.glob("part-*.csv"))
             if len(parts) != 1:
                 raise RuntimeError(f"{name}: cần đúng 1 file CSV, có {len(parts)} (driver và executor phải chung /data)")

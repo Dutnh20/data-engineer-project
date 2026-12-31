@@ -3,12 +3,14 @@
 # Chạy lại được nhiều lần (helm upgrade --install, kubectl apply).
 # Cần: kubectl trỏ vào cluster, helm >= 3.8 (OCI), envsubst; Vault đã có secret ở các file có comment "vault kv put".
 #
-#   install.sh [base|observability|ml|mcp|llm-serve|llm|agents|registry|routes|all]   (mặc định all)
+#   install.sh [base|observability|ml|eventing|mesh|mcp|llm-serve|llm|agents|registry|routes|all]   (mặc định all)
 #     base   : bước 1-4, namespace/CRD, ESO + Vault store, cert-manager, monitoring, NGINX (T07)
 #     observability : log (T09: ECK, Fluent Bit) và trace (T10: OTel Collector, Jaeger), cần secret/edai/elastic trong Vault
 #     ml     : MLflow (T22), Kubeflow Pipelines (T23); MLflow cần Postgres/MinIO ở Service data/postgres, data/minio
 #              và secret/edai/mlflow, pipeline huấn luyện (T24) cần secret/edai/ml-training trong Vault;
-#              KServe (T26) chế độ Standard
+#              KServe (T26) chế độ Standard; Kubeflow Trainer cho huấn luyện nhiều node
+#     eventing : Knative Eventing + broker nhận sự kiện suy luận của KServe, chuyển tới drift-api; cần stage ml
+#     mesh   : Istio ambient cho đường ml-mcp -> model: quyền theo ServiceAccount, chia trọng số A/B; cần stage ml
 #     mcp    : MCP gateway (T43): agentgateway + infra/k8s/mcp/gateway.yaml, cần secret/edai/mcp-agent-keys trong Vault;
 #              3 MCP server là release Helm do CI / infra/local/cluster.sh mcp deploy (tag image = bản build)
 #     llm-serve : LLM serving (T27): CRD GAIE, router llm-d (EPP + Envoy), vLLM (helm/llm-server)
@@ -24,7 +26,7 @@
 set -euo pipefail
 stage=${1:-all}
 target=${EDAI_TARGET:-cloud}
-case "$stage" in base|observability|ml|mcp|llm-serve|llm|agents|registry|routes|all) ;; *) echo "usage: $0 [base|observability|ml|mcp|llm-serve|llm|agents|registry|routes|all]" >&2; exit 2 ;; esac
+case "$stage" in base|observability|ml|eventing|mesh|mcp|llm-serve|llm|agents|registry|routes|all) ;; *) echo "usage: $0 [base|observability|ml|eventing|mesh|mcp|llm-serve|llm|agents|registry|routes|all]" >&2; exit 2 ;; esac
 if [[ $target == local ]]; then
   : "${VAULT_SERVER:=http://vault.vault.svc:8200}" "${CLUSTER_ISSUER:=edai-local-ca}" "${INGRESS_IP:=}"
   if [[ $stage == routes || $stage == all ]]; then : "${EDAI_DOMAIN:?}"; fi
@@ -123,12 +125,39 @@ if [[ $stage == ml || $stage == all ]]; then
   # Khóa S3 chỉ đọc Gold cho bước load của pipeline huấn luyện (T24).
   kubectl apply -f infra/k8s/ml/ml-training-secret.yaml
   kubectl -n kubeflow wait --for=condition=Ready externalsecret/ml-training --timeout=2m
+  # Huấn luyện nhiều node: bước train của pipeline tạo TrainJob (ml/distributed.py).
+  kubectl apply -f infra/k8s/base/namespaces.yaml
+  up kubeflow-trainer oci://ghcr.io/kubeflow/charts/kubeflow-trainer 2.4.0 kubeflow-system -f $values/kubeflow-trainer.yaml
+  kubectl apply -f infra/k8s/ml/trainer-rbac.yaml
   # KServe chế độ Standard; webhook lấy chứng chỉ từ cert-manager (stage base). Không cài kserve-runtime-configs:
   # predictor là container riêng có model bên trong (infra/k8s/ml/purchase-propensity-isvc.yaml), không dùng
   # ServingRuntime. InferenceService được apply bởi `cluster.sh serve` (local) hoặc CI, vì tag image = version model.
-  kubectl apply -f infra/k8s/base/namespaces.yaml
   up kserve-crd oci://ghcr.io/kserve/charts/kserve-crd v0.21.0 kserve
   up kserve oci://ghcr.io/kserve/charts/kserve-resources v0.21.0 kserve -f $values/kserve.yaml
+fi
+
+if [[ $stage == eventing || $stage == all ]]; then
+  knative=https://github.com/knative/eventing/releases/download/knative-v1.24.1
+  kubectl apply -f $knative/eventing-crds.yaml
+  kubectl wait --for=condition=Established --timeout=1m crd/brokers.eventing.knative.dev crd/triggers.eventing.knative.dev
+  kubectl apply -f $knative/eventing-core.yaml -f $knative/in-memory-channel.yaml -f $knative/mt-channel-broker.yaml
+  kubectl -n knative-eventing wait --for=condition=Available deploy --all --timeout=10m
+  kubectl apply -f infra/k8s/ml/drift-events.yaml
+  kubectl -n kserve-models wait --for=condition=Ready broker/inference trigger/drift-api --timeout=3m
+fi
+
+if [[ $stage == mesh || $stage == all ]]; then
+  # istiod và cni xong trước khi namespace mang nhãn mesh: pod vào mesh lúc chưa có ztunnel thì mất mạng.
+  charts=https://blob.istio.io/istio-release/charts
+  kubectl create namespace istio-system --dry-run=client -o yaml | kubectl apply -f -
+  up istio-base base 1.32.2 istio-system --repo $charts
+  up istiod istiod 1.32.2 istio-system --repo $charts -f $values/istio.yaml
+  up istio-cni cni 1.32.2 istio-system --repo $charts -f $values/istio.yaml
+  up ztunnel ztunnel 1.32.2 istio-system --repo $charts -f $values/istio.yaml
+  kubectl apply -f infra/k8s/ml/model-mesh.yaml
+  kubectl -n kserve-models wait --for=condition=Programmed gateway/waypoint --timeout=3m
+  kubectl apply -f infra/k8s/base/namespaces.yaml
+  dashboard edai-model-ab-dashboard infra/k8s/monitoring/edai-model-ab-dashboard.json # F52
 fi
 
 agentgateway() { # controller shared by the MCP gateway (mcp) and the LLM gateway (llm); each has its own Gateway
@@ -140,6 +169,7 @@ if [[ $stage == mcp || $stage == all ]]; then
   agentgateway
   kubectl apply -f infra/k8s/mcp/gateway.yaml
   dashboard edai-web-api-dashboard infra/k8s/monitoring/edai-web-api-dashboard.json # R46 (T58)
+  dashboard edai-drift-dashboard infra/k8s/monitoring/edai-drift-dashboard.json # F49
 fi
 
 if [[ $stage == llm-serve || $stage == llm || $stage == all ]]; then

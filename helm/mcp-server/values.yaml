@@ -1,10 +1,17 @@
-# Giá trị chung; values/<release>.yaml ghi đè theo service. Tên release = tên service (feature-mcp, rag-mcp, ml-mcp, a2a-delegate).
+# Giá trị chung; values/<release>.yaml ghi đè theo service. Tên release = tên service (feature-mcp, rag-mcp, ml-mcp, a2a-delegate, drift-api).
 image:
   repository: ""   # bắt buộc, đặt ở values/<release>.yaml
   tag: dev         # CI/cluster.sh đặt tag theo nội dung image, để mỗi bản build mới tạo một rolling update
   pullPolicy: IfNotPresent
 
 replicas: 2
+
+# Autoscale theo tải (KEDA): {requestsPerSecond: <request/giây mà mỗi pod gánh>, max: <số pod tối đa>}. Khi đặt, `replicas`
+# là mức tối thiểu và số pod do KEDA giữ.
+autoscale: null
+
+# true: pod ở trong service mesh Istio ambient (infra/helm/install.sh mesh), gọi service khác bằng danh tính ServiceAccount của mình.
+mesh: false
 
 # Thời gian tối đa để pod mới Ready (rag-mcp nạp model embedding ~22 s). Quá hạn thì startupProbe đánh pod hỏng.
 startupSeconds: 60
@@ -28,7 +35,7 @@ resources:
   requests: {cpu: 100m, memory: 384Mi}
   limits: {memory: 1Gi}
 
-# Chỉ gateway (T43), NGINX (REST của feature-mcp, T42) và Prometheus gọi được service; agent không gọi thẳng.
+# Chỉ gateway (T43), NGINX (REST) và Prometheus gọi được service; agent không gọi thẳng.
 allowFromNamespaces:
   - agentgateway-system
   - ingress

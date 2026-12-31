@@ -1,0 +1,9 @@
+# Kubeflow Trainer 2.4.0 (sheet final, F24): chạy TrainJob nhiều node cho pipeline huấn luyện. Chỉ bật runtime XGBoost; image
+# của runtime không được dùng, vì mỗi TrainJob chỉ định image edai/ml của pipeline (ml/distributed.py).
+manager:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}
+runtimes:
+  xgboostDistributed:
+    enabled: true

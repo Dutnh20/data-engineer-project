@@ -83,4 +83,29 @@ trước và sau).
 
 - `lakehouse_compact.py`: chạy thật trên `ml_gold_v1` ngày 09/12/2026 (mục A).
 - Warehouse: chạy thật trên bộ `smoke` ngày 05/12/2026 (mục B); `export_warehouse.py`, `schema.sql`, `load.sql` nạp đủ 5 bảng.
-  Chưa đo lại trên `ml_history`.
+- Ngày 31/12/2026, Spark xuất đủ 5 bảng của `ml_gold_v1` từ bộ `ml_history`. PostgreSQL nạp đúng
+  21.500 khách hàng (gồm các phiên bản SCD2), 10.000 sản phẩm, 378 ngày, 200.000 đơn và 500.210 dòng hàng.
+  Giới hạn 500.000 bản ghi mỗi tệp trước đây khiến Spark tạo hai tệp cho bảng dòng hàng dù dùng `coalesce(1)`.
+  Bước ghi CSV nay bỏ giới hạn đó và dùng dấu nháy kép để escape theo định dạng COPY của PostgreSQL.
+
+### Đo index trên ml_history
+
+PostgreSQL 16.16 chạy trong container riêng, không mở cổng. Sau khi đối chiếu số dòng và chạy
+`VACUUM ANALYZE`, mỗi giai đoạn chạy khởi động một lần rồi lấy trung vị 5 lượt `EXPLAIN ANALYZE`.
+
+| Truy vấn | Trước index (ms) | Sau index (ms) |
+|---|---:|---:|
+| Q1 tra đơn hàng | 18,235 | 0,374 |
+| Q2 doanh thu theo thành phố | 7,840 | 0,592 |
+| Q3 đơn của một khách | 15,249 | 0,100 |
+| Q4 dòng hàng của sản phẩm | 53,721 | 1,448 |
+
+Các index chiếm thêm 37.388.288 byte. [Số đo từng lượt và kế hoạch thực thi](../evidence/warehouse_ml_gold_v1.json)
+phản ánh tải đọc với cache đã ấm trên máy lab. Chưa đo tải ghi đồng thời hay hiệu năng trên bộ 100 GB.
+
+Để lặp lại từ thư mục gốc bằng PowerShell, bật MinIO có sẵn snapshot `ml_gold_v1`, dùng thư mục xuất mới và chạy
+
+```powershell
+docker compose -f compose.yaml -f compose.spark.yaml --profile spark run --rm --no-deps -v "${PWD}/spark_jobs:/opt/app/spark_jobs:ro" --entrypoint /opt/spark/bin/spark-submit spark-job --master 'local[2]' --driver-memory 2g /opt/app/spark_jobs/export_warehouse.py --gold-version ml_gold_v1 --out /data/warehouse_ml_test
+python -X utf8 scripts/benchmark_warehouse.py output/warehouse_ml_test output/warehouse_ml_test/result.json
+```

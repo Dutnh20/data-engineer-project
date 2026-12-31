@@ -9,7 +9,7 @@ services:
     profiles: ["airflow"]
     depends_on:
       minio:
-        condition: service_started
+        condition: service_healthy
     environment:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
@@ -54,10 +54,19 @@ services:
         # DB nằm trong volume airflow_home: user đã có thì đặt lại mật khẩu theo .env, chưa có thì tạo.
         airflow users reset-password --username "$$AIRFLOW_ADMIN_USER" --password "$$AIRFLOW_ADMIN_PASSWORD" ||
           airflow users create --username "$$AIRFLOW_ADMIN_USER" --password "$$AIRFLOW_ADMIN_PASSWORD" --firstname Lab --lastname Admin --role Admin --email admin@example.com
-        airflow scheduler &
+        # Scheduler chết thì tắt luôn webserver (PID 1): container thoát và Docker bật lại cả hai.
+        { airflow scheduler || true; kill 1; } &
         exec airflow webserver --port 8080
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/health"]
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import json, sys, urllib.request
+          with urllib.request.urlopen("http://localhost:8080/health", timeout=5) as response:
+              health = json.load(response)
+          sys.exit(0 if all(health[key]["status"] == "healthy" for key in ("metadatabase", "scheduler")) else 1)
       interval: 30s
       timeout: 10s
       retries: 5

@@ -17,9 +17,12 @@ items:
   - {apiVersion: v1, kind: Namespace, metadata: {name: feature-store}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: ml}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: kubeflow}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: kubeflow-system}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: mcp}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: kserve}}
-  - {apiVersion: v1, kind: Namespace, metadata: {name: kserve-models}}
+  # Trong service mesh, mọi lời gọi tới model đi qua waypoint (infra/k8s/ml/model-mesh.yaml)
+  - {apiVersion: v1, kind: Namespace, metadata: {name: kserve-models, labels: {istio.io/dataplane-mode: ambient, istio.io/use-waypoint: waypoint}}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: istio-system}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: llm}}
   - {apiVersion: v1, kind: Namespace, metadata: {name: agentgateway-system}}
   # Agent của kagent 1.x nằm ở đây (T45-T47); nhãn cho phép chúng dùng ModelConfig chung edai-default (T34)

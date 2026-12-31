@@ -1,0 +1,17 @@
+# Istio ambient 1.32.2 (sheet final, F54), dùng chung cho istiod, cni và ztunnel. Ambient: mTLS và quyền theo ServiceAccount do
+# ztunnel (một DaemonSet) làm, không chèn sidecar vào pod; route theo trọng số do một waypoint ở namespace kserve-models làm.
+# Chỉ pod/namespace có nhãn istio.io/dataplane-mode=ambient ở trong mesh: ml-mcp và kserve-models.
+profile: ambient
+pilot: # istiod
+  autoscaleEnabled: false
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+resources: # ztunnel, cni
+  requests: {cpu: 20m, memory: 48Mi}
+  limits: {memory: 256Mi}
+global:
+  waypoint:
+    resources:
+      requests: {cpu: 20m, memory: 64Mi}
+      limits: {memory: 256Mi}

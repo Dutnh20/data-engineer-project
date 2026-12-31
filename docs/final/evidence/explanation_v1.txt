@@ -1,0 +1,36 @@
+# Giải thích một dự đoán (F57), 25/12/2026: GET /v1/customers/7/purchase-propensity/explanation
+{
+ "customer_id": 7,
+ "probability": 0.4312593638896942,
+ "model_version": "13",
+ "features_as_of": "2025-01-02T00:00:00Z",
+ "base_probability": 0.14542836533867923,
+ "reasons": [
+  {
+   "feature": "f_customer_total_orders_90d",
+   "value": 23.0,
+   "effect": 1.4402778148651123
+  },
+  {
+   "feature": "f_customer_total_spend_vnd_90d",
+   "value": 871952000.0,
+   "effect": 0.04887465015053749
+  },
+  {
+   "feature": "f_customer_days_since_last_order",
+   "value": 1.0,
+   "effect": 0.02811652235686779
+  },
+  {
+   "feature": "f_customer_completed_orders_90d",
+   "value": 19.0,
+   "effect": -0.020385852083563805
+  },
+  {
+   "feature": "f_customer_avg_order_value_vnd_90d",
+   "value": 45892210.526315786,
+   "effect": -0.0026811216957867146
+  }
+ ]
+}
+kiểm: logit(base) + tổng effect = -0.2767 ; logit(probability) = -0.2767

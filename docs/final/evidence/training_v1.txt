@@ -1,0 +1,20 @@
+# Pipeline purchase-propensity-training, 25/12/2026, k3d local. Lệnh: bash infra/local/cluster.sh train
+{"run_id": "0d1a67f0-2aa2-41cb-8c72-791720199a11", "state": "SUCCEEDED", "steps": {"train-model": "SUCCEEDED", "promote-model": "SUCCEEDED", "split-data": "SUCCEEDED", "evaluate-model": "SUCCEEDED", "load-data": "SUCCEEDED", "register-model": "SUCCEEDED"}}
+
+== TrainJob
+train-0d1a67f0-2aa2 runtime=xgboost-distributed nodes=2 Complete=True
+train-0d1a67f0-2aa2-node-0-0-lwbn4                                      Succeeded
+train-0d1a67f0-2aa2-node-0-1-vrbgv                                      Succeeded
+-- pod/train-0d1a67f0-2aa2-node-0-0-lwbn4
+[10:26:42] Task 0 got rank 0
+{"rank": 0, "workers": 2, "own_rows": 230000, "trees": 97, "seconds": 1.5}
+-- pod/train-0d1a67f0-2aa2-node-0-1-vrbgv
+[10:26:42] Task 1 got rank 1
+{"rank": 1, "workers": 2, "own_rows": 230000, "trees": 97, "seconds": 1.5}
+
+== load-data: version DVC
+{"data_version": "0bf01daba8503e7cf08f05c26b891d65.dir", "files": 34, "uploaded": 35}
+
+== MLflow
+production 13: gate passed; test_log_loss 0.3707 vs baseline 0.4157 and production v12 0.3708 (baseline 0.4157); test_roc_auc 0.6993 vs min_auc 0.65
+run của v13: dataset/training_frame.dvc, drift/profile.json, tag data_version 0bf01daba8503e7cf08f05c26b891d65.dir

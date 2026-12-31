@@ -1,0 +1,16 @@
+# Bước train của pipeline KFP (service account pipeline-runner) tạo một TrainJob rồi chờ nó xong (ml/distributed.py).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: trainjob-runner
+  namespace: kubeflow
+rules:
+  - {apiGroups: [trainer.kubeflow.org], resources: [trainjobs], verbs: [create, get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: trainjob-runner
+  namespace: kubeflow
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: trainjob-runner}
+subjects: [{kind: ServiceAccount, name: pipeline-runner, namespace: kubeflow}]

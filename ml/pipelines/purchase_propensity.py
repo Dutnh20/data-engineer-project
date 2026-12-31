@@ -1,6 +1,7 @@
 """KFP pipeline purchase-propensity-training (T24, R13): load_data -> split_data -> train_model -> evaluate_model
 -> register_model -> promote_model (T25, R14). Every step runs in the edai/ml image (ml/Dockerfile) and calls
-ml.training or ml.promotion.
+the modules of ml/. train_model trains on several pods through Kubeflow Trainer (ml/distributed.py), and load_data
+stores the training frame as an incremental DVC version (ml/data_version.py).
 
     python -m ml.pipelines.purchase_propensity compile ml/pipelines/purchase_propensity.yaml
     python -m ml.pipelines.purchase_propensity submit [--feat-version ml_feat_v1 ...]   # in-cluster, see below
@@ -24,15 +25,20 @@ component = functools.partial(dsl.component, base_image=IMAGE, install_kfp_packa
 
 @component
 def load_data(feat_version: str, horizon_days: int, frame: Output[Dataset]) -> str:
-    """Point-in-time features (Feast offline store, feature service purchase_model_v1) and 7-day labels."""
+    """Label table joined with point-in-time features (Feast offline store, feature service purchase_model_v1), stored
+    as a DVC version: only the snapshots that changed since earlier versions are uploaded."""
     import json
+    import os
     from datetime import timedelta
 
-    from ml import training
+    from ml import data_version, training
 
     df, info = training.load_frame(feat_version, timedelta(days=horizon_days))
     df.to_parquet(frame.path, index=False)
-    frame.metadata.update(info)
+    version = data_version.push(df, "s3://ml-data/dvc", os.environ["FEAST_S3_ENDPOINT"])
+    print(json.dumps({"data_version": version["version"], "files": version["files"], "uploaded": version["pushed"]}))
+    info["dvc"] = version
+    frame.metadata.update({**info, "dvc": version["version"]})
     return json.dumps(info)
 
 
@@ -53,20 +59,22 @@ def split_data(frame: Input[Dataset], gap_days: int, train: Output[Dataset], val
 
 
 @component
-def train_model(train: Input[Dataset], validation: Input[Dataset], max_iter: int, learning_rate: float,
-                max_leaf_nodes: int, model: Output[Model], metrics: Output[Metrics]):
-    """HistGradientBoostingClassifier on the training set; validation metrics for the KFP UI."""
+def train_model(train: Input[Dataset], validation: Input[Dataset], n_estimators: int, learning_rate: float,
+                max_leaves: int, nodes: int, image: str, kfp_run_id: str, model: Output[Model],
+                metrics: Output[Metrics]):
+    """Distributed XGBoost: a TrainJob with `nodes` pods, each on its own shard; validation metrics for the KFP UI."""
     import joblib
     import pandas as pd
 
-    from ml import training
+    from ml import distributed, training
 
-    fit = pd.read_parquet(train.path)
-    clf = training.train_model(fit, {"max_iter": max_iter, "learning_rate": learning_rate,
-                                     "max_leaf_nodes": max_leaf_nodes})
-    scores = training.evaluate(clf, pd.read_parquet(validation.path), prior=fit[training.LABEL].mean())
+    fit, val = pd.read_parquet(train.path), pd.read_parquet(validation.path)
+    clf = distributed.fit(fit, val, {"n_estimators": n_estimators, "learning_rate": learning_rate,
+                                     "max_leaves": max_leaves}, f"train-{kfp_run_id[:13]}", image, nodes)
+    scores = training.evaluate(clf, val, prior=fit[training.LABEL].mean())
     joblib.dump(clf, model.path)
-    model.metadata.update({"framework": "scikit-learn", "features": list(clf.feature_names_in_)})
+    model.metadata.update({"framework": "xgboost", "nodes": nodes, "trees": clf.best_iteration + 1,
+                           "features": list(clf.feature_names_in_)})
     for name in ("roc_auc", "pr_auc", "log_loss"):
         metrics.log_metric(f"validation_{name}", scores[name])
 
@@ -89,43 +97,47 @@ def evaluate_model(model: Input[Model], train: Input[Dataset], test: Input[Datas
 
 
 @component
-def register_model(model: Input[Model], frame: Input[Dataset], dataset_info: str, test_metrics: str,
-                   model_name: str, kfp_run_id: str) -> str:
-    """MLflow run (params, test metrics, training dataset with digest, frame snapshot) and a new version of the
-    registered model. Returns the version."""
+def register_model(model: Input[Model], frame: Input[Dataset], test: Input[Dataset], dataset_info: str,
+                   test_metrics: str, model_name: str, kfp_run_id: str) -> str:
+    """MLflow run (params, test metrics, training dataset with digest and DVC pointer, drift profile) and a new version
+    of the registered model. Returns the version."""
     import json
-    import shutil
-    import tempfile
 
     import joblib
     import mlflow
     import pandas as pd
     from mlflow.models import infer_signature
 
-    from ml import training
+    from ml import drift, training
 
     info, scores = json.loads(dataset_info), json.loads(test_metrics)
     clf, df = joblib.load(model.path), pd.read_parquet(frame.path)
-    X = df[list(clf.feature_names_in_)]
+    seen = pd.read_parquet(test.path)[list(clf.feature_names_in_)]
     mlflow.set_experiment(model_name)
     with mlflow.start_run(run_name=f"kfp-{kfp_run_id[:8]}"):
         mlflow.set_tags({"kfp_run_id": kfp_run_id, "feat_version": info["feat_version"],
-                         "gold_version": info["gold_version"], "feature_service": info["feature_service"]})
-        mlflow.log_params({**clf.get_params(), "horizon_days": info["horizon_days"],
+                         "gold_version": info["gold_version"], "feature_service": info["feature_service"],
+                         "data_version": info["dvc"]["version"]})
+        mlflow.log_params({**{k: v for k, v in clf.get_params().items() if v is not None},
+                           "trees": clf.best_iteration + 1, "train_nodes": model.metadata["nodes"],
+                           "horizon_days": info["horizon_days"],
                            "snapshots": f"{info['first_snapshot']}..{info['last_snapshot']}"})
         mlflow.log_metrics({f"test_{k}": v for k, v in scores.items()})
         mlflow.log_input(mlflow.data.from_pandas(df, source=info["features_path"], targets=training.LABEL,
                                                  name=f"{info['feature_service']}@{info['feat_version']}",
                                                  digest=info["digest"]), context="training")
-        snapshot = f"{tempfile.mkdtemp()}/training_frame.parquet"
-        shutil.copy(frame.path, snapshot)
-        mlflow.log_artifact(snapshot, artifact_path="dataset")  # the exact rows behind the digest
-        # skops refuses TreePredictor by default (its node indices are not bounds-checked). This file is written
-        # by this step into our own MLflow, so that one type is trusted; MLmodel records it for the loader (T26).
+        # The exact rows behind the digest: ml.data_version.pull(<this file>) restores them.
+        mlflow.log_text(info["dvc"]["pointer"], "dataset/training_frame.dvc")
+        # Drift (drift-api, DAG edai_drift) is measured against the test period: the days on which the quality above
+        # was measured. The training period is not a fair reference: days_since_last_order grows with the length of
+        # the history, and its PSI against the training period is above the threshold without any real drift.
+        mlflow.log_dict(drift.profile({**seen, "prediction": clf.predict_proba(seen)[:, 1]}), "drift/profile.json")
+        # MLflow loads only trusted types from a model file. This one is written by this step into our own MLflow;
+        # MLmodel records the types for the loader (T26).
         logged = mlflow.sklearn.log_model(
-            clf, name="model", registered_model_name=model_name, input_example=X.head(3),
-            signature=infer_signature(X.head(200), clf.predict_proba(X.head(200))[:, 1]),
-            skops_trusted_types=["sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"])
+            clf, name="model", registered_model_name=model_name, input_example=seen.head(3),
+            signature=infer_signature(seen.head(200), clf.predict_proba(seen.head(200))[:, 1]),
+            skops_trusted_types=training.SKOPS_TYPES)
     return str(logged.registered_model_version)
 
 
@@ -147,23 +159,25 @@ def promote_model(model_name: str, version: str, min_auc: float) -> str:
 @dsl.pipeline(name="purchase-propensity-training",
               description="7-day purchase propensity: Feast offline store -> time split -> train -> evaluate -> MLflow"
                           " -> promotion gate")
-def purchase_propensity(feat_version: str = "ml_feat_v1", horizon_days: int = 7, max_iter: int = 200,
-                        learning_rate: float = 0.1, max_leaf_nodes: int = 31,
+def purchase_propensity(feat_version: str = "ml_feat_v1", horizon_days: int = 7, n_estimators: int = 400,
+                        learning_rate: float = 0.05, max_leaves: int = 15, nodes: int = 2,
                         model_name: str = "purchase-propensity", min_auc: float = 0.65):
     """KFP pipeline: load from the Feast offline store, split by time, train, evaluate, then promote."""
     data = load_data(feat_version=feat_version, horizon_days=horizon_days)
     data.set_memory_request("1Gi").set_memory_limit("2Gi")  # measured peak ~0.9 GiB per point-in-time join
-    data.set_env_variable("FEAST_S3_ENDPOINT", MINIO)
-    kubernetes.use_secret_as_env(data, secret_name="ml-training", secret_key_to_env={
-        "s3-access-key": "AWS_ACCESS_KEY_ID", "s3-secret-key": "AWS_SECRET_ACCESS_KEY"})
     parts = split_data(frame=data.outputs["frame"], gap_days=horizon_days)
-    fit = train_model(train=parts.outputs["train"], validation=parts.outputs["validation"], max_iter=max_iter,
-                      learning_rate=learning_rate, max_leaf_nodes=max_leaf_nodes)
+    fit = train_model(train=parts.outputs["train"], validation=parts.outputs["validation"], n_estimators=n_estimators,
+                      learning_rate=learning_rate, max_leaves=max_leaves, nodes=nodes, image=IMAGE,
+                      kfp_run_id=dsl.PIPELINE_JOB_ID_PLACEHOLDER)
     scores = evaluate_model(model=fit.outputs["model"], train=parts.outputs["train"], test=parts.outputs["test"])
-    register = register_model(model=fit.outputs["model"], frame=data.outputs["frame"],
+    register = register_model(model=fit.outputs["model"], frame=data.outputs["frame"], test=parts.outputs["test"],
                               dataset_info=data.outputs["Output"], test_metrics=scores.outputs["Output"],
                               model_name=model_name, kfp_run_id=dsl.PIPELINE_JOB_ID_PLACEHOLDER)
     gate = promote_model(model_name=model_name, version=register.output, min_auc=min_auc)
+    for task in (data, fit):
+        task.set_env_variable("FEAST_S3_ENDPOINT", MINIO)
+        kubernetes.use_secret_as_env(task, secret_name="ml-training", secret_key_to_env={
+            "s3-access-key": "AWS_ACCESS_KEY_ID", "s3-secret-key": "AWS_SECRET_ACCESS_KEY"})
     for task in (register, gate):
         task.set_env_variable("MLFLOW_TRACKING_URI", MLFLOW)
     for task in (parts, fit, scores, register, gate):
@@ -197,14 +211,14 @@ def main() -> None:
     run.add_argument("--host", default="http://ml-pipeline.kubeflow.svc.cluster.local:8888")
     run.add_argument("--feat-version", default="ml_feat_v1")
     run.add_argument("--horizon-days", type=int, default=7)
-    run.add_argument("--max-iter", type=int, default=200)
+    run.add_argument("--n-estimators", type=int, default=400)
     run.add_argument("--timeout", type=int, default=3600)
     args = parser.parse_args()
     if args.command == "compile":
         compiler.Compiler().compile(purchase_propensity, args.path)
     else:
         submit(args.host, {"feat_version": args.feat_version, "horizon_days": args.horizon_days,
-                           "max_iter": args.max_iter}, args.timeout)
+                           "n_estimators": args.n_estimators}, args.timeout)
 
 
 if __name__ == "__main__":

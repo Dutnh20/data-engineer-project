@@ -57,10 +57,9 @@ def model(tmp_path_factory):
     df = pd.DataFrame(rng.normal(size=(400, 3)), columns=NAMES)
     df.loc[::7, "days_since_last_order"] = np.nan
     df[training.LABEL] = (df["orders_90d"] + rng.normal(scale=0.5, size=400) > 0).astype(int)
-    clf = training.train_model(df, {"max_iter": 20})
+    clf = training.train_model(df[:300], df[300:], {"n_estimators": 20})
     path = str(tmp_path_factory.mktemp("m") / "model")
-    mlflow.sklearn.save_model(clf, path, skops_trusted_types=[
-        "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"])
+    mlflow.sklearn.save_model(clf, path, skops_trusted_types=training.SKOPS_TYPES)
     served = predictor.PurchaseModel("purchase-propensity", path, "7")
     assert served.load() and served.ready
     return clf, served, df[NAMES]
@@ -80,3 +79,30 @@ def test_predict_is_idempotent_and_order_free(model):
     row = {"days_since_last_order": None, "revenue_90d": 0.3, "orders_90d": 1.2}
     first = served.predict({"instances": [row]})
     assert served.predict({"instances": [dict(reversed(row.items()))]}) == first
+
+
+def test_explanation_adds_up_to_the_prediction(model):
+    """TreeSHAP is exact: base + the contributions of a row = the log-odds of the probability it returns."""
+    clf, served, X = model
+    rows = X.head(8).astype(object).where(X.head(8).notna(), None).to_dict("records")  # row 0 and 7 miss a feature
+    reply = served.explain({"instances": rows})
+    assert reply["model_version"] == "7"
+    assert reply["predictions"] == served.predict({"instances": rows})["predictions"]
+    assert len(reply["explanations"]) == 8
+    for probability, explanation in zip(reply["predictions"], reply["explanations"]):
+        assert list(explanation["contributions"]) == NAMES
+        total = explanation["base"] + sum(explanation["contributions"].values())
+        assert total == pytest.approx(math.log(probability / (1 - probability)), abs=1e-4)
+
+
+def test_explanation_finds_the_feature_that_matters(model):
+    _, served, _ = model  # the label of the fixture depends on orders_90d only
+    contributions = served.explain({"instances": [dict(zip(NAMES, [2, 0, 0]))]})["explanations"][0]["contributions"]
+    assert max(contributions, key=lambda name: abs(contributions[name])) == "orders_90d"
+    assert contributions["orders_90d"] > 0
+
+
+def test_explanation_rejects_what_predict_rejects(model):
+    _, served, _ = model
+    with pytest.raises(InvalidInput):
+        served.explain({"instances": [{"orders_30d": 1}]})

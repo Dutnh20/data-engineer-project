@@ -54,8 +54,19 @@ def inventory_unchanged(results, store, version, run_id, report):
     """File trong tables/ của run đã công bố phải giống inventory trong report."""
     expected = report.get("output_inventory") or []
     actual = store.listing(f"{version}/_runs/{run_id}/tables/")
-    check(results, "file đã công bố không bị thay đổi (key, size, ETag)",
-          bool(expected) and actual == expected, f"{len(actual)} objects vs {len(expected)} trong report")
+    ok = bool(expected) and actual == expected
+    detail = f"{len(actual)} objects vs {len(expected)} trong report"
+    if not ok:
+        # Cả hai danh sách được sắp xếp theo key. Chỉ tìm sai khác đầu tiên khi có lỗi.
+        for old, new in zip(expected, actual):
+            if old != new:
+                if isinstance(old, dict) and old.get("key") == new["key"]:
+                    fields = ", ".join(k for k in ("bytes", "etag") if old.get(k) != new.get(k))
+                    detail += f" — {new['key']} thay đổi ({fields})"
+                else:
+                    detail += f" — key thực tế {new['key']} khác report"
+                break
+    check(results, "file đã công bố không bị thay đổi (key, size, ETag)", ok, detail)
 
 
 def validate(zone, endpoint, version, bucket, window_days, context=None):

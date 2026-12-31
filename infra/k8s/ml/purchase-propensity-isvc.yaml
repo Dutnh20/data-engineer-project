@@ -13,6 +13,10 @@ spec:
   predictor:
     minReplicas: 2
     maxReplicas: 3
+    # Mỗi lượt dự đoán được ghi bất đồng bộ (input và output) vào broker cho drift-api: infra/k8s/ml/drift-events.yaml.
+    logger:
+      mode: all
+      url: http://broker-ingress.knative-eventing.svc.cluster.local/kserve-models/inference
     scaleMetric: cpu
     scaleTarget: 70
     nodeSelector:

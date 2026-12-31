@@ -1,6 +1,6 @@
 # EDAI K11 — Nền tảng dữ liệu cho một cửa hàng thương mại điện tử
 
-Đồ án Data Engineering gồm hai phần trên cùng một cửa hàng giả lập:
+Đồ án Data Engineering gồm ba phần trên cùng một cửa hàng giả lập:
 
 - **EDAI-1** (rubric `edai-1`, [rubric gốc](docs/rubric_raw.txt)): mọi bản ghi do Python tự sinh (không tải Kaggle, không cào
   web), rồi đi qua pipeline batch và streaming để thành Bronze → Silver → Gold, feature table, kho dữ liệu PostgreSQL và
@@ -8,9 +8,12 @@
 - **EDAI-2** (rubric `edai-2`, [phân tích yêu cầu](docs/plan/01-requirement-analysis.md)): feature store, RAG, huấn luyện và
   phục vụ model, LLM tự host có LoRA, MCP server, ba agent sau các gateway, CI/CD, observability và hạ tầng dạng code. Xem
   mục [EDAI-2](#edai-2-llm-agent-và-mlops).
+- **Final** (rubric `final coursework`, [từng mục](docs/PLAN.md#giai-đoạn-2-final-coursework-100đ)): vòng đời của một model trong vận hành.
+  Phát hiện dữ liệu đã đổi, tự train lại, thử A/B rồi mới thay model, kiểm quyền gọi giữa các service. Xem mục
+  [Final](#final-vòng-đời-của-model).
 
 - **Bắt đầu tại [Plan_project.md](Plan_project.md)**, rồi làm theo mục [Chạy lần đầu](#chạy-lần-đầu-trên-windows-bằng-docker).
-- **Trạng thái từng hạng mục rubric và việc còn lại:** EDAI-1 ở [docs/PLAN.md](docs/PLAN.md); EDAI-2 ở
+- **Trạng thái từng hạng mục rubric và việc còn lại:** EDAI-1 và sheet final ở [docs/PLAN.md](docs/PLAN.md); EDAI-2 ở
   [docs/AUTONOMOUS_EXECUTION_STATUS.md](docs/AUTONOMOUS_EXECUTION_STATUS.md) và
   [ma trận truy vết](docs/plan/16-requirement-traceability-matrix.md).
 
@@ -25,12 +28,13 @@
    - [Vận hành: CI/CD, secret, observability](#vận-hành-cicd-secret-observability)
    - [Kết quả EDAI-2](#kết-quả-edai-2)
    - [Chạy EDAI-2 trên máy dev](#chạy-edai-2-trên-máy-dev)
-6. [Cấu trúc repo](#cấu-trúc-repo)
-7. [Chạy lần đầu trên Windows bằng Docker](#chạy-lần-đầu-trên-windows-bằng-docker)
-8. [Sinh đủ 100GB và tiếp tục khi bị dừng](#sinh-đủ-100gb-và-tiếp-tục-khi-bị-dừng)
-9. [Đọc code theo thứ tự](#đọc-code-theo-thứ-tự)
-10. [Kiểm thử và phạm vi xác minh](#kiểm-thử-và-phạm-vi-xác-minh)
-11. [Tài liệu chi tiết](#tài-liệu-chi-tiết)
+6. [Final: vòng đời của model](#final-vòng-đời-của-model)
+7. [Cấu trúc repo](#cấu-trúc-repo)
+8. [Chạy lần đầu trên Windows bằng Docker](#chạy-lần-đầu-trên-windows-bằng-docker)
+9. [Sinh đủ 100GB và tiếp tục khi bị dừng](#sinh-đủ-100gb-và-tiếp-tục-khi-bị-dừng)
+10. [Đọc code theo thứ tự](#đọc-code-theo-thứ-tự)
+11. [Kiểm thử và phạm vi xác minh](#kiểm-thử-và-phạm-vi-xác-minh)
+12. [Tài liệu chi tiết](#tài-liệu-chi-tiết)
 
 ## Business domain
 
@@ -373,6 +377,80 @@ Mỗi lệnh kiểm (`golden`, `a2a-check`, `scale-check`, `fleet-check`, `obs-c
 kết quả và trả mã thoát khác 0 khi trượt. Máy 16 GB RAM không chạy được mọi thứ cùng lúc; cách tạm tắt và bật lại từng phần
 ở [AUTONOMOUS_EXECUTION_STATUS.md](docs/AUTONOMOUS_EXECUTION_STATUS.md).
 
+## Final: vòng đời của model
+
+Bài toán: **khách có mua lại trong 7 ngày tới không**. EDAI-2 đã có pipeline train và một InferenceService. Phần này lo việc xảy ra sau đó: dữ
+liệu đổi thì ai biết, và model mới lên thay model cũ thế nào cho an toàn. Ký hiệu như các sơ đồ trên: mỗi khối là một deployable unit.
+
+```mermaid
+flowchart LR
+    U((Client))
+    subgraph DEV["Docker Compose trên máy dev"]
+        AF["Airflow<br/>DAG edai_drift, mỗi ngày"]
+        JK["Jenkins<br/>job ml-model"]
+        S3[("MinIO<br/>Feast offline, version DVC")]
+        PG[("PostgreSQL<br/>Feast online")]
+    end
+    subgraph K8S["Cluster k3d edai"]
+        NG["NGINX Ingress"]
+        MM["ml-mcp<br/>2–5 pod"]
+        WP["waypoint<br/>Istio ambient"]
+        A["KServe A<br/>model đang phục vụ"]
+        B["KServe B<br/>model mới, chỉ lúc thử"]
+        BR["Knative broker"]
+        DA["drift-api<br/>2–5 pod"]
+        PW["PushGateway"]
+        PR["Prometheus"]
+        GF["Grafana"]
+        KFP["Kubeflow Pipelines<br/>+ Trainer 2 node"]
+        ML["MLflow"]
+    end
+
+    U -->|"P1. mã khách, HTTPS + mật khẩu"| NG
+    NG -->|"P2. mã khách"| MM
+    PG -->|"P3. feature của khách"| MM
+    MM -->|"P4. feature, mTLS"| WP
+    WP -->|"P5. 80–100%"| A
+    WP -->|"P5. 0–20%"| B
+
+    A -->|"D1. bản sao request, response"| BR
+    BR -->|"D2. CloudEvents"| DA
+    DA -->|"D3. PSI của request gần nhất"| PR
+    S3 -->|"D4. bản feature mới nhất"| AF
+    AF -->|"D5. PSI của bản feature đó"| PW
+    PW -->|"D6. metric"| PR
+    PR -->|"D7. dashboard drift, A/B"| GF
+
+    AF -->|"T1. có drift: yêu cầu train lại"| KFP
+    S3 -->|"T2. feature + label"| KFP
+    KFP -->|"T3. version dữ liệu, chỉ phần đã đổi"| S3
+    KFP -->|"T4. model, metric"| ML
+    ML -->|"T5. model production"| JK
+    JK -->|"T6. image chứa model, để thử A/B"| B
+    JK -->|"T7. đạt thì thay A"| A
+
+    linkStyle 0,1,2,3,4,5 stroke:#1f6feb,stroke-width:2px
+    linkStyle 6,7,8,9,10,11,12 stroke:#e8590c,stroke-width:2px
+    linkStyle 13,14,15,16,17,18,19 stroke:#9c36b5,stroke-width:2px
+```
+
+- **P (xanh, dự đoán):** client chỉ biết mã khách; `ml-mcp` tự lấy feature và là service duy nhất được mesh cho gọi model.
+- **D (cam, phát hiện drift):** hai đường dùng cùng một công thức PSI: từng request thật, và bản feature mới nhất mỗi ngày.
+- **T (tím, train lại và thay model):** model mới phải qua cổng promotion, rồi nhận 20% request thật, rồi mới thay model cũ.
+
+| Hạng mục (rubric) | Kết quả | Tài liệu |
+|---|---|---|
+| Drift và label từ generator (F15–F17) | Khối `drift` trong config; bảng label đúng 2 cột, 34 mốc thời gian | [data_drift.md](docs/final/data_drift.md) |
+| Notebook, train nhiều node, version dữ liệu (F22, F24, F26) | ROC-AUC 0,693; TrainJob 2 node cùng dựng một model; DVC chỉ tải lên phần đã đổi | [ml_training.md](docs/final/ml_training.md) |
+| Hai Web API (F02–F09, F41) | Dự đoán theo mã khách; drift trực tiếp. 25 request/giây: 2 → 3 và 2 → 5 pod, p95 54 ms. Coverage 100%, mutation 88,7% và 95,2% | [web_api.md](docs/final/web_api.md) |
+| DAG drift và train lại (F49, F50) | Dữ liệu thường: PSI ≤ 0,01, không train. Dữ liệu đã đổi: PSI tới 1,01, tự gọi Kubeflow | [drift_retrain.md](docs/final/drift_retrain.md) |
+| CI/CD (F29–F31, F34) | Job `dp1`, `dp2`, `dp3`, `drift-api` xanh, rollback đã thử; CI tìm ra 3 lỗi thật, đã sửa | [cicd.md](docs/final/cicd.md) |
+| Mesh và A/B (F51, F52, F54) | Chỉ `ml-mcp` gọi được model, 6/6 ca đúng; Jenkins cho v17 nhận 20% request, đạt rồi mới thay v13 | [mesh_ab.md](docs/final/mesh_ab.md) |
+| Design pattern, thiết kế mức thấp (F55, F56), TTL (F21) | 5 pattern, 5 lớp chính; TTL của ba feature view kèm lý do | [design.md](docs/final/design.md), [feature_store.md](docs/edai2/feature_store.md) mục 6 |
+| Novel ideas (F57, F58) | TreeSHAP cho từng khách; Schemathesis tìm ra 5 lỗi hợp đồng API, đã sửa | [novel_ideas.md](docs/final/novel_ideas.md) |
+
+Các mục còn lại của rubric dùng chung với EDAI-2; bảng nối từng mục với bằng chứng ở [docs/PLAN.md](docs/PLAN.md) mục 2.1.
+
 ## Cấu trúc repo
 
 | Đường dẫn | Vai trò |
@@ -436,6 +514,19 @@ Thêm cho EDAI-2:
 | `jenkins/` | Jenkinsfile của các job CI/CD và script dùng chung (test service, smoke, cổng Ragas, prompt Langfuse) |
 | `loadtest/` | Locust, golden test agent, kiểm gateway, ingress, fleet, chaos, các probe |
 | `scripts/check_docs.py` | Kiểm docstring, link và ảnh trong tài liệu (R55) |
+
+Thêm cho sheet final:
+
+| Đường dẫn | Vai trò |
+|---|---|
+| `docs/final/` | Tài liệu từng phần của sheet final; bằng chứng chạy thật trong `docs/final/evidence/` |
+| `services/drift-api/` | Web API phát hiện drift theo thời gian thực |
+| `ml/notebooks/` | Notebook huấn luyện từ Feast offline store tới file `.joblib` |
+| `ml/drift.py`, `ml/drift_job.py`, `airflow/dags/edai_drift.py` | Công thức PSI dùng chung; job và DAG kiểm drift mỗi ngày, gọi Kubeflow train lại |
+| `ml/distributed.py`, `ml/data_version.py` | Train XGBoost trên nhiều node (Kubeflow Trainer); version dữ liệu tăng dần (DVC) |
+| `ml/model_ab.py`, `jenkins/model-ab.sh` | A/B test hai version model |
+| `infra/k8s/ml/model-mesh.yaml`, `drift-events.yaml` | Chia request và quyền gọi model (Istio); đường sự kiện KServe → Knative → `drift-api` |
+| `jenkins/data-pipeline.Jenkinsfile` | CI/CD của DP1, DP2, DP3 |
 
 ## Chạy lần đầu trên Windows bằng Docker
 
@@ -646,6 +737,17 @@ EDAI-2:
 - [CI/CD bằng Jenkins](docs/edai2/cicd.md)
 - [Observability: metric, log, trace, telemetry agent, A/B agent](docs/edai2/observability.md)
 - [Novel ideas: cổng Ragas, Chaos Mesh](docs/edai2/novel-ideas.md)
+
+Final:
+
+- [Drift theo cấu hình và bảng label](docs/final/data_drift.md)
+- [Notebook, train nhiều node, version dữ liệu](docs/final/ml_training.md)
+- [Hai Web API: dự đoán theo mã khách và phát hiện drift](docs/final/web_api.md)
+- [DAG kiểm drift và tự train lại](docs/final/drift_retrain.md)
+- [CI/CD của DP1, DP2, DP3 và drift-api](docs/final/cicd.md)
+- [Service mesh và A/B test model](docs/final/mesh_ab.md)
+- [Design pattern và thiết kế mức thấp của phần ML](docs/final/design.md)
+- [Novel ideas: TreeSHAP, Schemathesis](docs/final/novel_ideas.md)
 
 ## Lưu ý phiên bản 1.1
 

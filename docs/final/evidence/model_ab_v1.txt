@@ -1,0 +1,32 @@
+# A/B hai InferenceService (F51), 25/12/2026, k3d. A = model v12, B = model v13.
+$ bash jenkins/model-ab.sh start edai/purchase-model:v13-6efdc2e462b0 20
+inferenceservice.serving.kserve.io/purchase-propensity-b created
+inferenceservice.serving.kserve.io/purchase-propensity-b condition met
+deployment.apps/purchase-propensity-b-predictor condition met
+deployment "purchase-propensity-b-predictor" successfully rolled out
+httproute.gateway.networking.k8s.io/purchase-propensity patched
+INFERENCESERVICE        IMAGE                                                 READY
+purchase-propensity     localhost:5000/edai/purchase-model:1d943ff38dfe-v12   True
+purchase-propensity-b   edai/purchase-model:v13-6efdc2e462b0                  True
+purchase-propensity-predictor 80%
+purchase-propensity-b-predictor 20%
+
+$ bash jenkins/model-ab.sh check 13 20
+{"passed": true, "problems": [], "failed": 0, "versions": {"12": {"requests": 313, "share": 0.7825, "mean_probability": 0.2067, "p95_ms": 14.5}, "13": {"requests": 87, "share": 0.2175, "mean_probability": 0.2141, "p95_ms": 11.0}}}
+mã thoát 0
+
+# Ca phải bị từ chối: trọng số thật là 50/50 trong khi phép thử khai 20%
+$ bash jenkins/model-ab.sh check 13 20
+{"passed": false, "problems": ["69 of 1000 requests failed", "traffic share is not 20.0% for version 13 and the rest for one other version"], "failed": 69, "versions": {"12": {"requests": 458, "share": 0.4919, "mean_probability": 0.2105, "p95_ms": 144.4}, "13": {"requests": 473, "share": 0.5081, "mean_probability": 0.2118, "p95_ms": 141.1}}}
+command terminated with exit code 1
+mã thoát 1
+
+# Đạt: đưa v13 lên làm A (bước Deploy của jenkins/ml-model.Jenkinsfile), rồi gỡ B
+inferenceservice.serving.kserve.io/purchase-propensity configured
+deployment "purchase-propensity-predictor" successfully rolled out
+$ bash jenkins/model-ab.sh stop
+httproute.gateway.networking.k8s.io/purchase-propensity patched
+inferenceservice.serving.kserve.io "purchase-propensity-b" deleted from kserve-models namespace
+INFERENCESERVICE      IMAGE                                  READY
+purchase-propensity   edai/purchase-model:v13-6efdc2e462b0   True
+purchase-propensity-predictor 100%

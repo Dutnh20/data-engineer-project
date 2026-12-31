@@ -8,7 +8,9 @@ from datetime import datetime
 from airflow import DAG
 from airflow.providers.docker.operators.docker import DockerOperator
 
-from edai_common import BASE_DAG, RUN_NEXT, params, spark_task, validate_task, var
+from edai_common import BASE_DAG, RUN_NEXT, SPARK_IMAGE, image, params, spark_task, validate_task, var
+
+IMAGE = image("dp3", SPARK_IMAGE)
 
 with DAG(dag_id="edai_dp3_feature_table", description="DP3 Gold -> feat_ table", start_date=datetime(2026, 10, 1),
          # run_next được DP2 truyền sang; DP3 là DAG cuối nên không dùng tới.
@@ -20,6 +22,6 @@ with DAG(dag_id="edai_dp3_feature_table", description="DP3 Gold -> feat_ table",
     build = spark_task(DockerOperator, "build_features",
                        f"feat_customer_orders.py --gold-version {gold} --feat-version {feat} "
                        f"--window-days {window} --snapshots {snaps} --snapshot-step-days {step} "
-                       f"--out /data/features/{feat}")
-    validate = validate_task(DockerOperator, "validate_features", "feat", feat, extra=f"--window-days {window}")
+                       f"--out /data/features/{feat}", image=IMAGE)
+    validate = validate_task(DockerOperator, "validate_features", "feat", feat, extra=f"--window-days {window}", image=IMAGE)
     build >> validate

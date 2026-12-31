@@ -138,14 +138,6 @@ Cập nhật lần cuối: 2026-12-24.
 T11–T15: kế hoạch gốc chuyển MinIO, Postgres, Kafka, Airflow, DataHub lên GKE. Ở local các dịch vụ này chạy bằng
 Compose và nối vào cluster (đã kiểm qua T17–T26). Phần cloud gộp vào Bước 7 (AWS), cùng T04–T06.
 
-## Ngoài phạm vi EDAI-2 (sheet final, theo dõi riêng)
+## Sheet final
 
-| Việc | Trạng thái |
-|---|---|
-| Drift generator + API | NOT_STARTED |
-| Notebook | NOT_STARTED |
-| Distributed training | NOT_STARTED |
-| DVC / lakeFS | NOT_STARTED |
-| Knative Eventing | NOT_STARTED |
-| Service mesh | NOT_STARTED |
-| Low-level design | NOT_STARTED |
+Theo dõi ở [PLAN.md](PLAN.md#giai-đoạn-2-final-coursework-100đ) (task C01–C12): xong 25/12/2026.

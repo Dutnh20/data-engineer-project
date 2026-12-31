@@ -1,0 +1,13 @@
+# drift-api: drift theo thời gian thực của model purchase-propensity; image chứa sẵn phân phối tham chiếu của model đó.
+image:
+  repository: edai/drift-api
+autoscale: {requestsPerSecond: 10, max: 5}
+feast: null
+resources:
+  requests: {cpu: 50m, memory: 160Mi}
+  limits: {memory: 384Mi}
+# knative-eventing: broker chuyển sự kiện suy luận của KServe tới /events; NGINX chỉ mở /v1/drift.
+allowFromNamespaces:
+  - knative-eventing
+  - ingress
+  - monitoring

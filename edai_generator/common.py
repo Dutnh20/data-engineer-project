@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import time
+from uuid import uuid4
 
 
 def json_default(value):
@@ -17,9 +19,20 @@ def dump_json(path, value):
     """Atomically replace a JSON report in its own directory."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2, default=json_default), encoding="utf-8")
-    temporary.replace(path)
+    body = json.dumps(value, ensure_ascii=False, indent=2, default=json_default)
+    temporary = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
+    try:
+        temporary.write_text(body, encoding="utf-8")
+        for wait in (0.1, 0.5, 2, None):
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError:  # Windows: another process has the old report open for a moment
+                if wait is None:
+                    raise
+                time.sleep(wait)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def sha256_file(path):

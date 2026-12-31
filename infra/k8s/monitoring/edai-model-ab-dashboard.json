@@ -1,0 +1,202 @@
+{
+ "title": "EDAI A/B model mua hàng (F52)",
+ "uid": "edai-model-ab",
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-30m",
+  "to": "now"
+ },
+ "refresh": "30s",
+ "tags": [
+  "edai"
+ ],
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "Phần request của mỗi version",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (model_version) (rate(edai_purchase_probability_count[2m])) / ignoring(model_version) group_left sum(rate(edai_purchase_probability_count[2m]))",
+     "legendFormat": "v{{model_version}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1
+    },
+    "overrides": []
+   },
+   "description": "Trọng số trong HTTPRoute purchase-propensity (waypoint của mesh)."
+  },
+  {
+   "type": "timeseries",
+   "title": "Request/giây tới từng InferenceService, theo mã trả lời",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (destination_workload, response_code) (rate(istio_requests_total{destination_workload_namespace=\"kserve-models\",reporter=\"waypoint\"}[2m]))",
+     "legendFormat": "{{destination_workload}} {{response_code}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    },
+    "overrides": []
+   },
+   "description": "Đo ở waypoint. 403: bên gọi không có quyền; 5xx: version đó lỗi."
+  },
+  {
+   "type": "timeseries",
+   "title": "Thời gian model trả lời, p95",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le, model_version) (rate(edai_purchase_model_seconds_bucket[2m])))",
+     "legendFormat": "v{{model_version}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Xác suất dự đoán trung bình",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (model_version) (rate(edai_purchase_probability_sum[2m])) / sum by (model_version) (rate(edai_purchase_probability_count[2m]))",
+     "legendFormat": "v{{model_version}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1
+    },
+    "overrides": []
+   },
+   "description": "Hai version nhận khách ngẫu nhiên như nhau, nên lệch hơn 10 điểm là dấu hiệu model hỏng (ngưỡng của ml/model_ab.py)."
+  },
+  {
+   "type": "stat",
+   "title": "Số dự đoán trong khoảng thời gian đang xem",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (model_version) (increase(edai_purchase_probability_count[$__range]))",
+     "legendFormat": "v{{model_version}}",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "decimals": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     }
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "Phân bố dự đoán: phần khách có xác suất mua không quá mức x",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 16,
+    "w": 16,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (le, model_version) (increase(edai_purchase_probability_bucket{le=~\"0.1|0.2|0.3|0.4\"}[$__range])) / ignoring(le) group_left sum by (model_version) (increase(edai_purchase_probability_count[$__range]))",
+     "legendFormat": "v{{model_version}} ≤ {{le}}",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic"
+   }
+  }
+ ]
+}

@@ -1,0 +1,4 @@
+# Hai thư mục phải khớp containerd của node k3d (bin_dirs, conf_dir trong /var/lib/rancher/k3s/agent/etc/containerd/config.toml).
+# Không dùng preset global.platform=k3d: nó cài plugin vào /bin, node này tìm ở /k3s/bin, và khi lệch thì không pod mới nào khởi động được.
+cniBinDir: /k3s/bin
+cniConfDir: /var/lib/rancher/k3s/agent/etc/cni/net.d

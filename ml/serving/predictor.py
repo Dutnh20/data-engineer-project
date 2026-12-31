@@ -2,6 +2,8 @@
 contract ml-mcp calls (services/ml-mcp/app/main.py):
     POST /v1/models/purchase-propensity:predict   {"instances": [{"<feature>": number | null, ...}]}
     -> {"predictions": [<probability>, ...], "model_version": "<MLflow model version>"}
+    POST /v1/models/purchase-propensity:explain   same body and reply, plus why: TreeSHAP values in log-odds
+    -> "explanations": [{"base": <number>, "contributions": {"<feature>": <number>, ...}}, ...]
 A null or missing feature is NaN ("no data yet"), as in training. Unknown features, non-numbers and non-finite numbers
 are rejected with 400, so a feature-name drift between ml-mcp and the model fails loudly instead of predicting on NaN.
 The image (ml/serving/Dockerfile) holds the MLflow model at /mnt/models and its registry version in MODEL_VERSION."""
@@ -11,6 +13,7 @@ import os
 
 import mlflow.sklearn
 import pandas as pd
+import xgboost
 from kserve import Model, ModelServer
 from kserve.errors import InvalidInput
 
@@ -61,6 +64,15 @@ class PurchaseModel(Model):
         """Purchase probability per instance, with the model version."""
         probabilities = self.clf.predict_proba(to_frame(payload, self.names))[:, 1]
         return {"predictions": probabilities.tolist(), "model_version": self.version}
+
+    def explain(self, payload, headers=None) -> dict:
+        """The prediction plus the exact share of every feature in it (TreeSHAP): base + shares = log-odds."""
+        rows = xgboost.DMatrix(to_frame(payload, self.names))
+        # The same trees as predict_proba, which stops at the best iteration of early stopping.
+        shares = self.clf.get_booster().predict(rows, pred_contribs=True,
+                                                iteration_range=(0, self.clf.best_iteration + 1)).tolist()
+        return self.predict(payload) | {"explanations": [
+            {"base": row[-1], "contributions": dict(zip(self.names, row))} for row in shares]}
 
 
 if __name__ == "__main__":

@@ -30,7 +30,8 @@ extraEnvVars:
   MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
   # Thay danh sách mặc định (localhost + IP private): tên Service cho client trong cluster, localhost cho
   # port-forward, 10.* cho probe của kubelet (pod IP). Thêm host của Ingress khi có route (T08).
-  MLFLOW_SERVER_ALLOWED_HOSTS: "mlflow,mlflow:*,mlflow.ml,mlflow.ml:*,mlflow.ml.svc.cluster.local,mlflow.ml.svc.cluster.local:*,localhost:*,127.0.0.1:*,10.*"
+  # k3d-edai-server-0: Airflow của Compose gọi qua NodePort (infra/local/k8s/airflow-access.yaml)
+  MLFLOW_SERVER_ALLOWED_HOSTS: "mlflow,mlflow:*,mlflow.ml,mlflow.ml:*,mlflow.ml.svc.cluster.local,mlflow.ml.svc.cluster.local:*,localhost:*,127.0.0.1:*,10.*,k3d-edai-server-0:*"
 extraArgs:
   workers: "2" # mặc định 4 tiến trình, tốn RAM mà tải bài tập không cần
 resources:

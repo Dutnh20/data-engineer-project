@@ -78,7 +78,7 @@ e3() {
   for protected in no yes; do
     count=$([[ $protected == yes ]] && echo 2 || echo 1)
     predictors "$count" "$count" # min = max: the autoscaler must not move them
-    until [[ $(k -n kserve-models get pods --no-headers | grep -c .) == "$count" && $(k -n kserve-models get pods --no-headers | grep -c '1/1') == "$count" ]]; do sleep 2; done
+    until [[ $(k -n kserve-models get pods --no-headers | grep -c .) == "$count" && $(k -n kserve-models get pods --no-headers | grep -cE ' ([0-9]+)/\1 ') == "$count" ]]; do sleep 2; done
     k -n mcp rollout restart deploy ml-mcp >/dev/null # fresh connections, spread over all predictor pods
     k -n mcp rollout status deploy ml-mcp --timeout=2m >/dev/null
     { sleep 5; inject e3-predictor-partition.yaml; } &

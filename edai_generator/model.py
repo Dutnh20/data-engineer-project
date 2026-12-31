@@ -26,28 +26,36 @@ def rng_for(seed, entity_id, namespace):
     return random.Random(mix64(seed ^ (entity_id * 1315423911) ^ namespace))
 
 
+@lru_cache(maxsize=16)
+def _copy_ratio(final_fraction):
+    rate = Fraction(str(final_fraction))
+    return rate.numerator, rate.denominator - rate.numerator
+
+
 def duplicate_copy_due(clean_ordinal, final_fraction):
     """Schedule copies so copies/(originals+copies) approaches the configured rate.
 
     Fractions avoid float rounding drift for very large generated datasets.
     Exactly floor(N*r/(1-r)) extra copies exist after N originals.
     """
-    rate = Fraction(str(final_fraction))
-    numerator, denominator = rate.numerator, rate.denominator - rate.numerator
+    numerator, denominator = _copy_ratio(final_fraction)
     return (clean_ordinal * numerator // denominator
             > (clean_ordinal - 1) * numerator // denominator)
+
+
+def _city(value):
+    return "Ho Chi Minh" if value % 100 < 80 else ("Ha Noi" if value % 100 < 90 else "Da Nang")
 
 
 def customer(customer_id, cfg):
     """Create a customer by ID without keeping the dimension in RAM."""
     value = mix64(customer_id + cfg.seed)
-    city = "Ho Chi Minh" if value % 100 < 80 else ("Ha Noi" if value % 100 < 90 else "Da Nang")
     start = start_utc(cfg.start_ts)
     return {
         "customer_id": customer_id,
         "customer_name": f"Khach hang mo phong {customer_id}",
         "signup_ts": start - timedelta(days=1 + value % 365),
-        "city": city,
+        "city": _city(value),
         "segment": "loyal" if customer_id <= max(1, cfg.customers // 5) else "standard",
         "device_type": "mobile" if value % 10 < 7 else "desktop",
     }
@@ -86,13 +94,19 @@ def customer_changes(customer_id, cfg):
     return rows
 
 
+PRICE_BOUNDS = {"electronics": (100, 2000), "fashion": (10, 150), "home": (20, 300)}
+
+
+def _category_price(product_id, value):
+    category = "electronics" if product_id % 4 else ("fashion" if product_id % 8 else "home")
+    low, high = PRICE_BOUNDS[category]
+    return category, (low + value % (high - low + 1)) * 10000
+
+
 def product(product_id, cfg):
     """Create a product; 3 of every 4 catalog IDs belong to electronics."""
     value = mix64(product_id + cfg.seed * 7)
-    category = "electronics" if product_id % 4 else ("fashion" if product_id % 8 else "home")
-    bounds = {"electronics": (100, 2000), "fashion": (10, 150), "home": (20, 300)}
-    low, high = bounds[category]
-    price = (low + value % (high - low + 1)) * 10000
+    category, price = _category_price(product_id, value)
     start = start_utc(cfg.start_ts)
     return {
         "product_id": product_id,
@@ -109,36 +123,40 @@ def product(product_id, cfg):
 def make_order(order_id, cfg):
     """Return one order, 1-4 items and payment attempts sharing the same truth.
 
-    Loyal customers receive 60% of order draws. Dates are distributed over a
+    Loyal customers receive 60% of order draws; cfg.drift can change that share, the
+    completed share and the quantities from a given day on. Dates are distributed over a
     configured cyclic history horizon; IDs remain globally unique across cycles.
     Prices are integer VND. This demo does not include tax or shipping fees.
     """
     rng = rng_for(cfg.seed, order_id, 100)
     loyal_end = max(1, cfg.customers // 5)
-    customer_id = rng.randint(1, loyal_end) if rng.random() < 0.6 else rng.randint(loyal_end + 1, cfg.customers)
-    buyer = customer(customer_id, cfg)
-    start = start_utc(cfg.start_ts)
     offset = ((order_id - 1) * cfg.order_interval_seconds) % (cfg.history_days * 86400)
+    behaviour = cfg.behaviour(offset)
+    loyal = rng.random() < behaviour["loyal_order_share"]
+    customer_id = rng.randint(1, loyal_end) if loyal else rng.randint(loyal_end + 1, cfg.customers)
+    city = _city(mix64(customer_id + cfg.seed))
+    start = start_utc(cfg.start_ts)
     order_ts = start + timedelta(seconds=offset)
     coupon = "DEMO10" if rng.random() < 0.2 else None
-    status = rng.choices(["completed", "pending", "cancelled"], [85, 5, 10])[0]
+    completed = 100 * behaviour["completed_fraction"]
+    status = rng.choices(["completed", "pending", "cancelled"], [completed, 5, 95 - completed])[0]
     items = []
     for position, product_id in enumerate(rng.sample(range(1, cfg.products + 1), rng.randint(1, 4)), 1):
-        item_product = product(product_id, cfg)
-        quantity = rng.randint(1, 3)
-        gross = quantity * item_product["base_price"]
+        _, unit_price = _category_price(product_id, mix64(product_id + cfg.seed * 7))
+        quantity = round(rng.randint(1, 3) * behaviour["quantity_multiplier"])
+        gross = quantity * unit_price
         discount = gross // 10 if coupon else 0
         items.append({
             "order_item_id": order_id * 10 + position,
             "order_id": order_id, "product_id": product_id,
-            "quantity": quantity, "unit_price": item_product["base_price"],
+            "quantity": quantity, "unit_price": unit_price,
             "discount_amount": discount, "line_amount": gross - discount,
             "created_ts": order_ts,
         })
     amount = sum(item["line_amount"] for item in items)
     order = {
         "order_id": order_id, "customer_id": customer_id, "order_ts": order_ts,
-        "status": status, "shipping_city": buyer["city"], "coupon_code": coupon,
+        "status": status, "shipping_city": city, "coupon_code": coupon,
         "total_amount": amount,
     }
     final_status = {"completed": "succeeded", "pending": "pending", "cancelled": "failed"}[status]

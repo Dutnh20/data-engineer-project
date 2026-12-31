@@ -4,6 +4,10 @@ kserve:
   controller:
     deploymentMode: Standard
     imagePullPolicy: IfNotPresent
+    # Mặc định của chart là 100m: máy hơi bận là trượt liveness probe, controller khởi động lại và webhook biến mất giữa lúc deploy.
+    resources:
+      limits:
+        cpu: "1"
     gateway:
-      # Không có Istio; predictor chỉ được gọi trong cluster (ml-mcp), route ra ngoài nếu cần thì qua NGINX (T08).
+      # Predictor chỉ được gọi trong cluster (ml-mcp), route ra ngoài nếu cần thì qua NGINX (T08).
       disableIngressCreation: true

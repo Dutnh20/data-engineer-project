@@ -9,6 +9,11 @@ from pathlib import Path
 
 from . import __version__
 
+# How buyers behave without drift. Config.drift overrides any of these from its start_day on.
+BEHAVIOUR = {"loyal_order_share": 0.6, "completed_fraction": 0.85, "quantity_multiplier": 1}
+# completed_fraction stops at 0.95 because 5 % of the orders stay pending.
+DRIFT_BOUNDS = {"loyal_order_share": (0, 1), "completed_fraction": (0, 0.95), "quantity_multiplier": (1, 10)}
+
 
 @dataclass(frozen=True)
 class Config:
@@ -33,6 +38,7 @@ class Config:
     customer_change_fraction: float = 0.05
     compression: str = "zstd"
     min_free_gb: float = 0.25
+    drift: dict | None = None  # {"start_day": <day of the history>, <BEHAVIOUR key>: <new value>, ...}
 
     def validate(self):
         """Reject impossible counts/rates before writing any files."""
@@ -79,11 +85,38 @@ class Config:
             raise ValueError("compression must be zstd, snappy or NONE")
         if datetime.fromisoformat(self.start_ts).utcoffset() is None:
             raise ValueError("start_ts must have a timezone")
+        if self.drift is not None:
+            self._validate_drift()
         return self
 
+    def _validate_drift(self):
+        """Drift needs a start day inside the history and at least one known behaviour within its bounds."""
+        if not isinstance(self.drift, dict) or "start_day" not in self.drift or len(self.drift) < 2:
+            raise ValueError("drift must be an object with start_day and at least one changed behaviour")
+        unknown = set(self.drift) - {"start_day", *DRIFT_BOUNDS}
+        if unknown:
+            raise ValueError(f"drift has unknown keys {sorted(unknown)}; allowed: {sorted(DRIFT_BOUNDS)}")
+        day = self.drift["start_day"]
+        if type(day) is not int or not 0 <= day < self.history_days:
+            raise ValueError("drift.start_day must be an integer day inside history_days")
+        for name, (low, high) in DRIFT_BOUNDS.items():
+            value = self.drift.get(name, low)
+            if type(value) not in (int, float) or not low <= value <= high:  # NaN fails the comparison
+                raise ValueError(f"drift.{name} must be a number between {low} and {high}")
+
+    def behaviour(self, seconds):
+        """Buyer behaviour `seconds` after start_ts: the baseline, or the drifted one from drift.start_day on."""
+        if self.drift and seconds >= self.drift["start_day"] * 86400:
+            return {**BEHAVIOUR, **self.drift}
+        return BEHAVIOUR
+
     def to_dict(self):
-        """Return a JSON-compatible configuration."""
-        return asdict(self)
+        """Return a JSON-compatible configuration. `drift` appears only when set, so the fingerprint of runs
+        published before this option existed stays the same."""
+        body = asdict(self)
+        if self.drift is None:
+            del body["drift"]
+        return body
 
     def fingerprint(self):
         """Bind checkpoints to configuration and generator version."""

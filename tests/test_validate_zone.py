@@ -80,7 +80,10 @@ class ValidateZoneTests(unittest.TestCase):
         FakeStore.listings[("gold", "v1/_runs/r1/tables/")] = [dict(INVENTORY[0], etag="changed")]
         ok, results = self.run_zone("gold", "v1", "gold")
         self.assertFalse(ok)
-        self.assertTrue(any("không bị thay đổi" in r["check"] and not r["ok"] for r in results))
+        failure = next(r for r in results if "không bị thay đổi" in r["check"])
+        self.assertFalse(failure["ok"])
+        self.assertIn(INVENTORY[0]["key"], failure["detail"])
+        self.assertIn("etag", failure["detail"])
 
     def test_report_outside_version_rejected(self):
         tables = {t: {"rows": 5, "path": "p"} for t in vz.GOLD_TABLES}

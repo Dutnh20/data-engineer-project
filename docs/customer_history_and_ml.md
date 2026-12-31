@@ -66,7 +66,8 @@ Khi dựng dataset dự đoán mua hàng 7 ngày ở bước sau:
 7. Muốn kết hợp streaming features thì phải lập lịch/lưu snapshot cho toàn bộ
    khoảng lịch sử tương ứng, không chỉ các sự kiện mẫu đầu bộ dữ liệu.
 
-Code sinh dữ liệu chưa tính feature, label hoặc huấn luyện model. Không dùng
+Nhãn của bước 3 và 4 do lệnh `labels` của generator ghi ra ([data_drift.md](final/data_drift.md)); feature và huấn luyện
+nằm ở DP3 và `ml/`. Không dùng
 `order_id`, thứ tự sinh hoặc thông tin chèn lỗi làm feature hành vi khách hàng.
 
 ## Tính dung lượng và phiên bản
