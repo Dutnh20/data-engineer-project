@@ -479,6 +479,23 @@ class GeneratorTests(unittest.TestCase):
                                if topic.endswith("payment_callbacks"))
         self.assertEqual(sum(n - 1 for n in callback_ids.values()), self.plan["extra_callback_copies"])
 
+    def test_ha_never_deletes_topics(self):
+        with patch("edai_generator.streaming.delete_topics") as delete:
+            with self.assertRaisesRegex(ValueError, "HA mode"):
+                produce_stream(self.root, fresh_topics=True, ha=True)
+            delete.assert_not_called()
+
+    def test_refused_ha_replay_keeps_the_earlier_report(self):
+        """Topics that fail the replication check get no events, so the last delivery is still the true one."""
+        report = self.root / "stream/delivery_report.json"
+        report.write_text('{"passed":true}', encoding="utf8")
+        full = self._retained()
+        with patch("edai_generator.streaming.topic_snapshot", return_value=(full, full)), \
+                patch("edai_generator.streaming.ensure_topics", side_effect=RuntimeError("Unsafe")):
+            with self.assertRaisesRegex(RuntimeError, "Unsafe"):
+                produce_stream(self.root, append=True, ha=True)
+        self.assertTrue(json.loads(report.read_text(encoding="utf8"))["passed"])
+
     def test_invalid_rate_before_topic_deletion(self):
         with patch("edai_generator.streaming.delete_topics") as delete:
             for speed, rate in ((float("nan"), 1), (1, float("inf"))):

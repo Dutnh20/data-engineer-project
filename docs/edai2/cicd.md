@@ -42,7 +42,7 @@ flowchart LR
 | Job | Rubric | Trạng thái |
 |---|---|---|
 | `base-check` | Nền cho R33–R36 | Chạy xanh: [jenkins_base_v1.txt](evidence/jenkins_base_v1.txt) |
-| `unit-tests` | Test của EDAI-1 và repo Feast | `tests/`, `tests_spark/`, `feature_repo/tests`; chỉ báo xanh/đỏ, không deploy ([unit-tests.Jenkinsfile](../../jenkins/unit-tests.Jenkinsfile)). Chạy xanh: [jenkins_review_batch2.txt](evidence/jenkins_review_batch2.txt) |
+| `unit-tests` | Test của EDAI-1, repo Feast và chart Helm chung | `tests/`, `tests_spark/`, `feature_repo/tests`, `scripts/check_serving.sh`; chỉ báo xanh/đỏ, không deploy ([unit-tests.Jenkinsfile](../../jenkins/unit-tests.Jenkinsfile)). Chạy xanh: [jenkins_review_batch2.txt](evidence/jenkins_review_batch2.txt) |
 | `rag-pipeline` | R33, R56 | Chạy xanh, rollback đã thử: [jenkins_rag_pipeline_v1.txt](evidence/jenkins_rag_pipeline_v1.txt); cổng Ragas chặn cấu hình chunk xấu: [ragas_gate_v1.txt](evidence/ragas_gate_v1.txt) |
 | `data-agent` | R34 | Chạy xanh, rollback và prompt mới từ Langfuse đã thử: [jenkins_data_agent_v1.txt](evidence/jenkins_data_agent_v1.txt) |
 | `ml-rag-agent` | Agent 2 (R22) | Cùng Jenkinsfile với `data-agent`: ml-mcp, prompt Langfuse, golden check. Chạy xanh, rollback đã thử: [jenkins_review_batch2.txt](evidence/jenkins_review_batch2.txt) |

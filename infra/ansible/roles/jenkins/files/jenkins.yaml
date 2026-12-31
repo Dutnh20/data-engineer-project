@@ -39,7 +39,7 @@ jobs:
       def pipelines = [
         'base-check': ['jenkins/base-check.Jenkinsfile', 'jenkins/common.groovy'],
         'unit-tests': ['jenkins/unit-tests.Jenkinsfile', 'edai_generator/.*', 'pipelines/.*', 'spark_jobs/.*', 'scripts/.*', 'llm/.*',
-                       'configs/.*', 'infra/spark/.*', 'feature_repo/.*', 'tests/.*', 'tests_spark/.*'],
+                       'configs/.*', 'infra/spark/.*', 'feature_repo/.*', 'tests/.*', 'tests_spark/.*', 'requirements.lock', 'helm/mcp-server/.*'],
         'dp1': ['jenkins/data-pipeline.Jenkinsfile', 'jenkins/common.groovy', 'Dockerfile', 'requirements.lock', 'edai_generator/.*',
                 'pipelines/dp1_.*', 'airflow/dags/edai_common.py', 'airflow/dags/edai_dp1_.*'],
         'dp2': ['jenkins/data-pipeline.Jenkinsfile', 'jenkins/common.groovy', 'infra/spark/.*', 'spark_jobs/(dp2_|dp3_|silver_|gold_).*',

@@ -22,6 +22,6 @@ with DAG(dag_id="edai_dp3_feature_table", description="DP3 Gold -> feat_ table",
     build = spark_task(DockerOperator, "build_features",
                        f"feat_customer_orders.py --gold-version {gold} --feat-version {feat} "
                        f"--window-days {window} --snapshots {snaps} --snapshot-step-days {step} "
-                       f"--out /data/features/{feat}", image=IMAGE)
+                       f"--out /data/features/{feat}", batch_role="feat", image=IMAGE)
     validate = validate_task(DockerOperator, "validate_features", "feat", feat, extra=f"--window-days {window}", image=IMAGE)
     build >> validate

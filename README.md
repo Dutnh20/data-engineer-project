@@ -1,5 +1,8 @@
 # EDAI K11 — Nền tảng dữ liệu cho một cửa hàng thương mại điện tử
 
+**Ứng viên phát hành 31/12/2026.** Xem [kiểm thử phục hồi, cấu hình phân quyền và điều kiện triển khai](docs/production_rc.md).
+Hiện đã kiểm tra trên một máy Docker. Chưa triển khai production.
+
 Đồ án Data Engineering gồm ba phần trên cùng một cửa hàng giả lập:
 
 - **EDAI-1** (rubric `edai-1`, [rubric gốc](docs/rubric_raw.txt)): mọi bản ghi do Python tự sinh (không tải Kaggle, không cào

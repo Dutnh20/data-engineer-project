@@ -1,9 +1,9 @@
 boto3==1.40.52
 botocore==1.40.76
 confluent-kafka==2.12.0
-duckdb==1.4.1
+duckdb==1.4.4
 jmespath==1.1.0
-pyarrow==21.0.0
+pyarrow==23.0.1
 pytz==2025.2
 python-dateutil==2.9.0.post0
 s3transfer==0.14.0

@@ -28,6 +28,24 @@ spec:
     spec:
       serviceAccountName: {{ .Release.Name }}
       automountServiceAccountToken: false # service không gọi Kubernetes API
+      {{- if .Values.production.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          minDomains: 2
+          matchLabelKeys: [pod-template-hash]
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: {{ .Release.Name }}
+      {{- if .Values.feast }}
+      volumes:
+        - name: postgres-ca
+          secret:
+            secretName: {{ required "set production.postgresCASecret" .Values.production.postgresCASecret | quote }}
+            items: [{key: ca.crt, path: ca.crt}]
+      {{- end }}
+      {{- end }}
       nodeSelector:
         {{- toYaml .Values.nodeSelector | nindent 8 }}
       tolerations:
@@ -44,12 +62,19 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - {name: http, containerPort: 8080}
+          {{- if and .Values.production.enabled .Values.feast }}
+          volumeMounts:
+            - {name: postgres-ca, mountPath: /etc/edai/postgres, readOnly: true}
+          {{- end }}
           env:
             - {name: EDAI_SERVICE_NAME, value: {{ .Release.Name | quote }}}
             - {name: EDAI_SERVICE_VERSION, value: {{ .Values.image.tag | quote }}}
             {{- if .Values.feast }}
             - {name: FEAST_PG_HOST, value: {{ .Values.feast.host | quote }}}
             - {name: FEAST_PG_SSLMODE, value: {{ .Values.feast.sslmode | quote }}}
+            {{- if .Values.production.enabled }}
+            - {name: PGSSLROOTCERT, value: /etc/edai/postgres/ca.crt}
+            {{- end }}
             - name: FEAST_PG_USER
               valueFrom: {secretKeyRef: {name: {{ .Release.Name }}-feast, key: pg-user}}
             - name: FEAST_PG_PASSWORD

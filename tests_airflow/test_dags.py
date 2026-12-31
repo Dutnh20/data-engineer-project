@@ -224,7 +224,16 @@ def test_secret_comes_from_connection():
         for task in bag().get_dag(dag_id).tasks:
             env = getattr(task, "environment", None) or {}
             if "AWS_SECRET_ACCESS_KEY" in env:
-                assert env["AWS_SECRET_ACCESS_KEY"] == "{{ conn.edai_minio.password }}", task.task_id
+                role = {"ingest_to_bronze": "bronze", "ingest_silver": "silver", "ingest_gold": "gold",
+                        "build_features": "feat", "validate_bronze": "validator", "validate_silver": "validator",
+                        "validate_gold": "validator", "validate_features": "validator"}.get(task.task_id)
+                conn = "edai_minio"
+                if role and os.environ.get("EDAI_BATCH_S3_MODE") == "scoped":
+                    conn += "_" + role
+                    assert task.auto_remove == "force", task.task_id
+                for key, attr in (("AWS_SECRET_ACCESS_KEY", "password"), ("AWS_ACCESS_KEY_ID", "login"),
+                                  ("S3_ENDPOINT_URL", "extra_dejson.endpoint_url")):
+                    assert env[key] == "{{ conn." + conn + "." + attr + " }}", task.task_id
             if "FEAST_PG_PASSWORD" in env:
                 assert env["FEAST_PG_PASSWORD"] == "{{ conn.edai_feast_pg.password }}", task.task_id
 
