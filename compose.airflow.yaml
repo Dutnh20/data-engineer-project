@@ -9,7 +9,7 @@ services:
     profiles: ["airflow"]
     depends_on:
       minio:
-        condition: service_started
+        condition: service_healthy
     environment:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"

@@ -166,26 +166,35 @@ def plan_stream(root, n_orders=2000, first_order=1, topic_prefix="edai"):
             staging.unlink()
 
 
-def topic_message_counts(bootstrap, topics):
-    """Messages currently retained per topic (high minus low watermark, summed over partitions)."""
+def topic_snapshot(bootstrap, topics):
+    """Read retained counts and end offsets together so retention cannot skew replay deltas."""
     from confluent_kafka import Consumer, TopicPartition
     consumer = Consumer({"bootstrap.servers": bootstrap, "group.id": "edai-offsets-" + uuid.uuid4().hex,
                          "enable.auto.commit": False})
     try:
         metadata = consumer.list_topics(timeout=20).topics
         counts = {}
+        ends = dict.fromkeys(topics, 0)
         for topic in topics:
-            if topic not in metadata or metadata[topic].error is not None:
+            if topic not in metadata:
                 counts[topic] = 0
                 continue
+            if metadata[topic].error is not None:
+                raise RuntimeError(f"Kafka metadata unavailable for {topic}: {metadata[topic].error}")
             total = 0
             for partition in metadata[topic].partitions:
                 low, high = consumer.get_watermark_offsets(TopicPartition(topic, partition), timeout=20)
                 total += max(0, high - low)
+                ends[topic] += high
             counts[topic] = total
-        return counts
+        return counts, ends
     finally:
         consumer.close()
+
+
+def topic_message_counts(bootstrap, topics):
+    """Return retained counts for callers that only need the current topic size."""
+    return topic_snapshot(bootstrap, topics)[0]
 
 
 def delete_topics(bootstrap, topics, timeout=60):
@@ -287,12 +296,18 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
         raise ValueError("Stream plan changed or belongs to another configuration")
     source_header = fingerprint.encode()
     topics = list(info["original_events_by_topic"])
+    # Invalidate earlier success before any destructive or externally visible operation.
+    pending = {"passed": False, "plan_sha256": info["plan_sha256"], "state": "incomplete"}
+    if fresh_topics:
+        dump_json(folder / "delivery_report.json", pending)
     deleted = delete_topics(bootstrap, topics) if fresh_topics else []
-    before = topic_message_counts(bootstrap, topics)
+    before, start_offsets = topic_snapshot(bootstrap, topics)
     if any(before.values()) and not append:
         raise ValueError(
             f"Kafka topics already hold messages {before}; replaying again duplicates every event. "
             "Use --fresh-topics to delete and recreate them, or --append to add a second replay deliberately.")
+    if not fresh_topics:
+        dump_json(folder / "delivery_report.json", pending)
     ensure_topics(bootstrap, topics)
     producer = Producer({"bootstrap.servers": bootstrap, "enable.idempotence": True,
                          "acks": "all", "compression.type": "lz4", "linger.ms": 10,
@@ -346,6 +361,12 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
         remaining = producer.flush(35)
         if errors or remaining or sum(delivered.values()) != sent:
             raise RuntimeError(f"Kafka delivery incomplete: sent={sent}, ack={sum(delivered.values())}, remaining={remaining}, errors={errors}")
+        if sent != info["delivery_count"] or set(delivered) - set(topics):
+            raise RuntimeError("Kafka delivery differs from the stream plan")
+        after, end_offsets = topic_snapshot(bootstrap, topics)
+        expected = {topic: start_offsets[topic] + delivered[topic] for topic in topics}
+        if end_offsets != expected:
+            raise RuntimeError(f"Kafka end offsets differ: expected={expected}, actual={end_offsets}")
     except BaseException as exc:
         dump_json(folder / "delivery_report.json", {
             "passed": False, "enqueued": sent, "acknowledged_by_topic": dict(delivered),
@@ -356,7 +377,8 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
     report = {"passed": True, "bootstrap": bootstrap, "enqueued": sent,
               "acknowledged_by_topic": dict(delivered), "speed": speed, "clock": clock,
               "messages_in_topics_before": before, "deleted_topics": deleted,
-              "messages_in_topics_after": topic_message_counts(bootstrap, topics),
+              "messages_in_topics_after": after,
+              "end_offsets_before": start_offsets, "end_offsets_after": end_offsets,
               "replay_time_shift_ms": started_wall_ms - first_ms if clock == "wall" else 0,
               "elapsed_seconds": time.monotonic() - started,
               "plan_sha256": info["plan_sha256"],

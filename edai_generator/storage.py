@@ -31,8 +31,30 @@ def s3_client(endpoint, bucket):
     except ClientError as exc:
         if not not_found(exc):
             raise
-        s3.create_bucket(Bucket=bucket)
+        try:
+            s3.create_bucket(Bucket=bucket)
+        except ClientError as create_error:
+            if create_error.response["Error"]["Code"] != "BucketAlreadyOwnedByYou":
+                raise
     return s3
+
+
+def _claim_prefix(s3, bucket, prefix, fingerprint, inventory_hash):
+    """Bind a prefix to one immutable inventory before uploading any shards."""
+    from botocore.exceptions import ClientError
+
+    key = f"{prefix}/_CLAIM.json"
+    claim = {"source_fingerprint": fingerprint, "file_index_sha256": inventory_hash}
+    try:
+        s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(claim).encode(),
+                      ContentType="application/json", IfNoneMatch="*")
+    except ClientError as exc:
+        if str(exc.response["Error"]["Code"]) not in ("412", "PreconditionFailed"):
+            raise
+        with s3.get_object(Bucket=bucket, Key=key)["Body"] as body:
+            previous = json.load(body)
+        if previous != claim:
+            raise ValueError("Prefix claimed by a different dataset; choose a new --prefix")
 
 
 def upload_run(root, endpoint, bucket="source-department", prefix=None):
@@ -60,6 +82,12 @@ def upload_run(root, endpoint, bucket="source-department", prefix=None):
     except ClientError as exc:
         if str(exc.response["Error"]["Code"]) not in ("404", "NoSuchKey", "NotFound"):
             raise
+        # An upload interrupted before claims existed left shards but no claim; its owner must be able to finish.
+        for item in s3.list_objects_v2(Bucket=bucket, Prefix=f"{prefix}/source/", MaxKeys=1).get("Contents", []):
+            owner = s3.head_object(Bucket=bucket, Key=item["Key"]).get("Metadata", {}).get("source-fingerprint")
+            if owner != fingerprint:
+                raise ValueError("Prefix claimed by a different dataset; choose a new --prefix") from None
+    _claim_prefix(s3, bucket, prefix, fingerprint, inventory_hash)
     uploaded = skipped = verified_bytes = 0
     with (root / "file_index.jsonl").open(encoding="utf-8") as handle:
         for line in handle:

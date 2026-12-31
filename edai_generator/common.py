@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import time
 from uuid import uuid4
 
 
@@ -22,7 +23,14 @@ def dump_json(path, value):
     temporary = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
     try:
         temporary.write_text(body, encoding="utf-8")
-        temporary.replace(path)
+        for wait in (0.1, 0.5, 2, None):
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError:  # Windows: another process has the old report open for a moment
+                if wait is None:
+                    raise
+                time.sleep(wait)
     finally:
         temporary.unlink(missing_ok=True)
 

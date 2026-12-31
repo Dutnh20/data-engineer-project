@@ -138,7 +138,8 @@ prompt chỉ cần web, Postgres và Redis.
 [stream-features.Jenkinsfile](../../jenkins/stream-features.Jenkinsfile) build, test và deploy job Spark
 [stream_features_push.py](../../spark_jobs/stream_features_push.py). Job đọc clickstream từ Kafka và đẩy số đếm 1 giờ vào Feast,
 cả online lẫn offline (T20). Job chạy thành container `edai-stream-push` trên Docker của máy, cùng mạng với Kafka và feast-server
-của Compose ([stream-push.sh](../../jenkins/stream-push.sh)). Lên cloud thì thành Deployment ở namespace feature-store.
+của Compose ([stream-push.sh](../../jenkins/stream-push.sh)). Job lỗi thì Docker khởi động lại tối đa 5 lần; dừng bằng `docker stop` hay tắt Docker
+thì job nằm yên tới khi `docker start edai-stream-push`. Lên cloud thì thành Deployment ở namespace feature-store.
 
 | Stage | Làm gì | Trượt thì |
 |---|---|---|

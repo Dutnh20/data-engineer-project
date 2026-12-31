@@ -1,6 +1,6 @@
 # Phạm vi xác minh của bản bàn giao
 
-## Đã chạy thật trên Docker Desktop (Windows), 05–09/12/2026
+## Đã chạy thật trên Docker Desktop (Windows), 05–31/12/2026
 
 | Phần | Đã chạy | Tài liệu |
 |---|---|---|
@@ -12,11 +12,11 @@
 | Spark schema evolution, duplicate | Demo trên `ml_history` với plan trên History Server (14/12) | [spark_offline_problems.md](spark_offline_problems.md) |
 | Flink | Baseline và bản tối ưu, đối chiếu với Kafka | [pipeline_07_flink.md](pipeline_07_flink.md) |
 | Spark benchmark skew | 5 mode trên `ml_gold_v1`, cùng checksum | [spark_optimization.md](spark_optimization.md) |
-| Lakehouse, warehouse | Compaction/partition trên `ml_gold_v1`; index PostgreSQL trên bộ `smoke` | [data_storage.md](data_storage.md) |
+| Lakehouse, warehouse | Compaction/partition trên `ml_gold_v1`; index PostgreSQL trên `smoke` và `ml_history` (5 bảng, 4 truy vấn) | [data_storage.md](data_storage.md) |
 | DataHub | Dataset, lineage DP1–DP3, assertions từ task validate | [data_governance.md](data_governance.md) |
 | Novel ideas | Iceberg trên MinIO (10/10 kiểm tra), dbt trên PostgreSQL (PASS=30) | [novel_ideas.md](novel_ideas.md) |
 
-Còn lại (không bắt buộc): đo warehouse trên bộ lớn, ảnh assertion FAILURE trên DataHub.
+Đã bổ sung ngày 31/12 hai bằng chứng tùy chọn gồm [số đo warehouse](../evidence/warehouse_ml_gold_v1.json) và [ảnh assertion FAILURE](images/datahub/07_assertion_failure.png). Ảnh dùng Parquet mẫu trên DataHub riêng. Chưa chạy lại bộ 100 GB sau các thay đổi validator.
 Các mục bên dưới là ghi chú của bản bàn giao ngày 21/10/2026, giữ lại để biết lịch sử; phần "Chưa thực thi" của ngày đó đã được
 thay bằng bảng trên.
 

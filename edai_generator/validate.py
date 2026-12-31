@@ -24,6 +24,15 @@ def id_ranges(low, high, parts):
     return [(start, min(start + step - 1, high)) for start in range(low, high + 1, step)]
 
 
+def distinct_by_range(db, table, key, low, high, chunks):
+    """Count disjoint key ranges exactly, limiting the largest DISTINCT hash table."""
+    if low is None:
+        return 0
+    return sum(db.execute(
+        f"SELECT count(DISTINCT {key}) FROM {table} WHERE {key} BETWEEN ? AND ?", [lo, hi]
+    ).fetchone()[0] for lo, hi in id_ranges(low, high, chunks))
+
+
 def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=1):
     """Check physical files, FK ranges, arithmetic, duplicates and schema versions.
 
@@ -99,9 +108,13 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
             db.execute(f"CREATE VIEW {table} AS SELECT * FROM read_parquet({sql_string(glob)}, union_by_name=true)")
         for table, key in (("customers", "customer_id"), ("customer_changes", "change_id"), ("products", "product_id"),
                            ("orders", "order_id"), ("order_items", "order_item_id"), ("payments", "payment_id")):
-            count, distinct, low, high = db.execute(
-                f"SELECT count(*),count(DISTINCT {key}),min({key}),max({key}) FROM {table}"
+            # Keep the single-pass aggregate for the default (unchunked) path.
+            distinct_expr = f"count(DISTINCT {key})" if chunks == 1 else "NULL"
+            count, low, high, distinct = db.execute(
+                f"SELECT count(*),min({key}),max({key}),{distinct_expr} FROM {table}"
             ).fetchone()
+            if distinct is None:
+                distinct = distinct_by_range(db, table, key, low, high, chunks)
             counts[table] = count
             key_bounds[table] = (low, high)
             cardinality[f"{table}.{key}"] = {"unique_values": distinct, "rows": count, "ratio": distinct / count}
@@ -116,8 +129,8 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
         zero_queries = {
             "orders_customer_fk": f"SELECT count(*) FROM orders WHERE customer_id IS NULL OR customer_id NOT BETWEEN 1 AND {cfg.customers}",
             "changes_customer_fk": f"SELECT count(*) FROM customer_changes WHERE customer_id IS NULL OR customer_id NOT BETWEEN 1 AND {cfg.customers}",
-            "changes_valid_time": "SELECT count(*) FROM customer_changes h JOIN customers c USING(customer_id) WHERE h.effective_ts < c.signup_ts OR h.source_updated_ts < h.effective_ts",
-            "changes_known_values": "SELECT count(*) FROM customer_changes WHERE change_type NOT IN ('INSERT','UPDATE') OR segment NOT IN ('loyal','standard')",
+            "changes_valid_time": "SELECT count(*) FROM customer_changes h JOIN customers c USING(customer_id) WHERE c.signup_ts IS NULL OR h.effective_ts IS NULL OR h.source_updated_ts IS NULL OR h.effective_ts < c.signup_ts OR h.source_updated_ts < h.effective_ts",
+            "changes_known_values": "SELECT count(*) FROM customer_changes WHERE change_type IS NULL OR segment IS NULL OR change_type NOT IN ('INSERT','UPDATE') OR segment NOT IN ('loyal','standard')",
             "changes_unique_effective_time": "SELECT count(*) FROM (SELECT customer_id,effective_ts FROM customer_changes GROUP BY customer_id,effective_ts HAVING count(*)<>1)",
             "changes_initial_snapshot": "SELECT count(*) FROM customers c LEFT JOIN customer_changes h ON c.customer_id=h.customer_id AND h.change_type='INSERT' WHERE h.change_id IS NULL OR h.effective_ts<>c.signup_ts OR (h.customer_name,h.city,h.segment,h.device_type) IS DISTINCT FROM (c.customer_name,c.city,c.segment,c.device_type)",
             "changes_one_initial_per_customer": "SELECT count(*) FROM (SELECT customer_id FROM customer_changes GROUP BY customer_id HAVING count(*) FILTER (WHERE change_type='INSERT')<>1)",
@@ -125,12 +138,12 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
             "items_order_fk": f"SELECT count(*) FROM order_items WHERE order_id IS NULL OR order_id NOT BETWEEN 1 AND {total_orders}",
             "items_product_fk": f"SELECT count(*) FROM order_items WHERE product_id IS NULL OR product_id NOT BETWEEN 1 AND {cfg.products}",
             "payments_order_fk": f"SELECT count(*) FROM payments WHERE order_id IS NULL OR order_id NOT BETWEEN 1 AND {total_orders}",
-            "item_arithmetic": "SELECT count(*) FROM order_items WHERE quantity <= 0 OR unit_price <= 0 OR discount_amount < 0 OR discount_amount > quantity*unit_price OR line_amount IS NULL OR line_amount <> quantity*unit_price-discount_amount",
+            "item_arithmetic": "SELECT count(*) FROM order_items WHERE order_item_id IS NULL OR created_ts IS NULL OR quantity IS NULL OR unit_price IS NULL OR discount_amount IS NULL OR quantity <= 0 OR unit_price <= 0 OR discount_amount < 0 OR discount_amount > quantity*unit_price OR line_amount IS NULL OR line_amount <> quantity*unit_price-discount_amount",
             "customer_before_order": "SELECT count(*) FROM orders o JOIN customers c USING(customer_id) WHERE o.order_ts < c.signup_ts OR o.order_ts IS NULL",
-            "payment_amount": "SELECT count(*) FROM payments p JOIN orders o USING(order_id) WHERE p.amount <> o.total_amount OR p.amount IS NULL OR p.payment_ts < o.order_ts",
+            "payment_amount": "SELECT count(*) FROM payments p JOIN orders o USING(order_id) WHERE p.amount <> o.total_amount OR p.amount IS NULL OR p.payment_ts IS NULL OR p.payment_ts < o.order_ts",
             "payment_schema_boundary": f"SELECT count(*) FROM payments WHERE order_id<={cfg.schema_change_after_order} AND failure_reason IS NOT NULL",
             "payment_failure_reason_v2": f"SELECT count(*) FROM payments WHERE order_id>{cfg.schema_change_after_order} AND ((status='failed' AND failure_reason IS NULL) OR (status<>'failed' AND failure_reason IS NOT NULL))",
-            "shipping_city_matches_customer": "SELECT count(*) FROM orders o JOIN customers c USING(customer_id) WHERE o.shipping_city<>c.city",
+            "shipping_city_matches_customer": "SELECT count(*) FROM orders o JOIN customers c USING(customer_id) WHERE o.shipping_city IS DISTINCT FROM c.city",
         }
         for label, query in zero_queries.items():
             checks[label] = db.execute(query).fetchone()[0] == 0
@@ -171,7 +184,7 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
             LEFT JOIN (SELECT order_id,sum(line_amount) amount FROM (
                 SELECT DISTINCT order_item_id,order_id,line_amount FROM order_items WHERE order_id BETWEEN {lo} AND {hi}
             ) GROUP BY order_id) i USING(order_id)
-            WHERE i.amount IS NULL OR o.total_amount <> i.amount
+            WHERE i.amount IS NULL OR o.total_amount IS DISTINCT FROM i.amount
         """, 1, total_orders)
         checks["payment_status_consistency"] = chunked_zero("""
             SELECT count(*) FROM (SELECT * FROM orders WHERE order_id BETWEEN {lo} AND {hi}) o LEFT JOIN (
@@ -182,7 +195,7 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
                        count(*) FILTER(WHERE attempt_no=2 AND status='succeeded') retry_success
                 FROM payments WHERE order_id BETWEEN {lo} AND {hi} GROUP BY order_id
             ) p USING(order_id)
-            WHERE p.order_id IS NULL OR NOT (
+            WHERE p.order_id IS NULL OR o.status IS NULL OR NOT (
                 (o.status='completed' AND ((attempts=1 AND first_success=1)
                     OR (attempts=2 AND first_failed=1 AND retry_success=1)))
                 OR (o.status='pending' AND attempts=1 AND first_pending=1)
@@ -190,7 +203,12 @@ def validate_run(root, checksums=False, memory_limit="512MB", threads=2, chunks=
             )
         """, 1, total_orders)
         for table, column in (("orders", "customer_id"), ("order_items", "product_id"), ("payments", "order_id")):
-            unique = db.execute(f"SELECT count(DISTINCT {column}) FROM {table}").fetchone()[0]
+            # Payments are ordered by order_id. Avoid repeated scans of shuffled dimension FKs.
+            if table == "payments" and chunks > 1:
+                low, high = db.execute("SELECT min(order_id),max(order_id) FROM payments").fetchone()
+                unique = distinct_by_range(db, table, column, low, high, chunks)
+            else:
+                unique = db.execute(f"SELECT count(DISTINCT {column}) FROM {table}").fetchone()[0]
             cardinality[f"{table}.{column}"] = {"unique_values": unique, "rows": counts[table], "ratio": unique / counts[table]}
         city_counts = dict(db.execute("SELECT shipping_city,count(*) FROM orders GROUP BY shipping_city").fetchall())
         category_counts = dict(db.execute("SELECT category,count(*) FROM products GROUP BY category").fetchall())

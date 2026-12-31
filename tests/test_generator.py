@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -16,7 +17,7 @@ from botocore.exceptions import ClientError
 import duckdb
 import pyarrow.parquet as pq
 
-from edai_generator.common import sha256_file
+from edai_generator.common import dump_json, sha256_file
 from edai_generator.config import Config, load_config
 from edai_generator.model import customer, duplicate_copy_due, make_order, product
 from edai_generator.offline import generate
@@ -62,6 +63,11 @@ class FakeS3:
             raise self.missing()
         return {"Body": io.BytesIO(self.objects[Key][0])}
 
+    def list_objects_v2(self, Bucket, Prefix, MaxKeys):
+        """List keys under a prefix; like S3, no Contents when nothing matches."""
+        keys = sorted(k for k in self.objects if k.startswith(Prefix))[:MaxKeys]
+        return {"Contents": [{"Key": k} for k in keys]} if keys else {}
+
     def upload_file(self, Filename, Bucket, Key, ExtraArgs=None, Config=None):
         """Store uploaded bytes and metadata."""
         self.objects[Key] = (Path(Filename).read_bytes(), (ExtraArgs or {}).get("Metadata", {}))
@@ -69,6 +75,8 @@ class FakeS3:
 
     def put_object(self, Bucket, Key, Body, **kwargs):
         """Store a ready marker after file uploads."""
+        if kwargs.get("IfNoneMatch") == "*" and Key in self.objects:
+            raise ClientError({"Error": {"Code": "PreconditionFailed"}}, "PutObject")
         self.objects[Key] = (Body, {})
         self.writes.append(Key)
 
@@ -177,6 +185,19 @@ class GeneratorTests(unittest.TestCase):
             for folder in self.root.glob("_validation_tmp_*"):
                 shutil.rmtree(folder)
 
+    def test_report_waits_for_a_reader_of_the_old_file(self):
+        """Windows refuses to replace a file another process has open; a short read must not lose the report."""
+        path = self.base / "report.json"
+        dump_json(path, {"run": 1})
+        reader = path.open()
+        release = threading.Timer(0.2, reader.close)
+        release.start()
+        try:
+            dump_json(path, {"run": 2})
+        finally:
+            release.join()
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"run": 2})
+
     def test_cancelled_order_cannot_have_pending_payment(self):
         root = self.base / "bad_payment"
         def bad_payment(order_id, cfg):
@@ -189,6 +210,35 @@ class GeneratorTests(unittest.TestCase):
             generate(self.cfg, root)
         self.assertEqual(validate_run(root, chunks=3)["failures"], ["payment_status_consistency"])
 
+    def test_invalid_null_business_values(self):
+        """Exercise SQL independently of the earlier Arrow nullability gate."""
+        root = self.base / "nullable_business_fields"
+        from edai_generator.schemas import schema_for
+
+        def nullable(table, version=1):
+            schema = schema_for(table, version)
+            for name in ("quantity", "payment_ts", "created_ts", "effective_ts", "status"):
+                if name in schema.names:
+                    i = schema.get_field_index(name)
+                    schema = schema.set(i, schema.field(i).with_nullable(True))
+            return schema
+
+        def corrupt(order_id, cfg):
+            order, items, payments = make_order(order_id, cfg)
+            if order_id == 2:
+                items[0]["quantity"] = None
+                payments[0]["payment_ts"] = None
+                order["status"] = None
+            return order, items, payments
+
+        with patch("edai_generator.offline.schema_for", side_effect=nullable), \
+                patch("edai_generator.validate.schema_for", side_effect=nullable), \
+                patch("edai_generator.offline.make_order", side_effect=corrupt):
+            generate(self.cfg, root)
+            report = validate_run(root, chunks=3)
+        self.assertTrue({"item_arithmetic", "payment_amount", "payment_status_consistency"}
+                        <= set(report["failures"]), report["failures"])
+
     def test_key_range_chunks_give_same_checks(self):
         """Running the large GROUP BY checks per key range must not change any result."""
         for low, high, parts in ((1, 10, 3), (5, 5, 4), (1, 800, 16), (11, 8009, 7)):
@@ -200,6 +250,7 @@ class GeneratorTests(unittest.TestCase):
         chunked = validate_run(self.root, chunks=5)
         self.assertTrue(chunked["passed"], chunked["failures"])
         self.assertEqual(chunked["checks"], whole["checks"])
+        self.assertEqual(chunked["cardinality"], whole["cardinality"])
         self.assertEqual(chunked["key_range_chunks"], 5)
 
     def test_customer_history_supports_temporal_join(self):
@@ -387,10 +438,40 @@ class GeneratorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "speed 1"):
             produce_stream(self.root, clock="wall", speed=60)
 
+    def _retained(self, before=None):
+        counts = dict(self.plan["original_events_by_topic"])
+        for topic in counts:
+            counts[topic] += (before or {}).get(topic, 0)
+            if topic.endswith(".payment_callbacks"):
+                counts[topic] += self.plan["extra_callback_copies"]
+        return counts
+
+    def test_interrupted_topic_recreation_invalidates_old_success(self):
+        report = self.root / "stream/delivery_report.json"
+        report.write_text('{"passed":true}', encoding="utf8")
+        with patch("edai_generator.streaming.delete_topics", side_effect=RuntimeError("interrupted")):
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                produce_stream(self.root, fresh_topics=True)
+        self.assertFalse(json.loads(report.read_text(encoding="utf8"))["passed"])
+
+    def test_kafka_unexpected_topic_growth(self):
+        before = {topic: 0 for topic in self.plan["original_events_by_topic"]}
+        after = self._retained()
+        after[next(iter(after))] += 1
+        with patch("edai_generator.streaming.ensure_topics"), \
+                patch("confluent_kafka.Producer", return_value=FakeProducer()), \
+                patch("edai_generator.streaming.topic_snapshot", side_effect=[(before, before), (after, after)]):
+            with self.assertRaisesRegex(RuntimeError, "end offsets differ"):
+                produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12)
+        evidence = json.loads((self.root / "stream/delivery_report.json").read_text(encoding="utf8"))
+        self.assertFalse(evidence["passed"])
+
     def test_kafka_delivery_callbacks(self):
         """A delivery report counts acknowledgements and preserves intentional repeats."""
         producer = FakeProducer()
-        with patch("edai_generator.streaming.ensure_topics"), patch("confluent_kafka.Producer", return_value=producer),                 patch("edai_generator.streaming.topic_message_counts", return_value={}):
+        with patch("edai_generator.streaming.ensure_topics"), patch("confluent_kafka.Producer", return_value=producer), \
+                patch("edai_generator.streaming.topic_snapshot",
+                      side_effect=[(dict.fromkeys(self._retained(), 0),) * 2, (self._retained(),) * 2]):
             report = produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12)
         self.assertTrue(report["passed"])
         self.assertEqual(sum(report["acknowledged_by_topic"].values()), self.plan["delivery_count"])
@@ -407,7 +488,9 @@ class GeneratorTests(unittest.TestCase):
 
     def test_kafka_delivery_error_not_silent(self):
         """An asynchronous broker failure must fail the command and evidence report."""
-        with patch("edai_generator.streaming.ensure_topics"),                 patch("confluent_kafka.Producer", return_value=FakeProducer(fail=True)),                 patch("edai_generator.streaming.topic_message_counts", return_value={}):
+        with patch("edai_generator.streaming.ensure_topics"), \
+                patch("confluent_kafka.Producer", return_value=FakeProducer(fail=True)), \
+                patch("edai_generator.streaming.topic_snapshot", return_value=({}, {})):
             with self.assertRaisesRegex(RuntimeError, "delivery failure"):
                 produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12)
         self.assertFalse(json.loads((self.root / "stream/delivery_report.json").read_text())["passed"])
@@ -417,7 +500,8 @@ class GeneratorTests(unittest.TestCase):
         topics = list(self.plan["original_events_by_topic"])
         full = {topics[0]: 10, topics[1]: 0}
         producer = FakeProducer()
-        with patch("edai_generator.streaming.ensure_topics") as ensure,                 patch("confluent_kafka.Producer", return_value=producer),                 patch("edai_generator.streaming.delete_topics", return_value=topics) as delete,                 patch("edai_generator.streaming.topic_message_counts", return_value=full):
+        with patch("edai_generator.streaming.ensure_topics") as ensure,                 patch("confluent_kafka.Producer", return_value=producer), \
+                patch("edai_generator.streaming.delete_topics", return_value=topics) as delete,                 patch("edai_generator.streaming.topic_snapshot", side_effect=[(full, full), (full, full), (self._retained(), self._retained(full))]):
             with self.assertRaisesRegex(ValueError, "already hold messages"):
                 produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12)
             ensure.assert_not_called()
@@ -425,9 +509,13 @@ class GeneratorTests(unittest.TestCase):
             self.assertEqual(producer.records, [])
             report = produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12, append=True)
             self.assertEqual(report["messages_in_topics_before"], full)
+            # Retention trimmed the original ten messages during the append.
+            self.assertEqual(report["messages_in_topics_after"], self._retained())
+            self.assertEqual(report["end_offsets_after"], self._retained(full))
             with self.assertRaisesRegex(ValueError, "not both"):
                 produce_stream(self.root, bootstrap="mock:9092", fresh_topics=True, append=True)
-        with patch("edai_generator.streaming.ensure_topics"), patch("confluent_kafka.Producer", return_value=FakeProducer()),                 patch("edai_generator.streaming.delete_topics", return_value=topics) as delete,                 patch("edai_generator.streaming.topic_message_counts", return_value={t: 0 for t in topics}):
+        with patch("edai_generator.streaming.ensure_topics"), patch("confluent_kafka.Producer", return_value=FakeProducer()), \
+                patch("edai_generator.streaming.delete_topics", return_value=topics) as delete,                 patch("edai_generator.streaming.topic_snapshot", side_effect=[(dict.fromkeys(topics, 0),) * 2, (self._retained(),) * 2]):
             report = produce_stream(self.root, bootstrap="mock:9092", speed=0, max_rate=1e12, fresh_topics=True)
         delete.assert_called_once_with("mock:9092", topics)
         self.assertEqual(report["deleted_topics"], topics)
@@ -447,6 +535,36 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(second["uploaded_files"], 0)
         self.assertEqual(second["skipped_files"], first["uploaded_files"])
         self.assertEqual(first["verified_source_bytes"], second["verified_source_bytes"])
+
+    def test_upload_interrupted_owner_only(self):
+        fake = FakeS3()
+        prefix = "unfinished"
+        with patch("edai_generator.storage.s3_client", return_value=fake):
+            with patch.object(fake, "upload_file", side_effect=OSError("connection reset")):
+                with self.assertRaises(OSError):
+                    upload_run(self.root, "http://mock", prefix=prefix)
+            self.assertEqual(fake.writes, ["unfinished/_CLAIM.json"])
+            other = self.base / "different_source"
+            generate(replace(self.cfg, seed=self.cfg.seed + 1), other)
+            with self.assertRaisesRegex(ValueError, "claimed"):
+                upload_run(other, "http://mock", prefix=prefix)
+            self.assertEqual(fake.writes, ["unfinished/_CLAIM.json"])
+            self.assertTrue(upload_run(self.root, "http://mock", prefix=prefix)["passed"])
+            self.assertEqual(fake.writes[-1], "unfinished/_READY.json")
+
+    def test_upload_stranger_cannot_claim_an_older_partial_upload(self):
+        """Uploads interrupted before claims existed have shards but no _CLAIM.json; their owner must still finish."""
+        fake = FakeS3()
+        with patch("edai_generator.storage.s3_client", return_value=fake):
+            upload_run(self.root, "http://mock", prefix="old")
+            shards = [k for k in fake.objects if k.startswith("old/source/")]
+            for key in ("old/_CLAIM.json", "old/_READY.json", shards[-1]):
+                del fake.objects[key]
+            other = self.base / "stranger"
+            generate(replace(self.cfg, seed=self.cfg.seed + 1), other)
+            with self.assertRaisesRegex(ValueError, "claimed"):
+                upload_run(other, "http://mock", prefix="old")
+            self.assertEqual(upload_run(self.root, "http://mock", prefix="old")["uploaded_files"], 1)
 
     def test_upload_prefix_conflict(self):
         """Another source's completed MinIO prefix is not overwritten."""

@@ -1,6 +1,6 @@
 # Plan / Roadmap dự án EDAI (cả 3 sheet rubric)
 
-Cập nhật: 25/12/2026. Rubric gốc: [rubric_raw.txt](rubric_raw.txt).
+Cập nhật: 31/12/2026. Rubric gốc: [rubric_raw.txt](rubric_raw.txt).
 
 ## Bối cảnh
 
@@ -32,9 +32,9 @@ Ký hiệu trạng thái: ✅ có code + test · 🟡 có code, thiếu chạy t
 | Spark tích hợp pipeline | 2 | `airflow/dags/*` | ✅ | Xong 08/12: ảnh Graph DP1–DP3 xanh trong [`pipeline_04_airflow.md`](pipeline_04_airflow.md) |
 | Flink baseline, late, dedup, window | 10 | `flink_jobs/01..02c*.sql`, `scripts/summarize_flink.py`, [`docs/pipeline_07_flink.md`](pipeline_07_flink.md) | ✅ | Xong 09/12: bảng số baseline/tối ưu + 8 ảnh (Completed Jobs, operator graph, watermark trong Detail nút nguồn, diff CSV từng cửa sổ). Tab Watermarks/Checkpoints trống vì job bounded xong trước checkpoint 5 s |
 | Lakehouse (compaction/partition) | 3 | `spark_jobs/lakehouse_compact.py`, [`docs/data_storage.md`](data_storage.md) | ✅ | Xong 09/12 trên `ml_gold_v1`: 200 → 1 file, quét toàn bảng 1,321 → 0,183 s, cùng kết quả |
-| Warehouse indexing | 3 | `warehouse_sql/*.sql`, `export_warehouse.py`, `compose.warehouse.yaml` | ✅ | Xong 05/12 trên bộ smoke: 4 truy vấn Seq Scan → Index Scan / Index Only Scan. Có thể đo lại trên `ml_history` |
+| Warehouse indexing | 3 | `warehouse_sql/*.sql`, `export_warehouse.py`, `compose.warehouse.yaml` | ✅ | Xong 05/12 trên bộ smoke: 4 truy vấn Seq Scan → Index Scan / Index Only Scan. Đã [đo lại trên bộ ml_history](data_storage.md) ngày 31/12, cả 4 truy vấn giảm thời gian trung vị |
 | DP1/DP2/DP3 ingest + validate | 12 | `edai_dp1/2/3*.py`, `edai_common.py`, `spark_jobs/validate_zone.py` | ✅ | Xong 08/12: chuỗi DP1 → DP3 chạy thật, 8 ảnh (DAGs, Graph, DAG Runs, Connections, Variables, log validate) |
-| **DataHub lineage + validation (DP1/2/3)** | 12 | `compose.datahub.yaml`, `spark_jobs/datahub_emit.py`, [`docs/data_governance.md`](data_governance.md) | ✅ | Xong 09/12: 28 dataset, 8 DataJob, 228 assertion; 6 ảnh UI (datasets, lineage nguồn → feature, pipeline, assertions, schema SCD2/feat). Chưa có ảnh assertion FAILURE |
+| **DataHub lineage + validation (DP1/2/3)** | 12 | `compose.datahub.yaml`, `spark_jobs/datahub_emit.py`, [`docs/data_governance.md`](data_governance.md) | ✅ | Xong 09/12: 28 dataset, 8 DataJob, 228 assertion; 6 ảnh UI (datasets, lineage nguồn → feature, pipeline, assertions, schema SCD2/feat). Đã thêm [ảnh 7, assertion FAILURE](data_governance.md) trên cụm thử riêng ngày 31/12 |
 | Schema design (ERD từng zone, SCD2, feat_, naming) | 10 | [`docs/schema_design.md`](schema_design.md), `gold_transforms.py`, `feat_customer_orders.py` | ✅ | Xong 08/12: ERD Gold từ DBeaver (PK/FK thật), ảnh SCD2 `dim_customer`, ảnh bảng từng zone trên Silo; schema `feat_` ở DataHub (ảnh 6). Bronze/Silver chỉ có ảnh bảng, không có ERD riêng vì không có quan hệ khóa |
 | **Novel ideas ×2** | 20 | `spark_jobs/lakehouse_iceberg.py`, `dbt/`, [`docs/novel_ideas.md`](novel_ideas.md) | ✅ | Xong 09/12: Iceberg (10/10 kiểm tra, 3.480 → 348 file) và dbt (PASS=30), 3 ảnh trong doc |
 | README/docstring/diagram | (bắt buộc) | `README.md` | ✅ | Xong 09/12: sơ đồ deployable unit, đánh số theo luồng (batch B1–B14, streaming S1–S6, hai màu), chỉ nét đứt cho event log; thêm DataHub, dbt, Iceberg; bảng tóm tắt kết quả; mọi file Python có docstring đầu file và docstring hàm (trừ `__init__` của `gold_transforms.py` và `main` của `infra/spark/fetch_jars.py`) |
@@ -103,20 +103,6 @@ Bài toán ML: **khách có mua lại trong 7 ngày tới không** (`customer_id
 | C10 | F21 Lý do chọn TTL; F55 design pattern; F56 low-level ML design | 5 | ✅ | [feature_store.md](edai2/feature_store.md) mục 6, [design.md](final/design.md) |
 | C11 | F57, F58 Hai ý tưởng mới | 4 | ✅ | TreeSHAP cho từng khách; Schemathesis: [novel_ideas.md](final/novel_ideas.md) |
 | C12 | F01 README, sơ đồ, docstring cho phần mới | — | ✅ | [README](../README.md#final-vòng-đời-của-model); `scripts/check_docs.py` đạt |
-
----|---|---|---|---|
-| C01 | F15, F16 Drift sinh bằng cấu hình; F17 bảng label 2 cột | 6 | ❌ | Khối `drift` trong config của generator; lệnh `labels` ghi bảng `customer_id, label` cho từng mốc thời gian |
-| C02 | F22 Notebook | 2 | ❌ | Feast offline store → ghép bảng label → chia → train → đánh giá → lưu `.joblib` |
-| C03 | F05–F07 Web API phát hiện drift theo thời gian thực | 6 | ❌ | `services/drift-api` trên khung `edai_service` và chart có sẵn; PSI so với phân bố lúc train |
-| C04 | F02 REST lấy feature theo ID rồi gọi model; F41 basic auth + rate limit | 4 | 🟡 | Hiện có qua MCP tool và API key; thêm REST vào `ml-mcp` và policy ở NGINX |
-| C05 | F08, F09 Autoscale hai Web API theo request | 4 | ❌ | KEDA ScaledObject trong chart chung |
-| C06 | F24 Distributed training; F26 version data tăng dần | 4 | ❌ | XGBoost + Kubeflow Trainer; DVC trên MinIO (KFP hiện lưu nguyên bản mỗi lần train) |
-| C07 | F49 DAG drift → PushGateway → Grafana; F50 gọi Kubeflow API train lại | 2 | ❌ | DAG `edai_drift` |
-| C08 | F29–F31 CI/CD DP1, DP2, DP3; F34 CI/CD drift API với Knative Eventing | 7 | ❌ | Một Jenkinsfile chung cho ba DP; KServe logger → Knative broker → `drift-api` |
-| C09 | F51, F52 A/B hai InferenceService và dashboard; F54 service mesh | 3 | ❌ | Mesh chia trọng số và phân quyền giữa các service |
-| C10 | F21 Lý do chọn TTL; F55 design pattern; F56 low-level ML design | 5 | 🟡 | TTL đã đặt cho cả ba feature view nhưng lý do mới nằm trong comment; chưa có tài liệu cho F55, F56 |
-| C11 | F57, F58 Hai ý tưởng mới | 4 | ❌ | Chọn khi làm tới; không nộp lại ý tưởng của edai-1 và edai-2 |
-| C12 | F01 README, sơ đồ, docstring cho phần mới | — | ❌ | Làm sau cùng |
 
 Phụ thuộc: C01 → C02 → C06; C01 → C03 → C05, C07, C08; C04 → C09. C10 không cần chạy cluster.
 

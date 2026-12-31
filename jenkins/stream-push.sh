@@ -11,10 +11,12 @@ deploy() {
   # Service stream-push của Compose (chạy tay) dùng cùng checkpoint: hai query trên một checkpoint làm hỏng nó.
   docker stop edai-synthetic-stream-push-1 >/dev/null 2>&1 || true
   docker rm -f "$NAME" >/dev/null 2>&1 || true
+  # Bị dừng (docker stop, tắt Docker) thì thoát mã 0: on-failure coi mã 143 là lỗi và tự bật lại job ở lần mở Docker sau.
   docker run -d --name "$NAME" --network "$NETWORK" --restart on-failure:5 --memory 2g --label "edai.image=$1" \
     -e S3_ENDPOINT_URL=http://minio:9000 -e KAFKA_BOOTSTRAP_SERVERS=kafka:9092 -e FEAST_FEATURE_SERVER_URL=http://feast-server:6566 \
     -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_EC2_METADATA_DISABLED=true -e TZ=UTC \
-    --entrypoint /opt/spark/bin/spark-submit "$1" --master 'local[2]' --driver-memory 1g \
+    --entrypoint bash "$1" -c 'trap "kill \$!; wait \$!; exit 0" TERM; "$@" & wait $!' -- \
+    /opt/spark/bin/spark-submit --master 'local[2]' --driver-memory 1g \
     --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.6 --conf spark.jars.ivy=/tmp/.ivy2 \
     /opt/app/spark_jobs/stream_features_push.py >/dev/null
   for _ in $(seq 60); do

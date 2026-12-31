@@ -144,9 +144,16 @@ validate (file đã công bố không bị thay đổi, mọi quality check củ
 *Ảnh 6: Columns của `gold/feat_customer_orders_90d`: `event_timestamp` và `created` (Time) theo quy ước feature store, 5 cột
 `f_customer_*`. Summary: upstream là 1 task và 2 bảng (`fact_orders`, `dim_customer`).*
 
-Chưa chụp assertion **FAILURE**. Muốn có, sửa tay một file Silver đã công bố rồi validate lại: check `file đã công bố không
-bị thay đổi` chuyển sang đỏ trên DataHub. Validate một version không tồn tại (ví dụ `gold_missing`) chỉ báo lỗi đọc marker
-và không gửi gì, vì không có report.
+![DataHub hiển thị lần kiểm tra thất bại](images/datahub/07_assertion_failure.png)
+
+*Ảnh 7. Ngày 31/12/2026, tab Quality của `silver/stg_orders` hiện **Failing**. Trong Activity, lần kiểm tra
+thành công (Passed) được tiếp nối bởi lần thất bại (Failed) lúc 19h07.*
+
+Thử nghiệm dùng DataHub v1.9.1 riêng và một tệp Parquet cục bộ. Lưu danh sách tệp khi bảng có 2 dòng,
+chạy `inventory_unchanged`, ghi lại cùng tệp với 3 dòng rồi kiểm tra lần nữa với danh sách ban đầu.
+Bộ thử dùng SHA-256 của nội dung để giả lập ETag. Hàm `emit_zone` gửi cả hai kết quả lên GMS thật.
+Lần thứ hai phát hiện thay đổi ở `bytes` và `etag` dù số tệp vẫn là 1. Thử nghiệm gọi hàm trực tiếp,
+không chạy lại DAG và không chỉnh sửa snapshot trên MinIO. Nếu thiếu marker thì validator không có report để gửi.
 
 ## Lỗi thường gặp
 
