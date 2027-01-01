@@ -6,5 +6,6 @@ mesh: true # model chỉ nhận lời gọi từ ServiceAccount ml-mcp: infra/k8
 env:
   EDAI_KSERVE_URL: http://purchase-propensity-predictor.kserve-models.svc.cluster.local
   EDAI_KSERVE_TIMEOUT_S: "1"
-  # No stale prediction fallback. Allow the PostgreSQL pool to reconnect after idle.
-  EDAI_ONLINE_TIMEOUT_S: "2"
+  # Không có dữ liệu cũ để trả thay: kho online sập thì báo lỗi sớm. Ghi rõ dù bằng mặc định: CI deploy bằng
+  # --reset-then-reuse-values, bỏ dòng này thì cụm giữ giá trị của bản trước.
+  EDAI_ONLINE_TIMEOUT_S: "0.5"
