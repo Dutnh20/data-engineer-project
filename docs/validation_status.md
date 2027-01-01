@@ -67,7 +67,7 @@ transport hay smoke để thay cho các bằng chứng tích hợp/100GB.
 
 Đã kiểm tra tag, manifest và entrypoint của image PGSTY Silo công khai.
 Compose đổi image cho service minio; dữ liệu generator và kết quả Python trước đó không thay đổi.
-Chưa chạy container hoặc kết nối S3 thật sau thay đổi. Xem minio_image_fix.md.
+Chưa chạy container hoặc kết nối S3 thật sau thay đổi.
 
 ## Bổ sung DP1 và Spark Silver ngày 21/10/2026
 

@@ -1,6 +1,6 @@
 # Nền tảng LLM (EDAI-2, R03–R07)
 
-Thiết kế gốc (cloud, L4): [docs/edai2_llm_platform.md](../edai2_llm_platform.md). File này ghi những gì đã chạy thật.
+File này ghi những gì đã chạy thật.
 
 ## 1. llm-d router + vLLM trên GPU local (T27, R03)
 

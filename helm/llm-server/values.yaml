@@ -29,7 +29,7 @@ s3:
 
 initImage: pgsty/silo:RELEASE.2026-10-18T00-00-00Z # có sẵn mc, cùng image MinIO của dự án
 
-# Cấu hình tối ưu (so với values-baseline.yaml trong docs/edai2_llm_platform.md mục Benchmark):
+# Cấu hình tối ưu (so với values-baseline.yaml trong docs/edai2/llm_platform.md mục 8):
 # prefix caching vì mọi request text-to-SQL dùng chung system prompt chứa schema; KV cache fp8 để chứa nhiều request hơn.
 extraArgs:
   - --enable-prefix-caching

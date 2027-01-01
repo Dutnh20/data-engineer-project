@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cài lớp nền của cluster (bước 3) và LLM inference platform (bước 6) theo docs/edai2_infrastructure_design.md mục 11.
+# Cài lớp nền của cluster (bước 3) và LLM inference platform (bước 6).
 # Chạy lại được nhiều lần (helm upgrade --install, kubectl apply).
 # Cần: kubectl trỏ vào cluster, helm >= 3.8 (OCI), envsubst; Vault đã có secret ở các file có comment "vault kv put".
 #
