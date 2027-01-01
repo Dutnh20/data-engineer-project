@@ -120,3 +120,19 @@ Jenkinsfile: jenkins/data-pipeline.Jenkinsfile (dp1, dp2, dp3), jenkins/drift-ap
   stream-features #10 SUCCESS  4 OK; edai/spark 1d943ff38dfe -> f2fbd380a12a; checkpoint đi tiếp từ batch 13 sang 14
                                smoke: 5 sự kiện mới, online đúng sau 25 s
   edai_dp1_image, edai_dp2_image, edai_dp3_image -> f2fbd380a12a. Các version ci_* đã xóa khỏi MinIO.
+
+== Chạy lại 4 job agent và stream-features ngày 01/01/2027 trên commit bdbe998 (giờ log là UTC)
+  data-agent #19       SUCCESS  47 + 27 passed, phủ 100%; golden 5/5; edai/feature-mcp, edai/rag-mcp -> bdbe998aa4cc
+  ml-rag-agent #9      SUCCESS  75 passed, phủ 100%; golden 4/4 (6-11 s mỗi câu); ml-mcp chờ Feast tối đa 0,5 s
+  coordinator #12      SUCCESS  34 passed, phủ 100%; golden 3/3
+  rag-pipeline #14     SUCCESS  50 passed + DAG; DAG ci-bdbe998aa4cc-14 success; smoke ok
+                                Ragas 50 câu, 0 lỗi: faithfulness 0.99 (min 0.94), context_recall 1.0 (min 0.95)
+  stream-features #12  SUCCESS  6 OK; edai/spark f2fbd380a12a -> bdbe998aa4cc; smoke: 5 sự kiện mới, online đúng sau 60 s
+  Hai build trượt trước đó trên cùng commit, đều tự rollback:
+    data-agent #18     golden 4/5: lần đọc Feast đầu tiên quá 0,5 s. Vòng gọi giữ ấm feature-mcp mỗi 10 s lúc chạy thử làm câu đầu
+                       mất phần chờ 2 s dành cho lần đọc sau 30 s nghỉ. #19 đạt sau khi bỏ vòng này và khởi động lại cụm.
+    ml-rag-agent #8    golden 2/4: ml-mcp đọc Feast quá 0,5 s. #9 đạt sau khi cho pod vLLM dùng swap (bên dưới).
+  Nguyên nhân chung là VM Docker thiếu RAM: 26% thời gian mọi tiến trình đứng chờ bộ nhớ (PSI full, avg60), đọc lại đĩa 420-710 MB/s.
+  Mặc định Kubernetes không cho pod dùng swap, nên pod vLLM giữ 2,9 GB RAM dù sau khi nạp mô hình chỉ cần khoảng 550 MB.
+  Cho riêng pod đó dùng swap (memory.swap.max, mất khi pod khởi động lại): còn 3-4%, đọc lại đĩa 9-33 MB/s trong golden
+  check của ml-rag-agent #9. Code, thời gian chờ và bộ câu hỏi giữ nguyên giữa các lần trượt và đạt.

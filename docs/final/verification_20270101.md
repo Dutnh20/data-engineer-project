@@ -5,6 +5,7 @@
 - [Jenkins DP3 #3](evidence/jenkins_dp3_3.png) kiểm tra pipeline ở commit `f2fbd38`. Các phiên bản tạm của CI đã được thu dọn.
 - [Kết quả đối chiếu](evidence/feast_parity.json) dùng bản đang phục vụ `feat_v5` của DP3. Đường dẫn trong registry trùng với marker công bố. Cả 5 feature của 2.000 khách đều khớp ở snapshot 02/01/2025, tổng cộng 10.000 giá trị. Phép kiểm này không chứng minh lần chạy tạm `kt_0101` đã được đưa vào phục vụ.
 - [Jenkins data-agent #16](evidence/jenkins_data-agent_16.png) trên `c2255fc` đạt 5/5 hội thoại, đúng công cụ và câu trả lời. Khách 7 có 23 đơn trong 90 ngày. Bản sửa cho phép chờ 2 giây khi thiếu cache. Bản tiếp theo chỉ áp dụng thời gian chờ này cho yêu cầu đầu hoặc sau ít nhất 30 giây không có yêu cầu. Khi đã có cache, thời gian chờ giữ ở 0,5 giây.
+- [Bốn job agent và stream-features](evidence/jenkins_final_v1.txt) chạy lại trên `bdbe998` đều đạt. Mục cuối của file ghi cả hai build trượt vì máy thiếu RAM và cách xử lý.
 
 Chạy lại đối chiếu trong Bash ở thư mục gốc. Lệnh chỉ đọc marker, Parquet và kho online.
 
