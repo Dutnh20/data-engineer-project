@@ -88,14 +88,14 @@ services:
   # local[2] trong một container: không cần spark-master/worker. Profile riêng để `--profile spark` không kéo theo.
   # Lỗi push làm job dừng, restart chạy lại từ checkpoint trên MinIO.
   # Connector Kafka tải từ Maven lúc khởi động (--packages, giống DAG DP4), nên lần đầu cần Internet.
-  stream-push:
+  stream-push: &stream-push
     <<: *spark-common
     profiles: ["stream"]
     hostname: stream-push
     depends_on:
       kafka:
         condition: service_healthy
-    environment:
+    environment: &push-env
       <<: *spark-env
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       FEAST_FEATURE_SERVER_URL: http://feast-server:6566
@@ -104,6 +104,23 @@ services:
               "--packages", "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.6", "--conf", "spark.jars.ivy=/tmp/.ivy2",
               "/opt/app/spark_jobs/stream_features_push.py"]
     restart: unless-stopped
+
+  # Use stream-split instead of stream. Each job owns its Kafka offsets and Spark state.
+  stream-online:
+    <<: *stream-push
+    profiles: ["stream-split"]
+    hostname: stream-online
+    environment:
+      <<: *push-env
+      FEAST_PUSH_TARGET: online
+
+  stream-offline:
+    <<: *stream-push
+    profiles: ["stream-split"]
+    hostname: stream-offline
+    environment:
+      <<: *push-env
+      FEAST_PUSH_TARGET: offline
 
 volumes:
   spark_events:

@@ -41,13 +41,29 @@ def push_rows(windows, now, slide=SLIDE):
                     *FEATURES))
 
 
-def payload(rows, created):
+def checkpoint_for(target):
+    """Keep the original offsets for combined mode, isolate the two independent queries."""
+    folder = "feature_push_v1" if target == "online_and_offline" else f"feature_push_{target}_v1"
+    return f"s3a://silver/_streaming/{folder}/_checkpoint"
+
+
+def validate_mode(target, exists):
+    """Refuse an empty cutover or a combined writer after the split has begun."""
+    combined = "online_and_offline"
+    if target == combined:
+        if any(exists(checkpoint_for(t)) for t in ("online", "offline")):
+            raise RuntimeError("Split state exists. Stop split jobs and reconcile offsets before combining.")
+    elif exists(checkpoint_for(combined)) and not exists(checkpoint_for(target) + "/_FORK_COMPLETE"):
+        raise RuntimeError("Stop writers and fork both existing Spark checkpoints before split mode.")
+
+
+def payload(rows, created, target="online_and_offline"):
     """Body của POST /push. Thứ tự cột phải trùng file offline (init_offline.py): Dask so cả thứ tự."""
     df = {"customer_id": [r["customer_id"] for r in rows],
           "event_timestamp": [r["event_timestamp"] for r in rows],
           "created": [created] * len(rows)}
     df.update({name: [r[name] for r in rows] for name in FEATURES})
-    return {"push_source_name": PUSH_SOURCE, "to": "online_and_offline", "df": df}
+    return {"push_source_name": PUSH_SOURCE, "to": target, "df": df}
 
 
 def post(url, body, timeout):
@@ -63,7 +79,9 @@ def main():
     parser.add_argument("--topic-prefix", default="edai")
     parser.add_argument("--bootstrap", default=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092"))
     parser.add_argument("--feature-server", default=os.getenv("FEAST_FEATURE_SERVER_URL", "http://feast-server:6566"))
-    parser.add_argument("--checkpoint", default="s3a://silver/_streaming/feature_push_v1/_checkpoint")
+    parser.add_argument("--target", default=os.getenv("FEAST_PUSH_TARGET", "online_and_offline"),
+                        choices=["online", "offline", "online_and_offline"])
+    parser.add_argument("--checkpoint")
     # latest: lịch sử đã có ở feature batch (T19); job này chỉ lo dữ liệu mới. Checkpoint thắng khi chạy lại.
     parser.add_argument("--starting-offsets", default="latest", choices=["latest", "earliest"])
     parser.add_argument("--watermark", default="15 minutes")
@@ -71,9 +89,20 @@ def main():
     parser.add_argument("--max-offsets-per-trigger", type=int, default=2000)
     parser.add_argument("--push-timeout", type=float, default=30.0)
     args = parser.parse_args()
+    if args.target not in ("online", "offline", "online_and_offline"):
+        parser.error("invalid FEAST_PUSH_TARGET")
 
     spark = make_spark(os.getenv("S3_ENDPOINT_URL", "http://minio:9000"), "EDAI-T20-Clickstream-Feature-Push")
     spark.sparkContext.setLogLevel("WARN")
+    if not args.checkpoint:
+        hadoop = spark.sparkContext._jvm.org.apache.hadoop
+        conf = spark.sparkContext._jsc.hadoopConfiguration()
+
+        def exists(uri):
+            path = hadoop.fs.Path(uri)
+            return path.getFileSystem(conf).exists(path)
+
+        validate_mode(args.target, exists)
     url = args.feature_server.rstrip("/") + "/push"
     raw = kafka_reader(spark, "stream", args.bootstrap, f"{args.topic_prefix}.clickstream",
                        startingOffsets=args.starting_offsets, maxOffsetsPerTrigger=args.max_offsets_per_trigger)
@@ -84,14 +113,14 @@ def main():
         now = datetime.now(timezone.utc)
         rows = push_rows(windows, now).collect()
         if rows:
-            post(url, payload(rows, now.isoformat()), args.push_timeout)
+            post(url, payload(rows, now.isoformat(), args.target), args.push_timeout)
         print(json.dumps({"batch_id": batch_id, "pushed_rows": len(rows), "pushed_at": now.isoformat()}), flush=True)
 
     query = (aggregate(events).writeStream.outputMode("update").foreachBatch(push_batch)
-             .option("checkpointLocation", args.checkpoint).trigger(processingTime=args.trigger)
-             .queryName("clickstream_feature_push").start())
+             .option("checkpointLocation", args.checkpoint or checkpoint_for(args.target)).trigger(processingTime=args.trigger)
+             .queryName(f"clickstream_feature_push_{args.target}").start())
     # Dấu hiệu sẵn sàng cho deploy (jenkins/stream-push.sh): không có sự kiện mới thì Spark không chạy batch nào.
-    print(json.dumps({"query_id": str(query.id), "run_id": str(query.runId)}), flush=True)
+    print(json.dumps({"target": args.target, "query_id": str(query.id), "run_id": str(query.runId)}), flush=True)
     query.awaitTermination()
 
 

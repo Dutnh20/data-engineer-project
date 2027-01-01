@@ -5,6 +5,7 @@ Run: uvicorn --factory app.main:build. Both contracts share one core, so REST an
 
 import asyncio
 import logging
+import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
 from typing import Annotated, Any
@@ -30,6 +31,7 @@ class Settings(ServiceSettings):
     """Settings read from environment variables."""
     feast_repo_path: str = "/repo"
     online_timeout_s: float = Field(default=0.5, gt=0, le=10)
+    cold_read_timeout_s: float | None = Field(default=None, gt=0, le=10)
     cache_size: int = Field(default=10_000, ge=0, le=1_000_000)
     fallback_enabled: bool = True  # false only for the "without protection" chaos runs (docs/plan/11)
 
@@ -66,15 +68,24 @@ class OnlineReader:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.store: Any = None  # FeatureStore, opened in the app lifespan
+        self.last_read_at: float | None = None
         self.user_service: Any = None
         self.cache: OrderedDict[tuple[str, Any], dict[str, Any]] = OrderedDict()
 
     async def read(self, tool: str, features: Any, key: str, value: Any) -> dict[str, Any] | None:
         """Feature row for one entity, None if the entity is unknown; cached values come back with stale=True."""
+        timeout = self.settings.online_timeout_s
+        # Allow one connection setup on a cache miss. Keep the short deadline for stale fallback.
+        now = time.monotonic()
+        cold = self.last_read_at is None or now - self.last_read_at >= 30
+        # Set before awaiting so a burst of misses cannot all take the longer deadline.
+        self.last_read_at = now
+        if cold and self.settings.cold_read_timeout_s and (key, value) not in self.cache:
+            timeout = max(timeout, self.settings.cold_read_timeout_s)
         try:
             response = await wait_or_abandon(
                 self.store.get_online_features_async(features=features, entity_rows=[{key: value}]),
-                self.settings.online_timeout_s)
+                timeout)
         except Exception as exc:
             cached = self.cache.get((key, value)) if self.settings.fallback_enabled else None
             log.warning("online store read failed", extra={"tool": tool, "error": type(exc).__name__,

@@ -1,0 +1,15 @@
+{
+    "source":  "s3://gold/_features/feat_v5/runs/20261224T144552Z-4aee4b4a1030/feat_customer_orders_90d",
+    "snapshot":  "2025-01-02T00:00:00",
+    "customers":  2000,
+    "features":  [
+                     "f_customer_total_orders_90d",
+                     "f_customer_completed_orders_90d",
+                     "f_customer_total_spend_vnd_90d",
+                     "f_customer_avg_order_value_vnd_90d",
+                     "f_customer_days_since_last_order"
+                 ],
+    "comparisons":  10000,
+    "mismatches":  0,
+    "passed":  true
+}

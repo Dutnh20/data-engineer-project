@@ -2,3 +2,5 @@
 tests/
 init_offline.py
 materialize.py
+verify_snapshot.py
+fork_stream_checkpoint.py

@@ -27,6 +27,8 @@ Image của service dựng trên image dữ liệu để dùng đúng một bả
 ## 2. feature-mcp
 
 - Đọc Feast online bất đồng bộ (`get_online_features_async`), timeout `EDAI_ONLINE_TIMEOUT_S` (0,5 s) qua `wait_or_abandon`.
+  Lời gọi đầu tiên sau ít nhất 30 s không có request, khi customer chưa có trong cache, được chờ tới
+  `EDAI_COLD_READ_TIMEOUT_S` (2 s). Mỗi quãng nghỉ chỉ một lời gọi được chờ lâu, nên kho sập cũng không dồn hàng đợi.
 - Cache last-known-good trong process (LRU, `EDAI_CACHE_SIZE`): store lỗi hoặc treo thì trả bản cũ kèm `stale: true` và tăng
   `edai_mcp_tool_errors_total{error_type="fallback_used"}`; chưa có bản cũ thì lỗi có kiểu (REST 503/502). `EDAI_FALLBACK_ENABLED=false` để chạy thử không bảo vệ (ý tưởng chaos ở docs/plan/11).
 - `/readyz` không phụ thuộc store: khi store sập, cache vẫn phục vụ thay vì rút mọi replica khỏi Service.
