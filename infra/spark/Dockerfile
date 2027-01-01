@@ -16,6 +16,7 @@ COPY --chown=spark:root spark_jobs /opt/app/spark_jobs
 COPY --chown=spark:root edai_generator /opt/app/edai_generator
 COPY --chown=spark:root pipelines /opt/app/pipelines
 COPY --chown=spark:root tests /opt/app/tests
+COPY --chown=spark:root scripts/storage_policy.py scripts/benchmark_full.py /opt/app/scripts/
 COPY --chown=spark:root tests_spark /opt/app/tests_spark
 COPY --chown=spark:root infra/spark/run_job.sh /opt/app/run_job.sh
 RUN sed -i 's/\r$//' /opt/app/run_job.sh && chmod 755 /opt/app/run_job.sh

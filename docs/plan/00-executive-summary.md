@@ -138,18 +138,9 @@ The complete list is in 04 §6 and 15.
 | File | Content |
 |---|---|
 | [01-requirement-analysis.md](01-requirement-analysis.md) | Every rubric row with points and acceptance criteria |
-| [02-current-state-audit.md](02-current-state-audit.md) | What exists, with evidence |
 | [03-target-architecture.md](03-target-architecture.md) | 8 architecture diagrams |
-| [04-infrastructure-plan.md](04-infrastructure-plan.md) | Services, cluster, VM, network, storage, charts, IaC, secrets |
-| [05-data-platform-plan.md](05-data-platform-plan.md) | RAG corpus and pipeline, Feast, streaming, governance |
-| [06-ml-platform-plan.md](06-ml-platform-plan.md) | KFP, MLflow, KServe |
-| [07-agent-platform-plan.md](07-agent-platform-plan.md) | kagent 1.x, Substrate, agents, registry, Langfuse |
-| [08-gateway-and-security-plan.md](08-gateway-and-security-plan.md) | NGINX, agentgateway, auth, Vault, rolling update |
-| [09-cicd-and-testing-plan.md](09-cicd-and-testing-plan.md) | Jenkins pipelines and the test plan |
-| [10-observability-and-ab-testing.md](10-observability-and-ab-testing.md) | Metrics, logs, traces, LLM and agent telemetry, A/B |
-| [11-novel-ideas.md](11-novel-ideas.md) | Ragas gate, Chaos Mesh |
-| [12-repository-structure.md](12-repository-structure.md) | Target repository layout |
 | [13-implementation-roadmap.md](13-implementation-roadmap.md) | Tasks T01–T66, lanes, milestones |
-| [14-deployment-and-verification.md](14-deployment-and-verification.md) | Deployment order, checks, evidence checklist |
-| [15-risk-and-dependency-register.md](15-risk-and-dependency-register.md) | Risks K-01–K-29, dependencies |
 | [16-requirement-traceability-matrix.md](16-requirement-traceability-matrix.md) | Row → task, code, config, doc, test, evidence, status |
+
+Plans 02, 04–12, 14 and 15 were removed once the work was done; what was built is in [docs/edai2/](../edai2/infrastructure.md).
+Code comments such as `docs/plan/05 §3` refer to them. To read one: `git show d2f65c7:docs/plan/05-data-platform-plan.md`.

@@ -13,6 +13,13 @@ pipeline {
     stages {
         stage('Test') {
             parallel {
+                stage('Serving manifests') {
+                    steps {
+                        script {
+                            run('alpine/helm:3.22.2', env.WORKSPACE, 'sh scripts/check_serving.sh')
+                        }
+                    }
+                }
                 stage('Python') {
                     steps {
                         script {

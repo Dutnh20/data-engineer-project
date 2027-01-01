@@ -5,6 +5,9 @@ image:
   pullPolicy: IfNotPresent
 
 replicas: 2
+production:
+  enabled: false
+  postgresCASecret: ""
 
 # Autoscale theo tải (KEDA): {requestsPerSecond: <request/giây mà mỗi pod gánh>, max: <số pod tối đa>}. Khi đặt, `replicas`
 # là mức tối thiểu và số pod do KEDA giữ.

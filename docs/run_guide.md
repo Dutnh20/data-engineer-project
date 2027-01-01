@@ -61,6 +61,9 @@ docker compose run --rm generator upload --out /data/smoke --prefix synthetic/sm
 
 Mở <http://localhost:9011> (tài khoản trong `.env`), bucket `source-department` có `synthetic/smoke/...` và `_READY.json`.
 
+Sinh lại cùng cấu hình bằng phiên bản `pyarrow` khác thì nội dung bảng giống nhau nhưng file Parquet khác từng byte. Upload vào prefix cũ sẽ bị
+từ chối: chọn `--prefix` mới và đổi Variable `edai_source_prefix` theo.
+
 ### 1.3 Chuỗi DP1 → DP2 → DP3 bằng Airflow
 
 ```powershell

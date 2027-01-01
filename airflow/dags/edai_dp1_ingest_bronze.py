@@ -9,7 +9,7 @@ from datetime import datetime
 from airflow import DAG
 from airflow.providers.docker.operators.docker import DockerOperator
 
-from edai_common import (BASE_DAG, COMMON, GENERATOR_IMAGE, RUN_NEXT, S3_ENV, image, params,
+from edai_common import (BASE_DAG, COMMON, GENERATOR_IMAGE, RUN_NEXT, batch_env, image, params,
                          trigger_next, validate_task, var)
 
 CHAIN = ("bronze_version", "silver_version", "gold_version", "feat_version", "feat_window_days", "feat_snapshots",
@@ -23,7 +23,7 @@ with DAG(dag_id="edai_dp1_ingest_bronze", description="DP1 nguồn -> Bronze", s
         task_id="ingest_to_bronze", image=image("dp1", GENERATOR_IMAGE), entrypoint=["python"],
         command=(f"-m pipelines.dp1_source_to_bronze --source-prefix {var('source_prefix')}"
                  f" --dataset-version {bronze} --out /data/bronze/{bronze}"),
-        environment=S3_ENV, **COMMON)
+        environment=batch_env("bronze"), **COMMON)
     validate = validate_task(DockerOperator, "validate_bronze", "bronze", bronze)
     gate, trigger = trigger_next("trigger_dp2", "edai_dp2_bronze_to_gold", CHAIN)
     ingest >> validate >> gate

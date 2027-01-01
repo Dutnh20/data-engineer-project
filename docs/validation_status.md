@@ -1,5 +1,11 @@
 # Phạm vi xác minh của bản bàn giao
 
+## Ứng viên phát hành ngày 31/12/2026
+
+Đã chạy lại pipeline batch trên Silo riêng với tài khoản theo tác vụ, kiểm tra sau khi khởi động lại
+và thử mất một broker trên cụm Kafka 3 broker. Xem [báo cáo ứng viên](production_rc.md) để phân biệt các
+phép đo trên một máy với các bước xác nhận cần làm trên hạ tầng đích.
+
 ## Đã chạy thật trên Docker Desktop (Windows), 05–31/12/2026
 
 | Phần | Đã chạy | Tài liệu |
@@ -61,7 +67,7 @@ transport hay smoke để thay cho các bằng chứng tích hợp/100GB.
 
 Đã kiểm tra tag, manifest và entrypoint của image PGSTY Silo công khai.
 Compose đổi image cho service minio; dữ liệu generator và kết quả Python trước đó không thay đổi.
-Chưa chạy container hoặc kết nối S3 thật sau thay đổi. Xem minio_image_fix.md.
+Chưa chạy container hoặc kết nối S3 thật sau thay đổi.
 
 ## Bổ sung DP1 và Spark Silver ngày 21/10/2026
 

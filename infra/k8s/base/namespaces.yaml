@@ -1,4 +1,4 @@
-# Namespace theo nhóm chức năng (docs/edai2_infrastructure_design.md mục 5.1).
+# Namespace theo nhóm chức năng.
 # Chart Helm cài vào các namespace này với --namespace, không tự tạo namespace riêng.
 apiVersion: v1
 kind: List

@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-31",
+  "base_commit": "3b6974f",
+  "source": "local working tree",
+  "environment": "Docker Desktop, single host, isolated test networks",
+  "production_deployed": false,
+  "images": {
+    "generator": "sha256:cb7a33f037b62949c4849e5c235f6d08f29f8d59b3c0bfae6bc408db92765a62",
+    "spark": "sha256:6a2508b9a533c2476c6b011dacacdeb08b25a7da9a4116439c79bd269f831277"
+  },
+  "tests_passed": {
+    "python": 167,
+    "python_subtests": 5,
+    "spark": 39,
+    "feast": 27,
+    "rag_governance": 20,
+    "airflow_dags_per_mode": 13,
+    "airflow_modes": [
+      "lab",
+      "scoped"
+    ],
+    "helm_services": 5,
+    "helm_rejected_cases": 5
+  },
+  "pip_audit": {
+    "locks": [
+      "requirements.lock",
+      "infra/spark/requirements.lock"
+    ],
+    "known_findings_after_upgrade": 0
+  },
+  "ml_history": {
+    "orders": 200000,
+    "generate_s": 6.069971,
+    "validate_with_checksums_s": 0.597293,
+    "checks_passed": 41,
+    "chunks": 4,
+    "threads": 4,
+    "duckdb_memory": "2GB"
+  },
+  "full_profile": {
+    "status": "blocked_before_generation",
+    "available_bytes": 47715303424,
+    "required_with_spill_bytes": 150000000000
+  },
+  "not_run": [
+    "Jenkins deployment and rollback on release revision",
+    "live Kubernetes and PostgreSQL certificate verification",
+    "full 100 GB benchmark",
+    "multi-node failover under sustained traffic",
+    "backup recovery on independent media"
+  ],
+  "batch": {
+    "orders": 12000,
+    "denied_validator_operations": 2,
+    "restarted_store": true,
+    "passed": true,
+    "seconds": {
+      "publisher": [
+        2.82
+      ],
+      "bronze-job": [
+        1.9
+      ],
+      "validator": [
+        1.03,
+        0.7,
+        0.77,
+        0.73,
+        0.72,
+        0.7
+      ],
+      "silver-job": [
+        16.73
+      ],
+      "gold-job": [
+        16.09
+      ],
+      "feat-job": [
+        8.84,
+        1.91
+      ]
+    }
+  },
+  "kafka": {
+    "brokers_per_run": [
+      3,
+      2
+    ],
+    "verification": "confirmed delivery counts and end offsets; replay after broker stop; ISR after restart",
+    "runs": [
+      {
+        "enqueued": 97688,
+        "acknowledged_by_topic": {
+          "edai.payment_callbacks": 13728,
+          "edai.clickstream": 83960
+        },
+        "elapsed_seconds": 1.3886236190001,
+        "end_offsets_after": {
+          "edai.clickstream": 83960,
+          "edai.payment_callbacks": 13728
+        }
+      },
+      {
+        "enqueued": 97688,
+        "acknowledged_by_topic": {
+          "edai.payment_callbacks": 13728,
+          "edai.clickstream": 83960
+        },
+        "elapsed_seconds": 1.133326526000019,
+        "end_offsets_after": {
+          "edai.clickstream": 167920,
+          "edai.payment_callbacks": 27456
+        }
+      }
+    ],
+    "recovered_partitions": 6,
+    "restore_seconds": 4.99
+  }
+}

@@ -58,5 +58,4 @@ mục 1 và mục 5 ("Giới hạn của NetworkPolicy"); bằng chứng [sandbo
 - Chứng chỉ local do CA tự ký `edai-local-ca` cấp; trình duyệt và test phải tin CA này. Domain công khai dùng
   chứng chỉ Let's Encrypt (`cluster.sh domain`), không cần cài CA.
 - Vault local dùng một khóa unseal (key share 1) và phải unseal tay sau mỗi lần khởi động lại; bản AWS dùng KMS.
-- Không có service mesh (mTLS giữa pod). Thay vào đó là NetworkPolicy cộng xác thực ở gateway, như quyết định trong
-  [docs/plan/08](../plan/08-gateway-and-security-plan.md).
+- Không có service mesh (mTLS giữa pod). Thay vào đó là NetworkPolicy cộng xác thực ở gateway.

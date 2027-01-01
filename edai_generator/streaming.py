@@ -214,8 +214,8 @@ def delete_topics(bootstrap, topics, timeout=60):
     return existing
 
 
-def ensure_topics(bootstrap, topics, partitions=3, attempts=20):
-    """Create missing single-broker lab topics and wait for broker acknowledgement.
+def ensure_topics(bootstrap, topics, partitions=3, attempts=20, *, ha=False):
+    """Use broker defaults for lab topics or explicitly request three copies in HA mode.
 
     Retries while a just-deleted topic is still being removed (TOPIC_ALREADY_EXISTS is then transient).
     """
@@ -225,23 +225,57 @@ def ensure_topics(bootstrap, topics, partitions=3, attempts=20):
     for _ in range(attempts):
         existing = admin.list_topics(timeout=20).topics
         missing = [topic for topic in topics if topic not in existing]
-        if not missing:
-            return
         try:
-            _create_topics(admin, missing, partitions, NewTopic, KafkaError)
+            if missing:
+                _create_topics(admin, missing, partitions, NewTopic, KafkaError, ha)
+            if ha:
+                _verify_replication(admin, topics)
             return
         except _TopicPending:
             time.sleep(1)
-    raise RuntimeError(f"Cannot create topics {topics}: broker still removing an old copy")
+    raise RuntimeError(f"Kafka topic metadata did not converge for {topics}")
+
+
+def _verify_replication(admin, topics):
+    """Check effective topic settings and require two in-sync copies before replay."""
+    from confluent_kafka import KafkaError, KafkaException
+    from confluent_kafka.admin import ConfigResource, ResourceType
+
+    metadata = admin.list_topics(timeout=20).topics
+    configs = admin.describe_configs([ConfigResource(ResourceType.TOPIC, t) for t in topics], request_timeout=20)
+    for resource, result in configs.items():
+        topic = resource.name
+        try:
+            config = result.result(timeout=25)
+        except KafkaException as exc:
+            if exc.args[0].code() == KafkaError.UNKNOWN_TOPIC_OR_PART:
+                raise _TopicPending(topic) from exc
+            raise
+        min_isr = int(config["min.insync.replicas"].value)
+        info = metadata.get(topic)
+        if not info or not info.partitions:
+            raise _TopicPending(topic)
+        if info.error or min_isr < 2:
+            raise RuntimeError(f"Unsafe or unavailable Kafka topic: {topic}, min.insync.replicas={min_isr}")
+        for part in info.partitions.values():
+            if part.error:
+                if part.error.code() in (KafkaError.LEADER_NOT_AVAILABLE, KafkaError.UNKNOWN_TOPIC_OR_PART):
+                    raise _TopicPending(topic)
+                raise RuntimeError(f"Kafka partition unavailable for {topic}: {part.error}")
+            if len(part.replicas) < 3 or min_isr >= len(part.replicas):
+                raise RuntimeError(f"{topic} needs at least 3 replicas and an ISR policy tolerating one failure")
+            if part.leader < 0 or len(part.isrs) < min_isr:
+                raise _TopicPending(topic)
 
 
 class _TopicPending(Exception):
-    """A topic marked for deletion still blocks re-creation."""
+    """The broker is still propagating a topic or partition metadata change."""
 
 
-def _create_topics(admin, missing, partitions, NewTopic, KafkaError):
+def _create_topics(admin, missing, partitions, NewTopic, KafkaError, ha):
     """Create topics; TOPIC_ALREADY_EXISTS for a topic not yet listed means a pending delete."""
-    new =[NewTopic(topic, num_partitions=partitions, replication_factor=1) for topic in missing]
+    options = {"replication_factor": 3, "config": {"min.insync.replicas": "2"}} if ha else {"replication_factor": -1}
+    new = [NewTopic(topic, num_partitions=partitions, **options) for topic in missing]
     for topic, future in admin.create_topics(new, request_timeout=20).items():
         try:
             future.result(timeout=30)
@@ -267,7 +301,7 @@ def rebase_event(event, shift_ms):
 
 
 def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0, clock="historical",
-                   fresh_topics=False, append=False):
+                   fresh_topics=False, append=False, *, ha=False):
     """Replay in planned arrival order, checking delivery callbacks and flush.
 
     Topics must be empty unless fresh_topics (delete and recreate them first) or append is set:
@@ -286,6 +320,8 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
         raise ValueError("speed must be finite and nonnegative and max_rate finite and positive")
     if clock not in ("historical", "wall") or (clock == "wall" and speed != 1):
         raise ValueError("clock must be historical or wall; wall clock requires --speed 1")
+    if ha and fresh_topics:
+        raise ValueError("HA mode does not allow deleting topics")
     if fresh_topics and append:
         raise ValueError("Choose either fresh_topics or append, not both")
     folder = root / "stream"
@@ -296,7 +332,7 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
         raise ValueError("Stream plan changed or belongs to another configuration")
     source_header = fingerprint.encode()
     topics = list(info["original_events_by_topic"])
-    # Invalidate earlier success before any destructive or externally visible operation.
+    # Invalidate earlier success before deleting topics or sending events, but not when the replay is refused.
     pending = {"passed": False, "plan_sha256": info["plan_sha256"], "state": "incomplete"}
     if fresh_topics:
         dump_json(folder / "delivery_report.json", pending)
@@ -306,9 +342,9 @@ def produce_stream(root, bootstrap="localhost:19093", speed=60.0, max_rate=500.0
         raise ValueError(
             f"Kafka topics already hold messages {before}; replaying again duplicates every event. "
             "Use --fresh-topics to delete and recreate them, or --append to add a second replay deliberately.")
+    ensure_topics(bootstrap, topics, ha=ha)
     if not fresh_topics:
         dump_json(folder / "delivery_report.json", pending)
-    ensure_topics(bootstrap, topics)
     producer = Producer({"bootstrap.servers": bootstrap, "enable.idempotence": True,
                          "acks": "all", "compression.type": "lz4", "linger.ms": 10,
                          "delivery.timeout.ms": 30000})

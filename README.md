@@ -1,5 +1,8 @@
 # EDAI K11 — Nền tảng dữ liệu cho một cửa hàng thương mại điện tử
 
+**Ứng viên phát hành 31/12/2026.** Xem [kiểm thử phục hồi, cấu hình phân quyền và điều kiện triển khai](docs/production_rc.md).
+Hiện đã kiểm tra trên một máy Docker. Chưa triển khai production.
+
 Đồ án Data Engineering gồm ba phần trên cùng một cửa hàng giả lập:
 
 - **EDAI-1** (rubric `edai-1`, [rubric gốc](docs/rubric_raw.txt)): mọi bản ghi do Python tự sinh (không tải Kaggle, không cào
@@ -495,7 +498,7 @@ Thêm cho EDAI-2:
 
 | Đường dẫn | Vai trò |
 |---|---|
-| `docs/plan/` | Kế hoạch EDAI-2: phân tích rubric, kiến trúc mục tiêu, roadmap, rủi ro, ma trận truy vết yêu cầu |
+| `docs/plan/` | Kế hoạch EDAI-2: phân tích rubric, kiến trúc mục tiêu, roadmap, ma trận truy vết yêu cầu |
 | `docs/edai2/` | Tài liệu từng phần EDAI-2; bằng chứng chạy thật (log, ảnh, báo cáo) trong `docs/edai2/evidence/` |
 | `feature_repo/`, `compose.feast.yaml` | Feast: entity, feature view, materialize tăng dần; PostgreSQL + pgvector làm online store |
 | `pipelines/rag/` | Task của DAG RAG (chunk, embed, write-online, validate, DataHub); `eval/` là cổng Ragas |
@@ -699,7 +702,6 @@ Kafka/MinIO đang hoạt động hoặc dữ liệu đã đạt 100GB.
 - [Data contracts, lỗi và thời gian streaming](docs/data_contracts.md)
 - [Đối chiếu rubric và bằng chứng nộp bài](docs/rubric_mapping.md)
 - [Windows, môi trường Python và tái sử dụng nền móng](docs/run_windows.md)
-- [Sửa lỗi 401 khi tải image MinIO (chuyển sang Silo)](docs/minio_image_fix.md)
 - [Chạy bộ lớn và tiếp tục khi gián đoạn](docs/large_data.md)
 - [Lịch sử khách hàng (SCD2) và profile dữ liệu ML](docs/customer_history_and_ml.md)
 - [Docker multi-stage và cách đo kích thước](docs/docker_optimization.md)

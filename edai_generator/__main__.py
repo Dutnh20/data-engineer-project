@@ -43,6 +43,7 @@ def build_parser():
     produce.add_argument("--speed", type=float, default=60)
     produce.add_argument("--max-rate", type=float, default=500)
     produce.add_argument("--clock", choices=["historical", "wall"], default="historical")
+    produce.add_argument("--ha", action="store_true", help="Require replicated Kafka topics and forbid deletion")
     reuse = produce.add_mutually_exclusive_group()
     reuse.add_argument("--fresh-topics", action="store_true",
                        help="Delete and recreate the target topics first (one clean replay)")
@@ -116,7 +117,7 @@ def main():
         elif args.command == "produce":
             from .streaming import produce_stream
             result = produce_stream(args.out, args.bootstrap, args.speed, args.max_rate, args.clock,
-                                    args.fresh_topics, args.append)
+                                    args.fresh_topics, args.append, ha=args.ha)
         elif args.command == "consume":
             from .streaming import consume_sample
             result = consume_sample(args.out, args.bootstrap, args.limit, args.timeout)

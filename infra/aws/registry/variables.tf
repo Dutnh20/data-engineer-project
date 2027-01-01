@@ -3,7 +3,7 @@ variable "region" {
   default = "ap-southeast-2"
 }
 
-# Các image có Dockerfile theo docs/plan/12-repository-structure.md.
+# Các image có Dockerfile.
 variable "images" {
   type = list(string)
   default = [

@@ -1,4 +1,4 @@
-# agentgateway v1.8.1: cổng duy nhất để agent và client gọi LLM (docs/edai2_llm_platform.md mục "Luồng request").
+# agentgateway v1.8.1: cổng duy nhất để agent và client gọi LLM (docs/edai2/llm_platform.md mục 2).
 #   edai-chat  -> base model (agent dùng, qua ModelConfig toàn cục của kagent)
 #   edai-sql   -> virtual model chia traffic A/B giữa hai LoRA adapter edai-sql-v1 / edai-sql-v2
 # Tên model client gửi lên được đổi thành tên vLLM phục vụ (served-model-name / tên LoRA) bằng transformation.

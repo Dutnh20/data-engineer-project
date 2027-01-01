@@ -21,10 +21,10 @@ with DAG(dag_id="edai_dp2_bronze_to_gold", description="DP2 Bronze -> Silver -> 
          tags=["edai", "dp2", "silver", "gold"], doc_md=__doc__, **BASE_DAG) as dag:
     bronze, silver, gold = var("bronze_version"), var("silver_version"), var("gold_version")
     ingest_silver = spark_task(DockerOperator, "ingest_silver",
-                               f"dp2_bronze_to_silver.py --bronze-version {bronze} --silver-version {silver} --out /data/silver/{silver}", image=IMAGE)
+                               f"dp2_bronze_to_silver.py --bronze-version {bronze} --silver-version {silver} --out /data/silver/{silver}", batch_role="silver", image=IMAGE)
     validate_silver = validate_task(DockerOperator, "validate_silver", "silver", silver, image=IMAGE)
     ingest_gold = spark_task(DockerOperator, "ingest_gold",
-                             f"dp3_silver_to_gold.py --silver-version {silver} --gold-version {gold} --out /data/gold/{gold}", image=IMAGE)
+                             f"dp3_silver_to_gold.py --silver-version {silver} --gold-version {gold} --out /data/gold/{gold}", batch_role="gold", image=IMAGE)
     validate_gold = validate_task(DockerOperator, "validate_gold", "gold", gold, image=IMAGE)
     gate, trigger = trigger_next("trigger_dp3", "edai_dp3_feature_table", CHAIN)
     ingest_silver >> validate_silver >> ingest_gold >> validate_gold >> gate

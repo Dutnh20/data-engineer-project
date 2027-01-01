@@ -1,0 +1,6 @@
+{{- if .Values.production.enabled }}
+{{- if lt (int .Values.replicas) 2 }}{{ fail "production requires at least two replicas" }}{{ end }}
+{{- if and .Values.autoscale (lt (int .Values.autoscale.max) (int .Values.replicas)) }}{{ fail "autoscale.max is below replicas" }}{{ end }}
+{{- if or (not .Values.image.tag) (has (toString .Values.image.tag) (list "dev" "latest")) }}{{ fail "set a versioned image.tag" }}{{ end }}
+{{- if and .Values.feast (ne .Values.feast.sslmode "verify-full") }}{{ fail "production requires feast.sslmode=verify-full" }}{{ end }}
+{{- end }}

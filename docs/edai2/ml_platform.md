@@ -136,7 +136,7 @@ kubectl --context k3d-edai -n kubeflow port-forward svc/ml-pipeline-ui 8080:80  
 > [final/ml_training.md](../final/ml_training.md). Phần dưới mô tả bản đã chạy ở edai-2; ghép point-in-time, chia theo thời gian, secret và
 > registry tạm vẫn như vậy.
 
-**Bài toán** (đã chốt ở [docs/plan/06](../plan/06-ml-platform-plan.md)): xác suất một khách có ít nhất một đơn
+**Bài toán**: xác suất một khách có ít nhất một đơn
 `completed` trong `(t, t + 7 ngày]`, tính từ feature 90 ngày của feature service `purchase_model_v1`. `ml-mcp` (T38)
 đọc online đúng feature service này, nên feature lúc dự đoán trùng với lúc huấn luyện.
 
@@ -225,7 +225,7 @@ Pipeline có thêm bước thứ 6 `promote-model`, chạy ngay sau `register-mo
 | `latest` | Tag của version (`latest=true`), có di chuyển: gỡ khỏi version đang giữ | Luôn luôn |
 | `production` | Alias của registered model (`models:/purchase-propensity@production`) | Khi cả ba điều kiện trên tập test đều đạt: ROC-AUC ≥ `min_auc`; log-loss < log-loss của baseline (luôn đoán tỉ lệ dương của tập train); tỉ số log-loss / baseline ≤ tỉ số đó của version đang giữ `production` (chưa có `production` thì bỏ qua điều kiện này) |
 
-**Vì sao log-loss quyết định chứ không phải AUC.** Kế hoạch ban đầu ([docs/plan/06](../plan/06-ml-platform-plan.md))
+**Vì sao log-loss quyết định chứ không phải AUC.** Kế hoạch ban đầu
 chỉ so ROC-AUC. Chạy thật với cổng đó, AUC tăng ở mức nhiễu nhưng xác suất xấu đi rõ:
 
 | Version | Số cây (`max_iter`) | ROC-AUC | PR-AUC | Log-loss (baseline 0,4157) | Cổng chỉ dùng AUC |

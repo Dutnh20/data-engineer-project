@@ -17,6 +17,7 @@ COPY --chown=generator:generator edai_generator /app/edai_generator
 COPY --chown=generator:generator pipelines /app/pipelines
 COPY --chown=generator:generator configs /app/configs
 COPY --chown=generator:generator tests /app/tests
+COPY --chown=generator:generator scripts/storage_policy.py scripts/benchmark_full.py /app/scripts/
 COPY --chown=generator:generator generate_data.py /app/generate_data.py
 USER generator
 ENTRYPOINT ["python", "-m", "edai_generator"]

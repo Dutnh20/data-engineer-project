@@ -11,6 +11,7 @@ services:
       minio:
         condition: service_healthy
     environment:
+      EDAI_BATCH_S3_MODE: ${EDAI_BATCH_S3_MODE:-lab}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
@@ -74,7 +75,7 @@ services:
     ports:
       - "127.0.0.1:8085:8080"
     volumes:
-      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/dags:/opt/airflow/dags:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - airflow_home:/opt/airflow
     restart: unless-stopped

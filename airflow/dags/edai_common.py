@@ -86,12 +86,24 @@ S3_ENV = {
     "AWS_EC2_METADATA_DISABLED": "true",
 }
 
+
+def batch_env(role):
+    """Select a fixed per-stage connection. A missing scoped connection must fail rendering."""
+    mode = os.environ.get("EDAI_BATCH_S3_MODE", "lab")
+    if mode == "lab":
+        return S3_ENV
+    if mode != "scoped" or role not in {"bronze", "silver", "gold", "feat", "validator"}:
+        raise ValueError("Invalid batch S3 mode or role")
+    return {key: value.replace("conn.edai_minio.", f"conn.edai_minio_{role}.")
+            for key, value in S3_ENV.items()}
+
+
 COMMON = dict(
     docker_url="unix://var/run/docker.sock",
     network_mode=NETWORK,
     mounts=[Mount(source=HOST_OUTPUT, target="/data", type="bind")],
     mount_tmp_dir=False,
-    auto_remove="success",   # giữ container lỗi để đọc log
+    auto_remove="force" if os.environ.get("EDAI_BATCH_S3_MODE") == "scoped" else "success",
     tty=False,
 )
 
@@ -99,13 +111,14 @@ DEFAULT_ARGS = {"owner": "edai", "retries": 0}
 BASE_DAG = dict(schedule=None, catchup=False, max_active_runs=1, default_args=DEFAULT_ARGS)
 
 
-def spark_task(DockerOperator, task_id, script_args, timeout_hours=4, extra_env=None, spark_opts="", image=SPARK_IMAGE):
+def spark_task(DockerOperator, task_id, script_args, timeout_hours=4, extra_env=None, spark_opts="", image=SPARK_IMAGE, batch_role=None):
     """Task chạy spark-submit (local mode) trong image Spark."""
+    storage = batch_env(batch_role) if batch_role else S3_ENV
     opts = f"{SPARK_OPTS} {spark_opts}".strip()
     return DockerOperator(
         task_id=task_id, image=image, entrypoint=["/opt/spark/bin/spark-submit"],
         command=f"{opts} /opt/app/spark_jobs/{script_args}",
-        environment={**S3_ENV, **(extra_env or {})}, execution_timeout=timedelta(hours=timeout_hours), **COMMON)
+        environment={**storage, **(extra_env or {})}, execution_timeout=timedelta(hours=timeout_hours), **COMMON)
 
 
 # DataHub: Variable `edai_datahub_gms` (ví dụ http://datahub-gms:8080). Để trống thì validate không gửi gì lên DataHub.
@@ -135,7 +148,7 @@ def validate_task(DockerOperator, task_id, zone, version_template, extra="", ima
     return DockerOperator(
         task_id=task_id, image=image, entrypoint=["python3", "-m", "spark_jobs.validate_zone"],
         command=f"--zone {zone} --version {version_template} --out /data/validation {extra}".strip(),
-        environment={**S3_ENV, **DATAHUB_ENV}, execution_timeout=timedelta(minutes=10), **COMMON)
+        environment={**batch_env("validator"), **DATAHUB_ENV}, execution_timeout=timedelta(minutes=10), **COMMON)
 
 
 def trigger_next(task_id, dag_id, names):
