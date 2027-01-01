@@ -744,6 +744,7 @@ Final:
 
 - [Drift theo cấu hình và bảng label](docs/final/data_drift.md)
 - [Notebook, train nhiều node, version dữ liệu](docs/final/ml_training.md)
+- [Kiểm tra edAI ngày 01/01/2027](docs/final/verification_20270101.md)
 - [Hai Web API: dự đoán theo mã khách và phát hiện drift](docs/final/web_api.md)
 - [DAG kiểm drift và tự train lại](docs/final/drift_retrain.md)
 - [CI/CD của DP1, DP2, DP3 và drift-api](docs/final/cicd.md)
