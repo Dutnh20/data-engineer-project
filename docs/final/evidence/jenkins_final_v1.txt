@@ -135,4 +135,5 @@ Jenkinsfile: jenkins/data-pipeline.Jenkinsfile (dp1, dp2, dp3), jenkins/drift-ap
   Nguyên nhân chung là VM Docker thiếu RAM: 26% thời gian mọi tiến trình đứng chờ bộ nhớ (PSI full, avg60), đọc lại đĩa 420-710 MB/s.
   Mặc định Kubernetes không cho pod dùng swap, nên pod vLLM giữ 2,9 GB RAM dù sau khi nạp mô hình chỉ cần khoảng 550 MB.
   Cho riêng pod đó dùng swap (memory.swap.max, mất khi pod khởi động lại): còn 3-4%, đọc lại đĩa 9-33 MB/s trong golden
-  check của ml-rag-agent #9. Code, thời gian chờ và bộ câu hỏi giữ nguyên giữa các lần trượt và đạt.
+  check của ml-rag-agent #9. Từ 02/01/2027 node tự cấp swap cho pod: infra/local/k3s-node/90-swap.conf.
+  Code, thời gian chờ và bộ câu hỏi giữ nguyên giữa các lần trượt và đạt.

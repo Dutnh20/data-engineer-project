@@ -341,6 +341,19 @@ kubectl --context k3d-edai get pods -A | grep -v -E 'Running|Completed'   # pod 
 - Không để `kserve-controller-manager` về 0: thiếu nó thì pod predictor không tạo lại được.
 - Dấu hiệu máy thiếu RAM: MCP tool timeout, `kubectl` báo "TLS handshake timeout", test trượt lung tung. Khi đó kết quả không
   phản ánh code; đóng bớt ứng dụng rồi chạy lại.
+- Pod được dùng swap nhờ [90-swap.conf](../infra/local/k3s-node/90-swap.conf) trong image node (kubelet `LimitedSwap`), trừ Vault và các pod
+  critical. Đo cùng một cụm, đủ mọi dịch vụ, sau khi vLLM sẵn sàng: đọc lại đĩa 89 -> 14 MB/s, RAM còn trống 2,5 -> 4,0 GB.
+  Cụm tạo trước ngày 02/01/2027 chưa có file này. Thêm một lần, file giữ nguyên qua các lần tắt bật:
+
+  ```bash
+  bash infra/local/cluster.sh base          # Vault thành pod critical
+  kubectl --context k3d-edai -n vault delete pod vault-0
+  MSYS_NO_PATHCONV=1 docker cp infra/local/k3s-node/90-swap.conf \
+    k3d-edai-server-0:/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/90-swap.conf
+  k3d cluster stop edai && k3d cluster start edai
+  bash infra/local/cluster.sh base          # mở khóa Vault
+  ```
+
 - Disk Docker (`docker_data.vhdx`) chỉ lớn lên. Xóa image cũ xong phải compact mới lấy lại chỗ trên ổ: thoát Docker,
   `wsl --shutdown`, rồi chạy `diskpart` với quyền admin:
   `select vdisk file="<đường dẫn docker_data.vhdx>"`, `attach vdisk readonly`, `compact vdisk`, `detach vdisk`.
@@ -368,4 +381,5 @@ network (giữ bootstrap và budget). Chi tiết: [edai2/infrastructure.md](edai
 | MCP server không tới được MinIO hoặc Postgres | Container Compose đổi IP: `bash infra/local/cluster.sh link` |
 | MinIO báo `XMinioStorageFull` | Ổ D: gần đầy: xóa image cũ rồi compact disk Docker (mục 6) |
 | Golden check trượt vì timeout | Thiếu RAM: tắt log, monitoring, các ứng dụng khác rồi chạy lại |
+| Chỉ câu hỏi RAG đầu tiên sau khi bật cụm trượt | `rag-mcp` chưa nóng, quá hạn 2 giây: chạy lại |
 | `helm.exe` hoặc `python.exe` trong `.venv` bị Windows chặn | Dùng các lệnh qua `cluster.sh` (helm chạy trong container) |
