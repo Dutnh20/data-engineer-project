@@ -33,6 +33,7 @@ COPY --from=k3s /bin /k3s/bin
 COPY --from=gvisor /out/runsc /out/containerd-shim-runsc-v1 /k3s/bin/
 COPY --from=gvisor /out/gvisor-bin /k3s/bin/gvisor-bin
 COPY config-v3.toml.tmpl /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl
+COPY 90-swap.conf /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/
 COPY nvidia-device-plugin.yaml runtimeclass-gvisor.yaml /var/lib/rancher/k3s/server/manifests/
 COPY --chmod=0755 k3d-entrypoint-cdi.sh /usr/bin/k3d-entrypoint-cdi.sh
 # k3d's entrypoint execs /bin/k3s and uses `trap ... SIGTERM`, which dash rejects: use busybox sh as rancher/k3s does.

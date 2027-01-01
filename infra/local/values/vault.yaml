@@ -3,6 +3,7 @@
 injector:
   enabled: false # secret vào cluster qua External Secrets, không dùng agent injector
 server:
+  priorityClassName: system-cluster-critical # pod critical không được dùng swap: khóa giải mã không bị ghi ra file swap
   dataStorage:
     size: 1Gi
   resources:
