@@ -8,6 +8,13 @@ set -euo pipefail
 NAME=edai-stream-push NETWORK=edai-synthetic_default KAFKA=edai-synthetic-kafka-1 FEAST=edai-synthetic-feast-server-1
 
 deploy() {
+  if [[ -n $(docker ps --filter label=com.docker.compose.project=edai-synthetic \
+       --filter label=com.docker.compose.service=stream-online -q) ||
+        -n $(docker ps --filter label=com.docker.compose.project=edai-synthetic \
+       --filter label=com.docker.compose.service=stream-offline -q) ]]; then
+    echo "Split writers active. Refusing combined deploy."
+    return 1
+  fi
   # Service stream-push của Compose (chạy tay) dùng cùng checkpoint: hai query trên một checkpoint làm hỏng nó.
   docker stop edai-synthetic-stream-push-1 >/dev/null 2>&1 || true
   docker rm -f "$NAME" >/dev/null 2>&1 || true
