@@ -111,3 +111,12 @@ Jenkinsfile: jenkins/data-pipeline.Jenkinsfile (dp1, dp2, dp3), jenkins/drift-ap
 == Chart dùng chung: ba MCP server còn lại (chạy tay, cùng lệnh helm như CI)
   Lần đầu tôi truyền sai registry: image không kéo được, hết giờ chờ. feature-mcp, a2a-delegate và rag-mcp đều tự rollback về bản chart
   chưa có ServiceAccount và chạy lại bình thường (đường đi từng làm drift-api #1 kẹt). Truyền đúng thì cả ba nâng cấp xong.
+
+== Chạy lại ngày 01/01/2027 trên commit f2fbd38 (pyarrow 23.0.1, duckdb 1.4.4; bấm chạy tay, giờ log là UTC)
+  dp1 #2              SUCCESS  Build 49   89 passed + DAG 13/13   DAG 13:42:09 -> 13:42:29
+  dp2 #2              SUCCESS  Build 105  7 + 16 OK + DAG 13/13   DAG 13:45:21 -> 13:46:45
+  dp3 #3              SUCCESS  Build 4    9 OK + DAG 13/13        DAG 13:47:27 -> 13:47:43
+  unit-tests #3       SUCCESS  tests/ 168 (+5 subtests), feature_repo/tests 27, tests_spark/ 39 (3 + 9 + 16 + 7 + 4), render Helm
+  stream-features #10 SUCCESS  4 OK; edai/spark 1d943ff38dfe -> f2fbd380a12a; checkpoint đi tiếp từ batch 13 sang 14
+                               smoke: 5 sự kiện mới, online đúng sau 25 s
+  edai_dp1_image, edai_dp2_image, edai_dp3_image -> f2fbd380a12a. Các version ci_* đã xóa khỏi MinIO.
