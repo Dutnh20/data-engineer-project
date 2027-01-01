@@ -83,13 +83,16 @@ async def test_outage_without_cached_value_is_typed(app, store, outage, status, 
     assert read_failures(caplog) == [("feature_get_user_features", type(outage).__name__, False)]
 
 
-async def test_cold_deadline_is_per_entity_and_preserves_fast_fallback(store):
+async def test_cold_deadline_only_after_idle_and_preserves_fast_fallback(store):
     settings = Settings(online_timeout_s=0.5, cold_read_timeout_s=2)
     async with running(build(settings, store)) as client:
-        with patch("app.main.wait_or_abandon", side_effect=asyncio.wait_for) as wait:
-            for customer in (7, 7, MAX_KNOWN):
-                assert (await client.get(f"/v1/users/{customer}/features")).status_code == 200
-            assert [call.args[1] for call in wait.call_args_list] == [2, 0.5, 2]
+        with (patch("app.main.wait_or_abandon", side_effect=asyncio.wait_for) as wait,
+              patch("app.main.time") as clock):
+            clock.monotonic.side_effect = [0, 1, 2, 33, 65]
+            for customer in (7, 7, MAX_KNOWN, 7, 8):
+                expected = 404 if customer == 8 else 200
+                assert (await client.get(f"/v1/users/{customer}/features")).status_code == expected
+            assert [call.args[1] for call in wait.call_args_list] == [2, 0.5, 0.5, 0.5, 2]
 
 
 async def test_hung_store_answers_within_the_timeout(app, store):

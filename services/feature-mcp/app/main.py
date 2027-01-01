@@ -5,6 +5,7 @@ Run: uvicorn --factory app.main:build. Both contracts share one core, so REST an
 
 import asyncio
 import logging
+import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
 from typing import Annotated, Any
@@ -67,6 +68,7 @@ class OnlineReader:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.store: Any = None  # FeatureStore, opened in the app lifespan
+        self.last_read_at: float | None = None
         self.user_service: Any = None
         self.cache: OrderedDict[tuple[str, Any], dict[str, Any]] = OrderedDict()
 
@@ -74,7 +76,11 @@ class OnlineReader:
         """Feature row for one entity, None if the entity is unknown; cached values come back with stale=True."""
         timeout = self.settings.online_timeout_s
         # Allow one connection setup on a cache miss. Keep the short deadline for stale fallback.
-        if self.settings.cold_read_timeout_s and (key, value) not in self.cache:
+        now = time.monotonic()
+        cold = self.last_read_at is None or now - self.last_read_at >= 30
+        # Set before awaiting so a burst of misses cannot all take the longer deadline.
+        self.last_read_at = now
+        if cold and self.settings.cold_read_timeout_s and (key, value) not in self.cache:
             timeout = max(timeout, self.settings.cold_read_timeout_s)
         try:
             response = await wait_or_abandon(
