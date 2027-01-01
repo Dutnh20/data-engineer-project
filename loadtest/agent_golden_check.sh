@@ -13,12 +13,16 @@ trap 'kill $!' EXIT
 sleep 3
 
 propensity() { # customer -> regex: the percentage with 1 decimal (cut or rounded) or with none
-  kubectl -n mcp exec deploy/ml-mcp -- python -c '
+  for _ in 1 2 3; do # only the expected value: one 503 from a busy pod must not fail an agent that answers well
+    kubectl -n mcp exec deploy/ml-mcp -- python -c '
 import json, sys, urllib.request
 url = f"http://localhost:8080/v1/customers/{sys.argv[1]}/purchase-propensity"
 p = 100 * json.load(urllib.request.urlopen(url, timeout=10))["probability"]
 one_decimal = "|".join(sorted({f"{int(p * 10) / 10:.1f}", f"{p:.1f}"})).replace(".", "[.,]")
-print(f"(^|[^0-9])({one_decimal}|{p:.0f} ?%)")' "$1"
+print(f"(^|[^0-9])({one_decimal}|{p:.0f} ?%)")' "$1" && return
+    sleep 5
+  done
+  return 1
 }
 
 total=0 failed=0 wrong_tools=0 wrong_answers=0
