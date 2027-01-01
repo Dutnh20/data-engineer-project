@@ -3,4 +3,5 @@ image:
   repository: edai/feature-mcp
 env:
   EDAI_ONLINE_TIMEOUT_S: "0.5"
+  EDAI_COLD_READ_TIMEOUT_S: "2.0"
   EDAI_CACHE_SIZE: "10000"
