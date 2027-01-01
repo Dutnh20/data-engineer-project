@@ -105,7 +105,7 @@ gồm a2a-delegate.
 | Deploy MCP server | `helm upgrade --install --atomic --wait`: pod mới không Ready thì Helm tự trả bản cũ | Helm tự trả bản cũ |
 | Prompt từ Langfuse | Lấy bản có nhãn `production` ([langfuse_prompt.py](../../jenkins/langfuse_prompt.py)), ghi lại version và sha256 | Rollback |
 | Deploy agent | Apply manifest agent, nhưng bỏ ConfigMap prompt trong file (nhãn `edai.dev/prompt`). Prompt khác bản đang chạy thì ghi vào ConfigMap rồi đợi kagent dựng xong revision mới. Cuối cùng so sha256 của prompt trong cluster với Langfuse | Rollback |
-| Golden check | Hội thoại mẫu của agent ([agent_golden_check.sh](../../loadtest/agent_golden_check.sh)): đúng tool, câu trả lời khớp regex | Rollback |
+| Golden check | Hội thoại mẫu của agent ([agent_golden_check.sh](../../loadtest/agent_golden_check.sh)): đúng tool, câu trả lời khớp regex. Xác suất mua phải khớp là số `ml-mcp` đang trả lúc đó, nên đưa model mới lên không làm CI của agent trượt | Rollback |
 | Đăng agentregistry | `arctl apply` MCP server và agent | Rollback |
 
 **Rollback.** Jenkins chạy `helm rollback` cho các MCP server đã deploy trong lượt đó và apply lại manifest agent của bản trước
